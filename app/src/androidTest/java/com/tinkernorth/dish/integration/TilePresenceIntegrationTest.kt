@@ -7,6 +7,7 @@ import android.app.ActivityManager
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.view.View
@@ -19,7 +20,6 @@ import com.tinkernorth.dish.composer.EXTRA_FLOAT_TILE
 import com.tinkernorth.dish.source.notification.theLaunchersIntent
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.ui.main.MainActivity
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,31 +51,36 @@ class TilePresenceIntegrationTest {
         )
     }
 
-    private fun ActivityScenario<SettingsActivity>.float(): Boolean {
+    private fun settingsIntent(): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("dish://settings"))
+
+    private fun ActivityScenario<MainActivity>.float(): Boolean {
         val floated = AtomicBoolean()
         onActivity { floated.set(it.enterPictureInPictureMode(PictureInPictureParams.Builder().build())) }
         return floated.get()
     }
 
-    private fun ActivityScenario<SettingsActivity>.isATile(): Boolean {
+    private fun ActivityScenario<MainActivity>.isATile(): Boolean {
         val tile = AtomicBoolean()
         onActivity { tile.set(it.isInPictureInPictureMode) }
         return tile.get()
     }
 
-    private fun ActivityScenario<SettingsActivity>.presence(): DishPresence {
+    private fun ActivityScenario<MainActivity>.presence(): DishPresence {
         val seen = AtomicReference<DishPresence>()
         onActivity { seen.set(it.play.state.value.presence) }
         return seen.get()
     }
 
-    private fun ActivityScenario<SettingsActivity>.hasFocus(): Boolean {
+    private fun ActivityScenario<MainActivity>.hasFocus(): Boolean {
         val focused = AtomicBoolean()
         onActivity { focused.set(it.hasWindowFocus()) }
         return focused.get()
     }
 
-    private fun ActivityScenario<SettingsActivity>.statusLightVisibility(): Int {
+    private fun ActivityScenario<MainActivity>.statusLightVisibility(): Int {
         val visibility = AtomicInteger()
         onActivity { visibility.set(it.findViewById<View>(R.id.llStreamTile).visibility) }
         return visibility.get()
@@ -91,7 +96,7 @@ class TilePresenceIntegrationTest {
 
     @Test
     fun aScreenInFrontReadsAsOnScreenAndShowsNoStatusLight() {
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
             assertTrue(await { scenario.presence() == DishPresence.ON_SCREEN })
             assertEquals(View.GONE, scenario.statusLightVisibility())
         }
@@ -99,7 +104,7 @@ class TilePresenceIntegrationTest {
 
     @Test
     fun aFloatedScreenStaysStartedLosesFocusAndReadsAsTheTile() {
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
             assertTrue(await { scenario.hasFocus() })
 
             assertTrue("Android refused to float the screen", scenario.float())

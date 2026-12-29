@@ -15,10 +15,10 @@ namespace dish_screen {
 
 namespace {
 
-// What a wait says when nothing went wrong and no buffer came.
+// What a wait says when nothing went wrong and no buffer came (output-format changes are handled
+// explicitly below so API 24-27 Adaptive Playback updates dimensions & HDR state).
 bool isOnlyNews(const ssize_t answer) {
     return answer == AMEDIACODEC_INFO_TRY_AGAIN_LATER ||
-           answer == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED ||
            answer == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED;
 }
 
@@ -29,6 +29,9 @@ class PlatformWaitingCodec final : public WaitingCodec {
 
     const std::string& name() const override { return codec_.name(); }
     uint32_t steps() const override { return codec_.steps(); }
+    void attachEvents(DecoderEvents* events) noexcept override {
+        events_.store(events, std::memory_order_release);
+    }
     bool start(const uint32_t step, ANativeWindow* window) override {
         halted_.store(false, std::memory_order_release);
         return codec_.start(step, window, [](AMediaCodec*) { return true; });
@@ -46,13 +49,28 @@ class PlatformWaitingCodec final : public WaitingCodec {
         const int32_t index = dequeueIndex(
             halted_,
             [this, &info] {
-                return AMediaCodec_dequeueOutputBuffer(codec_.codec(), &info,
-                                                       WAITING_DEQUEUE_STEP_US);
+                const ssize_t answer =
+                    AMediaCodec_dequeueOutputBuffer(codec_.codec(), &info, WAITING_DEQUEUE_STEP_US);
+                if (answer == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+                    if (AMediaFormat* const fmt = AMediaCodec_getOutputFormat(codec_.codec());
+                        fmt != nullptr) {
+                        const ParsedOutputFormat parsed = extractOutputFormat(fmt);
+                        AMediaFormat_delete(fmt);
+                        if (DecoderEvents* const ev = events_.load(std::memory_order_acquire);
+                            ev != nullptr) {
+                            ev->formatChanged(parsed.width, parsed.height, parsed.hasTransfer,
+                                              parsed.isHdr10);
+                        }
+                    }
+                    return static_cast<ssize_t>(AMEDIACODEC_INFO_TRY_AGAIN_LATER);
+                }
+                return answer;
             },
             isOnlyNews);
         const bool isConfig = (info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) != 0;
         const bool isEndOfStream = (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
-        return outputOf(index, info.presentationTimeUs, info.size, isConfig, isEndOfStream);
+        return outputOf(index, info.presentationTimeUs, info.size, isConfig, isEndOfStream,
+                        codec_.ptsStepUs());
     }
     bool moveTo(ANativeWindow* window) override { return codec_.moveTo(window); }
     bool setHdr10(const bool hdr10) noexcept override { return codec_.setHdr10(hdr10); }
@@ -77,6 +95,7 @@ class PlatformWaitingCodec final : public WaitingCodec {
 
   private:
     PlatformCodec codec_;
+    std::atomic<DecoderEvents*> events_{nullptr};
     std::atomic<bool> halted_{false};
 };
 

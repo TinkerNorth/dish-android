@@ -65,6 +65,7 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
     // ApplyState.Finished is a retained StateFlow value, so a STOP/START cycle re-collects it;
     // guard the dashboard handoff so it fires once.
     private var finished = false
+    private var bindBusy = false
     private var errorDialog: AlertDialog? = null
 
     // The slot the screen actually loaded (a USB Direct claim can retire the id from the prior
@@ -410,7 +411,7 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
                 setBindBusy(false)
                 if (state.errorMessage != null) {
                     errorDialog?.dismiss()
-                    errorDialog = showSetupError(this, nav, state.errorMessage) { viewModel.apply() }
+                    errorDialog = showSetupError(this, nav, onboarding, state.errorMessage) { viewModel.apply() }
                 } else {
                     finishToDashboard(state)
                 }
@@ -419,6 +420,7 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
     }
 
     private fun setBindBusy(busy: Boolean) {
+        bindBusy = busy
         binding.loader.visibility = if (busy) View.VISIBLE else View.INVISIBLE
         binding.btnBindProgress.visibility = visibleIf(busy && step == Step.REVIEW)
         binding.btnContinue.isEnabled = !busy
@@ -445,7 +447,8 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
             )
         }
         onboarding.markWelcomeCompleted()
-        nav.finishSetupToDashboard()
+        val fromSettings = intent.getBooleanExtra(DishNavigator.EXTRA_LAUNCHED_FROM_SETTINGS, false)
+        nav.finishSetupToDashboard(fromSettings = fromSettings)
     }
 
     // Tapping a type commits it and advances; the Bluetooth host's type is fixed
@@ -465,6 +468,7 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
     }
 
     private fun handleBack() {
+        if (bindBusy) return
         when (step) {
             Step.REVIEW -> goTo(Step.FEEL)
             Step.FEEL -> goTo(if (current.isMoonlightHost) Step.SESSION else Step.TYPE)

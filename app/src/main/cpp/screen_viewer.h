@@ -90,6 +90,10 @@ class ScreenViewer {
 
     void setSound(bool isOn);
 
+    // Switches active audio channel layout (2, 6, or 8) cleanly mid-stream without tearing down
+    // the UDP media lane or video decoder.
+    void setAudioChannels(uint32_t channels);
+
     // Updates live frame pacing mode for the picture thread via lock-free mailbox.
     void setPicturePacing(PacingMode pacing);
 

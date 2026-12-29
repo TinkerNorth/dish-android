@@ -28,7 +28,11 @@ WaitingDecoder::~WaitingDecoder() {
 }
 
 bool WaitingDecoder::start(const uint32_t step, ANativeWindow* window, DecoderEvents& events) {
-    if (!codec_->start(step, window)) return false;
+    codec_->attachEvents(&events);
+    if (!codec_->start(step, window)) {
+        codec_->attachEvents(nullptr);
+        return false;
+    }
     events_ = &events;
     isFollowed_ = true;
     halted_.store(false, std::memory_order_seq_cst);
@@ -47,6 +51,7 @@ void WaitingDecoder::stop() {
         waitUntilLeft(outputs_);
         isFollowed_ = false;
     }
+    codec_->attachEvents(nullptr);
     codec_->discard();
 }
 

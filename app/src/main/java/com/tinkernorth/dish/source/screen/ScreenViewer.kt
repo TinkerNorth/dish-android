@@ -137,6 +137,9 @@ class ViewerOffer(
     val soundBurstFrames: Int = 0,
     // True when both this device's display and hardware decoder support 10-bit PQ HDR10.
     val allowHdr10: Boolean = false,
+    // Adaptive Playback decoder ceiling (RES-8); 0 defaults to stream initial dimensions.
+    val maxDecoderWidth: Int = 0,
+    val maxDecoderHeight: Int = 0,
 )
 
 /**
@@ -158,11 +161,14 @@ interface ScreenViewer {
 
     fun setSound(on: Boolean)
 
-    // Updates live picture pacing mode (0 = lowest latency, 1 = balanced, 2 = smooth).
-    fun setPicturePacing(pacingCode: Int) = Unit
+    // Switches active audio channel layout (2, 6, or 8) mid-stream without restarting the stream.
+    fun setAudioChannels(channels: Int) = Unit
 
-    // Updates live target FPS so subsequent HDR10 <-> SDR decoder restarts preserve the active rate.
-    fun setPictureFrameRate(fps: Int) = Unit
+    // Updates live picture pacing (0..2) and/or target FPS (> 0) without recreating the viewer.
+    fun configurePicture(
+        pacingCode: Int = -1,
+        fps: Int = -1,
+    ) = Unit
 
     // Releases video buffers and stops the picture thread when a kept stream drops its picture
     // while continuing sound-only playback.
@@ -180,6 +186,10 @@ interface ScreenViewer {
 
     fun close()
 }
+
+fun ScreenViewer.setPicturePacing(pacingCode: Int) = configurePicture(pacingCode = pacingCode)
+
+fun ScreenViewer.setPictureFrameRate(fps: Int) = configurePicture(fps = fps)
 
 fun ScreenViewer.readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? {
     val state = HardwareCursorState()

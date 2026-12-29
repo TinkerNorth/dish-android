@@ -32,23 +32,95 @@ bool fits(const ShardPlan& plan, const uint32_t shard, const size_t len) noexcep
 } // namespace
 
 // The memory is asked for once, in pieces no larger than a frame, and left as it comes: a frame
-// touches only the part it fills.
-FrameStore::FrameStore(const uint32_t maxFrameBytes) : maxFrameBytes_(maxFrameBytes) {
+// touches only the part it fills. Parity buffers live in a bounded pre-allocated pool borrowed
+// only while a slot is Filling so 1..60 fps streams stay strictly <= 48 MB even at 4K60
+// (LIVE-AND-8, ERR-UX-13) while keeping full 16-slot depth whenever the frame size fits the budget
+// or fps > 60.
+namespace {
+constexpr size_t FRAME_STORE_60FPS_BUDGET_BYTES = 48'000'000;
+
+size_t chooseActiveSlots(const uint32_t maxFrameBytes, const uint32_t targetFps,
+                         const size_t parityPoolCount) noexcept {
+    if (maxFrameBytes == 0 || targetFps == 0 || targetFps > 60U) return FrameStore::SLOTS;
+    const size_t half = size_t{maxFrameBytes} + PADDING_BYTES;
+    const size_t maxTotalBuffers = FRAME_STORE_60FPS_BUDGET_BYTES / half;
+    const size_t budgetDataSlots =
+        maxTotalBuffers > parityPoolCount ? maxTotalBuffers - parityPoolCount : 0U;
+    if (budgetDataSlots <= FrameStore::SLOTS_60FPS) return FrameStore::SLOTS_60FPS;
+    return budgetDataSlots < FrameStore::SLOTS ? budgetDataSlots : FrameStore::SLOTS;
+}
+} // namespace
+
+FrameStore::FrameStore(const uint32_t maxFrameBytes, const uint32_t targetFps)
+    : maxFrameBytes_(maxFrameBytes),
+      parityPoolCount_(maxFrameBytes > 4'000'000U ? 2U : MAX_PARITY_POOL),
+      activeSlots_(chooseActiveSlots(maxFrameBytes, targetFps, parityPoolCount_)) {
     if (maxFrameBytes > MAX_FRAME_BYTES) {
         throw std::invalid_argument("maxFrameBytes exceeds lane limit");
     }
     if (maxFrameBytes == 0) return;
     slots_ = std::make_unique<std::array<Slot, SLOTS>>();
     const size_t half = size_t{maxFrameBytes} + PADDING_BYTES;
-    for (Slot& slot : *slots_) {
-        slot.data.reset(new uint8_t[half]);
-        slot.parity.reset(new uint8_t[half]);
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        (*slots_)[i].data.reset(new uint8_t[half]);
+        allocatedBytes_ += half;
     }
+    for (size_t p = 0; p < parityPoolCount_; ++p) {
+        parityPool_[p].reset(new uint8_t[half]);
+        allocatedBytes_ += half;
+    }
+}
+
+uint8_t FrameStore::borrowParity(const Slot& requester) noexcept {
+    for (size_t p = 0; p < parityPoolCount_; ++p) {
+        if (!parityInUse_[p] && parityPool_[p] != nullptr) {
+            parityInUse_[p] = true;
+            return static_cast<uint8_t>(p);
+        }
+    }
+    if (!slots_) return NO_PARITY;
+    // At 4K60 (parityPoolCount_ == 2), two stalled incomplete P-frames must never starve an
+    // incoming recovery IDR keyframe or a frame > 2 frames ahead. Reclaim cleanly by dropping the
+    // oldest eligible stalled Filling slot's parity bookkeeping (leaving already-completed blocks
+    // and received data shards intact so neither double-completion nor buffer corruption can
+    // occur).
+    Slot* victim = nullptr;
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& cand = (*slots_)[i];
+        if (&cand == &requester || cand.state != State::Filling || cand.parityIdx == NO_PARITY) {
+            continue;
+        }
+        if (cand.keyframe) continue;
+        const bool outranks =
+            requester.keyframe || (isNewer32(requester.frame, cand.frame) &&
+                                   static_cast<uint32_t>(requester.frame - cand.frame) > 2U);
+        if (!outranks) continue;
+        if (victim == nullptr || isNewer32(victim->frame, cand.frame)) victim = &cand;
+    }
+    if (victim == nullptr) return NO_PARITY;
+    const uint8_t reclaimed = victim->parityIdx;
+    dropSlotParity(*victim);
+    if (reclaimed < parityPoolCount_ && parityPool_[reclaimed] != nullptr) {
+        parityInUse_[reclaimed] = true;
+        return reclaimed;
+    }
+    return NO_PARITY;
+}
+
+void FrameStore::releaseParity(Slot& slot) noexcept {
+    if (slot.parityIdx < parityPoolCount_) { parityInUse_[slot.parityIdx] = false; }
+    slot.parityIdx = NO_PARITY;
+}
+
+void FrameStore::dropSlotParity(Slot& slot) noexcept {
+    releaseParity(slot);
+    slot.parityHeld.fill(0);
 }
 
 FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) noexcept {
     if (!slots_) return nullptr;
-    for (Slot& slot : *slots_) {
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& slot = (*slots_)[i];
         if (slot.isPending() && slot.frame == frame) return &slot;
     }
     return nullptr;
@@ -56,7 +128,8 @@ FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) noexcept {
 
 const FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) const noexcept {
     if (!slots_) return nullptr;
-    for (const Slot& slot : *slots_) {
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        const Slot& slot = (*slots_)[i];
         if (slot.isPending() && slot.frame == frame) return &slot;
     }
     return nullptr;
@@ -65,7 +138,8 @@ const FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) const noexcept 
 FrameStore::Slot* FrameStore::oldestPending() noexcept {
     if (!slots_) return nullptr;
     Slot* oldest = nullptr;
-    for (Slot& slot : *slots_) {
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& slot = (*slots_)[i];
         if (!slot.isPending()) continue;
         if (oldest == nullptr || isNewer32(oldest->frame, slot.frame)) oldest = &slot;
     }
@@ -75,7 +149,8 @@ FrameStore::Slot* FrameStore::oldestPending() noexcept {
 // A free slot, or the oldest waiting frame's when it is older than this one.
 FrameStore::Slot* FrameStore::takeSlot(const uint32_t frame) noexcept {
     if (!slots_) return nullptr;
-    for (Slot& slot : *slots_) {
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& slot = (*slots_)[i];
         if (slot.state == State::Free) return &slot;
     }
     Slot* oldest = oldestPending();
@@ -85,6 +160,7 @@ FrameStore::Slot* FrameStore::takeSlot(const uint32_t frame) noexcept {
         givenUp_ = gap;
     }
     if (oldest->state == State::Complete) ++wholeGivenUp_;
+    releaseParity(*oldest);
     settled_ = oldest->frame;
     if (isNewer32(settled_, lateThrough_)) lateThrough_ = settled_;
     return oldest;
@@ -114,6 +190,7 @@ FrameStore::Slot* FrameStore::slotFor(const VideoHeader& header, const ShardPlan
     slot->hostCapture10us = header.capture10us;
     slot->hostEncode10us = header.encode10us;
     slot->blocksDone = 0;
+    slot->blockDoneMask = 0;
     slot->firstArrivalUs = nowUs;
     slot->plan = plan;
     slot->dataHeld.fill(0);
@@ -179,7 +256,12 @@ bool FrameStore::placeParity(Slot& slot, const uint32_t index, const uint8_t* by
     for (uint32_t i = 0; i < held; ++i) {
         if (rows[i] == row) return false;
     }
-    std::memcpy(slot.parity.get() + size_t{block + held * plan.blocks} * plan.shardBytes, bytes,
+    if (slot.parityIdx == NO_PARITY) {
+        slot.parityIdx = borrowParity(slot);
+        if (slot.parityIdx == NO_PARITY) return false;
+    }
+    uint8_t* const parityBuf = parityPool_[slot.parityIdx].get();
+    std::memcpy(parityBuf + size_t{block + held * plan.blocks} * plan.shardBytes, bytes,
                 plan.shardBytes);
     rows[held] = row;
     ++slot.parityHeld[block];
@@ -188,8 +270,10 @@ bool FrameStore::placeParity(Slot& slot, const uint32_t index, const uint8_t* by
 }
 
 void FrameStore::finishBlock(Slot& slot, const uint32_t block) noexcept {
+    if (slot.isBlockDone(block)) return;
+    slot.blockDoneMask |= (uint32_t{1} << block);
     ++slot.blocksDone;
-    if (slot.parityHeld[block] == 0) return;
+    if (slot.parityHeld[block] == 0 || slot.parityIdx == NO_PARITY) return;
     const ShardPlan& plan = slot.plan;
     MissingShards missing;
     const uint32_t count = plan.blockDataShards(block);
@@ -199,13 +283,15 @@ void FrameStore::finishBlock(Slot& slot, const uint32_t block) noexcept {
     }
     const size_t offset = size_t{block} * plan.shardBytes;
     const size_t stride = size_t{plan.blocks} * plan.shardBytes;
-    rebuildBlock(BlockShards{slot.data.get() + offset, stride, count, slot.parity.get() + offset,
-                             stride, slot.rows[block].data(), plan.shardBytes},
+    uint8_t* const parityBuf = parityPool_[slot.parityIdx].get();
+    rebuildBlock(BlockShards{slot.data.get() + offset, stride, count, parityBuf + offset, stride,
+                             slot.rows[block].data(), plan.shardBytes},
                  missing);
     slot.rebuilt = true;
 }
 
 void FrameStore::complete(Slot& slot, const uint64_t nowUs) noexcept {
+    releaseParity(slot);
     slot.state = State::Complete;
     const uint32_t hostCaptureUs = static_cast<uint32_t>(slot.hostCapture10us) * 10U;
     const uint32_t hostEncodeUs = static_cast<uint32_t>(slot.hostEncode10us) * 10U;
@@ -264,9 +350,11 @@ bool FrameStore::canNeverDecode(const Slot& slot) const noexcept {
 uint32_t FrameStore::dropOlderThan(const uint32_t frame) noexcept {
     if (!slots_) return 0;
     uint32_t dropped = 0;
-    for (Slot& slot : *slots_) {
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& slot = (*slots_)[i];
         if (!slot.isPending() || !isNewer32(frame, slot.frame)) continue;
         if (slot.state == State::Complete) ++dropped;
+        releaseParity(slot);
         slot.state = State::Free;
     }
     return dropped;
@@ -299,7 +387,8 @@ bool FrameStore::nextReady(ReadyFrame& out) noexcept {
     // queued frames so catch-up bursts never decode stale history before the fresh IDR.
     Slot* newestKeyframe = nullptr;
     Slot* next = nullptr;
-    for (Slot& slot : *slots_) {
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& slot = (*slots_)[i];
         if (!isDecodable(slot)) continue;
         if (slot.keyframe &&
             (newestKeyframe == nullptr || isNewer32(slot.frame, newestKeyframe->frame))) {
@@ -321,7 +410,8 @@ bool FrameStore::nextReady(ReadyFrame& out) noexcept {
 }
 
 void FrameStore::giveBack(const uint8_t slot) noexcept {
-    if (slots_ && slot < SLOTS && (*slots_)[slot].state == State::WithDecoder) {
+    if (slots_ && slot < activeSlots_ && (*slots_)[slot].state == State::WithDecoder) {
+        releaseParity((*slots_)[slot]);
         (*slots_)[slot].state = State::Free;
     }
 }
@@ -331,6 +421,13 @@ void FrameStore::startOver(const uint32_t life) noexcept {
     holdsReference_ = false;
     decodedBefore_ = 0;
     givenUp_ = 0;
+    if (!slots_) return;
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& slot = (*slots_)[i];
+        if (slot.state == State::Filling && !slot.keyframe && slot.parityIdx != NO_PARITY) {
+            dropSlotParity(slot);
+        }
+    }
 }
 
 bool FrameStore::advanceLate(const uint64_t nowUs) noexcept {
@@ -370,7 +467,8 @@ bool FrameStore::firstUnfinishedKeyframeIn(const uint32_t from, const uint32_t t
                                            uint32_t& frame) const noexcept {
     if (!slots_) return false;
     bool isFound = false;
-    for (const Slot& slot : *slots_) {
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        const Slot& slot = (*slots_)[i];
         if (slot.state != State::Filling || !slot.keyframe) continue;
         if (isNewer32(from, slot.frame) || isNewer32(slot.frame, through)) continue;
         if (isFound && isNewer32(slot.frame, frame)) continue;

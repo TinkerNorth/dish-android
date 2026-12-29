@@ -80,7 +80,8 @@ internal fun canKeepPausedSound(screen: PcScreen?): Boolean {
         reason == EndReason.APP_EXITED ||
             reason == EndReason.CLOSED ||
             reason == EndReason.DISABLED_BY_HOST ||
-            reason == EndReason.SHUTDOWN
+            reason == EndReason.SHUTDOWN ||
+            reason == EndReason.ADMIN_STOPPED
     val audio = state.audio
     val soundTakenElsewhere = audio.route != SoundRoute.OFF && audio.on != ScreenPlace.Nowhere && audio.on != ScreenPlace.Here
     return !sessionOver && !soundTakenElsewhere

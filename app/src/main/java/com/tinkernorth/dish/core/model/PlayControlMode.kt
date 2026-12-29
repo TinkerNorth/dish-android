@@ -48,6 +48,7 @@ enum class QuickPillVisibility(
 
 data class PlayControlPreferences(
     val padOverlayOpacity: Float = DEFAULT_PAD_OVERLAY_OPACITY,
+    val padOverlayScale: Float = DEFAULT_PAD_OVERLAY_SCALE,
     val stickBehavior: StickBehavior = StickBehavior.FLOATING_TETHERED,
     val padHapticsEnabled: Boolean = true,
     val hybridPreset: HybridPreset = HybridPreset.FULL_PAD_PLUS_MOUSE,
@@ -61,6 +62,9 @@ data class PlayControlPreferences(
 const val MIN_PAD_OVERLAY_OPACITY = 0.15f
 const val MAX_PAD_OVERLAY_OPACITY = 0.90f
 const val DEFAULT_PAD_OVERLAY_OPACITY = 0.40f
+const val MIN_PAD_OVERLAY_SCALE = 0.70f
+const val MAX_PAD_OVERLAY_SCALE = 1.30f
+const val DEFAULT_PAD_OVERLAY_SCALE = 1.00f
 const val DEFAULT_QUICK_PILL_ANCHOR_X = 0.50f
 
 fun parsePlayControlMode(raw: String?): PlayControlMode? {

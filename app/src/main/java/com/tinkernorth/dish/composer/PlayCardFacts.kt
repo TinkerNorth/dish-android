@@ -13,7 +13,7 @@ private fun deriveCardContext(input: PlayCardInput): PlayCardDerivedContext {
     val refusal = if (!unreachable && !falters) refusalStatusFor(input.hostFeatures, input.grant) else null
     val knowsLiveState = !unreachable && refusal == null && input.state != null
     val effectiveState = if (knowsLiveState) input.state else null
-    val picturePlace = effectivePicturePlace(effectiveState)
+    val picturePlace = effectivePicturePlace(effectiveState, input.holdsViewer)
     val pictureElsewhere = picturePlace is ScreenPlace.Cast || picturePlace == ScreenPlace.AnotherDevice
     val noSound = input.hostFeatures != null && !input.hostFeatures.sound
     val soundHere = isSoundHereOnly(effectiveState, input.holdsViewer)
@@ -116,8 +116,12 @@ private fun areTilesEnabled(
     return knowsLiveState || liveWhileReaching
 }
 
-private fun effectivePicturePlace(state: ScreenState?): ScreenPlace =
+private fun effectivePicturePlace(
+    state: ScreenState?,
+    holdsViewer: Boolean,
+): ScreenPlace =
     when (val raw = state?.video) {
+        ScreenPlace.Here -> if (holdsViewer) ScreenPlace.Here else ScreenPlace.Nowhere
         ScreenPlace.AnotherDevice -> ScreenPlace.AnotherDevice
         is ScreenPlace.Cast -> raw
         else -> ScreenPlace.Nowhere

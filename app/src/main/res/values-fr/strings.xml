@@ -519,7 +519,6 @@
     <string name="binding_action_configure">Modifier la liaison</string>
     <string name="binding_activity_title">Modifier la liaison</string>
     <string name="binding_activity_apply">Appliquer</string>
-    <string name="binding_apply_success_title">Liaison appliquée</string>
     <string name="binding_apply_success_detail">%1$s est actif sur %2$s.</string>
 
     <string name="settings_diagnostics_title">Diagnostics</string>
@@ -1026,8 +1025,6 @@
         <item quantity="other">%1$s ms (%2$d trames)</item>
     </plurals>
     <string name="play_audio_underruns_label">Coupures</string>
-    <string name="play_audio_route_eyebrow">Son du flux</string>
-    <string name="play_audio_route_with_screen">Avec l\'écran</string>
     <string name="play_audio_route_off">Désactivé</string>
     <string name="play_audio_route_help">Avec l\'écran lit le son du PC ici pendant le visionnage. Désactivé arrête l\'envoi du son depuis le PC.</string>
     <string name="play_audio_local_eyebrow">Cet appareil</string>
@@ -1059,13 +1056,10 @@
     <string name="stream_bitrate_explain_moonlight_manual">Cible fixe de %1$d Mbps pour Moonlight. Les changements s\'appliquent à la reconnexion.</string>
     <string name="stream_bitrate_guide_show">Que signifie chaque débit</string>
     <string name="stream_bitrate_guide_hide">Masquer le guide des débits</string>
-    <string name="stream_bitrate_guide_auto">Automatique : Adaptatif de 2 à 150 Mbps. Démarre selon votre écran et suit votre réseau.</string>
-    <string name="stream_bitrate_guide_low">5 à 20 Mbps : Plafond bas débit pour Wi-Fi faible ou partage mobile.</string>
-    <string name="stream_bitrate_guide_mid">35 à 50 Mbps : Plafond équilibré pour 1080p à 1440p à 60 ou 120 Hz.</string>
-    <string name="stream_bitrate_guide_high">80 à 150 Mbps : Plafond haute précision pour 4K HDR ou haute fréquence sur Wi-Fi rapide ou LAN.</string>
-    <string name="stream_bitrate_guide_ultra">200 à 250 Mbps : Dépasse la limite de 150 Mbps d\'Automatique pour l\'Ethernet filaire et le 4:4:4.</string>
     <string name="conn_error_title_pairing_window_closed">%1$s n\'accepte pas les demandes d\'appairage</string>
-    <string name="conn_error_pairing_window_closed">Cliquez d\'abord sur Appairer un appareil sur le PC ou saisissez le code PIN du PC.</string>
+    <string name="conn_error_pairing_window_closed">Cliquez d\'abord sur Ouvrir la fenêtre d\'appairage dans Satellite sur le PC ou saisissez son code PIN.</string>
     <string name="conn_error_pairing_rate_limited">Trop de tentatives d\'appairage. Réessayez bientôt.</string>
     <string name="conn_error_pairing_rate_limited_d">Trop de tentatives d\'appairage. Réessayez dans %1$s secondes.</string>
+    <string name="overlay_back_again_to_leave">Appuyez à nouveau sur Retour pour quitter</string>
+    <string name="settings_section_streaming">Diffusion</string>
 </resources>

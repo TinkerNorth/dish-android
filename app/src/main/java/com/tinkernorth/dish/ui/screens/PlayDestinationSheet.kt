@@ -5,6 +5,9 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -31,20 +31,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.CastCapabilityTier
 import com.tinkernorth.dish.core.model.NativeDishTvMatch
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishSpinner
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
+import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.emptyDishList
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -74,7 +82,6 @@ internal data class PlayDestinationSheetUi(
  * automatic native/Cast deduplication, and Chromecast) rendered as a bottom sheet on Phone/Tablet
  * or a 380 dp trailing D-pad drawer on Android TV.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlayDestinationSheet(
     ui: PlayDestinationSheetUi,
@@ -84,39 +91,17 @@ internal fun PlayDestinationSheet(
     onDismiss: () -> Unit,
 ) {
     if (LocalIsTelevision.current) {
-        BackHandler(onBack = onDismiss)
-        Box(modifier = Modifier.fillMaxSize().background(DishTheme.colors.scrim)) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(TV_DESTINATION_DRAWER_WIDTH)
-                        .fillMaxHeight()
-                        .background(DishTheme.colors.surfaceFloating)
-                        .verticalScroll(rememberScrollState())
-                        .padding(DishSpace.s8),
-            ) {
-                PlayDestinationHeader(pcName = ui.pcName, onDismiss = onDismiss)
-                PlayDestinationGroups(
-                    ui = ui,
-                    onSelectOff = { closeAndInvoke(onDismiss, onSelectOff) },
-                    onSelectThisDevice = { closeAndInvoke(onDismiss, onSelectThisDevice) },
-                    onSelectCast = onSelectCast,
-                )
-            }
-        }
+        TvPlayDestinationDrawer(
+            ui = ui,
+            onSelectOff = onSelectOff,
+            onSelectThisDevice = onSelectThisDevice,
+            onSelectCast = onSelectCast,
+            onDismiss = onDismiss,
+        )
         return
     }
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = DEST_SHEET_VALUES,
-        )
-    ModalBottomSheet(
+    DishModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
         containerColor = DishTheme.colors.surfaceFloating,
     ) {
         Column(
@@ -124,10 +109,9 @@ internal fun PlayDestinationSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = DishSpace.s8, vertical = DishSpace.s4),
         ) {
-            PlayDestinationHeader(pcName = ui.pcName, onDismiss = onDismiss)
+            PlayDestinationHeader(pcName = ui.pcName, closeFocus = null, onDismiss = onDismiss)
             PlayDestinationGroups(
                 ui = ui,
                 onSelectOff = { closeAndInvoke(onDismiss, onSelectOff) },
@@ -140,8 +124,57 @@ internal fun PlayDestinationSheet(
 }
 
 @Composable
+private fun TvPlayDestinationDrawer(
+    ui: PlayDestinationSheetUi,
+    onSelectOff: () -> Unit,
+    onSelectThisDevice: () -> Unit,
+    onSelectCast: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    LocalDishModalGuard.current()
+    BackHandler(onBack = onDismiss)
+    val colors = DishTheme.colors
+    val closeFocus = remember { FocusRequester() }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+    LaunchedEffect(ui.pcName) { closeFocus.requestFocusWithRetry() }
+    Box(modifier = Modifier.fillMaxSize().background(colors.scrim)) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            modifier =
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(DishLayout.tvDrawerWidth)
+                    .fillMaxHeight()
+                    .padding(TV_HALO_GUTTER)
+                    .clip(DishShape.card)
+                    .drawDishSurface(DishShape.card, colors.surfaceFloating, colors.outline)
+                    .clickable(interactionSource = panelInteraction, indication = null, onClick = ::noopDestinationClick)
+                    .focusGroup()
+                    .verticalScroll(rememberScrollState())
+                    .padding(DishSpace.s6),
+        ) {
+            PlayDestinationHeader(pcName = ui.pcName, closeFocus = closeFocus, onDismiss = onDismiss)
+            PlayDestinationGroups(
+                ui = ui,
+                onSelectOff = { closeAndInvoke(onDismiss, onSelectOff) },
+                onSelectThisDevice = { closeAndInvoke(onDismiss, onSelectThisDevice) },
+                onSelectCast = onSelectCast,
+            )
+        }
+    }
+}
+
+@Composable
 private fun PlayDestinationHeader(
     pcName: String,
+    closeFocus: FocusRequester?,
     onDismiss: () -> Unit,
 ) {
     Row(
@@ -157,7 +190,8 @@ private fun PlayDestinationHeader(
                 color = DishTheme.colors.onSurface,
             )
         }
-        DishTextButton(text = stringResource(id = R.string.dish_cancel), onClick = onDismiss)
+        val cancelMod = if (closeFocus != null) Modifier.focusRequester(closeFocus) else Modifier
+        DishTextButton(text = stringResource(id = R.string.dish_cancel), onClick = onDismiss, modifier = cancelMod)
     }
 }
 
@@ -194,10 +228,19 @@ private fun PlayDestinationGroups(
     if (visibleCast.isNotEmpty()) {
         PlayDestinationWebCastGroup(visibleCast = visibleCast, onSelectCast = onSelectCast)
     }
-    PlayDestinationSearchFooter(
-        searchingTvs = ui.searchingTvs,
-        hasAnyTv = nativeMatched.isNotEmpty() || castOnly.isNotEmpty(),
-    )
+    if (ui.castBlocked) {
+        DishText(
+            text = stringResource(id = R.string.dish_cast_blocked_guidance),
+            style = DishType.caption,
+            color = DishTheme.colors.muted,
+            modifier = Modifier.padding(top = DishSpace.s2),
+        )
+    } else {
+        PlayDestinationSearchFooter(
+            searchingTvs = ui.searchingTvs,
+            hasAnyTv = nativeMatched.isNotEmpty() || castOnly.isNotEmpty(),
+        )
+    }
 }
 
 @Composable
@@ -312,7 +355,4 @@ private fun PlayDestinationSearchFooter(
     }
 }
 
-private val TV_DESTINATION_DRAWER_WIDTH = 380.dp
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val DEST_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
+private fun noopDestinationClick() = Unit

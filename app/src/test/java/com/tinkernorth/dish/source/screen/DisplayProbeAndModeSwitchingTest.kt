@@ -101,19 +101,19 @@ class DisplayProbeAndModeSwitchingTest {
     }
 
     @Test
-    fun `preferredDisplayModeIdForFps keeps 59_94 Hz Shield mode for 60 fps and avoids mode flip-flop`() {
-        val mode5994 = DisplayModeInfo(modeId = 1, width = 3840, height = 2160, refreshRate = 59.94006f, hdr10 = false)
-        val mode6000 = DisplayModeInfo(modeId = 2, width = 3840, height = 2160, refreshRate = 60.000004f, hdr10 = false)
-        val mode120 = DisplayModeInfo(modeId = 3, width = 3840, height = 2160, refreshRate = 120f, hdr10 = false)
-        val modes = listOf(mode5994, mode6000, mode120)
+    fun `preferredDisplayModeIdForFps prefers exact 60_00 Hz over 59_94 Hz and avoids 4K to 1080p HDMI downgrade`() {
+        val mode4k5994 = DisplayModeInfo(modeId = 162, width = 3840, height = 2160, refreshRate = 59.94006f, hdr10 = false)
+        val mode4k6000 = DisplayModeInfo(modeId = 161, width = 3840, height = 2160, refreshRate = 60.000004f, hdr10 = false)
+        val mode1080p60 = DisplayModeInfo(modeId = 160, width = 1920, height = 1080, refreshRate = 60.000004f, hdr10 = false)
+        val mode1080p120 = DisplayModeInfo(modeId = 148, width = 1920, height = 1080, refreshRate = 120f, hdr10 = false)
+        val modes = listOf(mode4k5994, mode4k6000, mode1080p60, mode1080p120)
 
-        // Shield TV at default 59.94 Hz must stay on 59.94 Hz for a 60 fps stream (0 = keep current)
-        // instead of triggering an HDMI renegotiation to 60.00 Hz.
+        // Shield TV at default 59.94 Hz streaming 4K60 switches cleanly ONCE to exact 60.00 Hz (LIVE-AND-4).
         assertEquals(
-            0,
+            161,
             preferredDisplayModeIdForFps(
                 modes = modes,
-                current = mode5994,
+                current = mode4k5994,
                 targetFps = 60,
                 targetWidth = 3840,
                 targetHeight = 2160,
@@ -122,18 +122,45 @@ class DisplayProbeAndModeSwitchingTest {
             ),
         )
 
-        // Once locked to non-default mode 3 (120 Hz), re-evaluating after the display switches to
-        // mode 3 must preserve preferredDisplayModeId = 3 instead of resetting to 0 (default 59.94 Hz).
+        // Once on exact 60.00 Hz mode 161, re-evaluating retains preferredDisplayModeId = 161 (zero oscillation).
         assertEquals(
-            3,
+            161,
             preferredDisplayModeIdForFps(
                 modes = modes,
-                current = mode120,
-                targetFps = 120,
+                current = mode4k6000,
+                targetFps = 60,
                 targetWidth = 3840,
                 targetHeight = 2160,
                 preferHdr10 = false,
-                currentPreferredModeId = 3,
+                currentPreferredModeId = 161,
+            ),
+        )
+
+        // Streaming 1080p60 on a 4K60 TV MUST stay at 4K (mode 161) and NEVER downgrade to 1080p (mode 160) (RES-9).
+        assertEquals(
+            161,
+            preferredDisplayModeIdForFps(
+                modes = modes,
+                current = mode4k5994,
+                targetFps = 60,
+                targetWidth = 1920,
+                targetHeight = 1080,
+                preferHdr10 = false,
+                currentPreferredModeId = 0,
+            ),
+        )
+
+        // Streaming 1080p120 on a 4K60/1080p120 TV MAY switch to 1080p120 (mode 148) because 120 > 60.
+        assertEquals(
+            148,
+            preferredDisplayModeIdForFps(
+                modes = modes,
+                current = mode4k6000,
+                targetFps = 120,
+                targetWidth = 1920,
+                targetHeight = 1080,
+                preferHdr10 = false,
+                currentPreferredModeId = 161,
             ),
         )
     }

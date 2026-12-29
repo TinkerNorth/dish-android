@@ -520,7 +520,6 @@
     <string name="binding_action_configure">Editar vinculação</string>
     <string name="binding_activity_title">Editar vinculação</string>
     <string name="binding_activity_apply">Aplicar</string>
-    <string name="binding_apply_success_title">Vínculo aplicado</string>
     <string name="binding_apply_success_detail">%1$s está ativo em %2$s.</string>
 
     <string name="settings_diagnostics_title">Diagnóstico</string>
@@ -1027,8 +1026,6 @@
         <item quantity="other">%1$s ms (%2$d quadros)</item>
     </plurals>
     <string name="play_audio_underruns_label">Falhas de buffer</string>
-    <string name="play_audio_route_eyebrow">Som da transmissão</string>
-    <string name="play_audio_route_with_screen">Com a tela</string>
     <string name="play_audio_route_off">Desligado</string>
     <string name="play_audio_route_help">Com a tela reproduz o som do PC aqui enquanto assiste. Desligado para de enviar som do PC.</string>
     <string name="play_audio_local_eyebrow">Este dispositivo</string>
@@ -1060,13 +1057,10 @@
     <string name="stream_bitrate_explain_moonlight_manual">Alvo fixo de %1$d Mbps para Moonlight. Mudanças valem ao reconectar.</string>
     <string name="stream_bitrate_guide_show">O que cada taxa de bits significa</string>
     <string name="stream_bitrate_guide_hide">Ocultar guia de taxa de bits</string>
-    <string name="stream_bitrate_guide_auto">Automático: Adaptativo de 2 a 150 Mbps. Começa conforme sua tela e se ajusta à rede.</string>
-    <string name="stream_bitrate_guide_low">5 a 20 Mbps: Limite de baixa banda para Wi-Fi fraco ou roteador móvel.</string>
-    <string name="stream_bitrate_guide_mid">35 a 50 Mbps: Limite equilibrado para 1080p a 1440p a 60 ou 120 Hz.</string>
-    <string name="stream_bitrate_guide_high">80 a 150 Mbps: Limite de alto detalhe para 4K HDR ou alta taxa em Wi-Fi rápido ou LAN.</string>
-    <string name="stream_bitrate_guide_ultra">200 a 250 Mbps: Supera o limite de 150 Mbps do Automático para Ethernet com fio e 4:4:4.</string>
     <string name="conn_error_title_pairing_window_closed">%1$s não está aceitando pedidos de pareamento</string>
-    <string name="conn_error_pairing_window_closed">Clique primeiro em Parear um dispositivo no PC ou digite o PIN do PC.</string>
+    <string name="conn_error_pairing_window_closed">Clique primeiro em Abrir janela de pareamento no Satellite no PC ou digite o PIN.</string>
     <string name="conn_error_pairing_rate_limited">Muitas tentativas de pareamento. Tente novamente em breve.</string>
     <string name="conn_error_pairing_rate_limited_d">Muitas tentativas de pareamento. Tente novamente em %1$s segundos.</string>
+    <string name="overlay_back_again_to_leave">Pressione Voltar novamente para sair</string>
+    <string name="settings_section_streaming">Transmissão</string>
 </resources>

@@ -32,7 +32,13 @@ private fun satelliteSpecialStatus(row: SatelliteRow.Known): PcStatusDisplay? =
         row.closeReason == SatelliteConnection.CLOSE_REASON_SHUTDOWN && row.summary.live != LinkState.Connected ->
             PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.dish_satellite_stopped, banded = true)
         row.closeReason == SatelliteConnection.CLOSE_REASON_KICKED && row.summary.live != LinkState.Connected ->
-            PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.dish_disconnected_on_the_pc, banded = true)
+            PcStatusDisplay(
+                mark = StatusMarkKind.TRIANGLE,
+                tone = StatusTone.WARNING,
+                stateRes = R.string.dish_disconnected_on_pc,
+                formatArg = row.summary.label,
+                banded = true,
+            )
         else -> null
     }
 

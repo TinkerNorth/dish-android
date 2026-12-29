@@ -520,7 +520,6 @@
     <string name="binding_action_configure">Editar vinculación</string>
     <string name="binding_activity_title">Editar vinculación</string>
     <string name="binding_activity_apply">Aplicar</string>
-    <string name="binding_apply_success_title">Vínculo aplicado</string>
     <string name="binding_apply_success_detail">%1$s está activo en %2$s.</string>
 
     <string name="settings_diagnostics_title">Diagnóstico</string>
@@ -1027,8 +1026,6 @@
         <item quantity="other">%1$s ms (%2$d fotogramas)</item>
     </plurals>
     <string name="play_audio_underruns_label">Cortes de búfer</string>
-    <string name="play_audio_route_eyebrow">Sonido de transmisión</string>
-    <string name="play_audio_route_with_screen">Con la pantalla</string>
     <string name="play_audio_route_off">Desactivado</string>
     <string name="play_audio_route_help">Con la pantalla reproduce el sonido del PC aquí mientras miras. Desactivado deja de enviar sonido desde el PC.</string>
     <string name="play_audio_local_eyebrow">Este dispositivo</string>
@@ -1060,13 +1057,10 @@
     <string name="stream_bitrate_explain_moonlight_manual">Objetivo fijo de %1$d Mbps para Moonlight. Los cambios se aplican al reconectar.</string>
     <string name="stream_bitrate_guide_show">Qué significa cada tasa de bits</string>
     <string name="stream_bitrate_guide_hide">Ocultar guía de tasa de bits</string>
-    <string name="stream_bitrate_guide_auto">Automático: Adaptativo de 2 a 150 Mbps. Empieza según tu pantalla y se ajusta a tu red.</string>
-    <string name="stream_bitrate_guide_low">5 a 20 Mbps: Tope de bajo ancho de banda para Wi-Fi débil o zonas portátiles.</string>
-    <string name="stream_bitrate_guide_mid">35 a 50 Mbps: Tope equilibrado para 1080p a 1440p a 60 o 120 Hz.</string>
-    <string name="stream_bitrate_guide_high">80 a 150 Mbps: Tope de alto detalle para 4K HDR o alta frecuencia en Wi-Fi rápido o LAN.</string>
-    <string name="stream_bitrate_guide_ultra">200 a 250 Mbps: Supera el límite de 150 Mbps de Automático para Ethernet por cable y 4:4:4.</string>
     <string name="conn_error_title_pairing_window_closed">%1$s no acepta solicitudes de emparejamiento</string>
-    <string name="conn_error_pairing_window_closed">Haz clic primero en Emparejar un dispositivo en el PC o introduce el PIN del PC.</string>
+    <string name="conn_error_pairing_window_closed">Haz clic primero en Abrir ventana de emparejamiento en Satellite en el PC o introduce su PIN.</string>
     <string name="conn_error_pairing_rate_limited">Demasiados intentos de emparejamiento. Inténtalo de nuevo pronto.</string>
     <string name="conn_error_pairing_rate_limited_d">Demasiados intentos de emparejamiento. Inténtalo de nuevo en %1$s segundos.</string>
+    <string name="overlay_back_again_to_leave">Pulsa Atrás otra vez para salir</string>
+    <string name="settings_section_streaming">Transmisión</string>
 </resources>

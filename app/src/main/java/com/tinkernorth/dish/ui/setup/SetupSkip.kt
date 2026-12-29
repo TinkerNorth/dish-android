@@ -18,15 +18,17 @@ fun AppCompatActivity.wireSetupSkip(
     onboarding: OnboardingPreferenceStore,
     nav: DishNavigator,
 ) {
+    val fromSettings = intent.getBooleanExtra(DishNavigator.EXTRA_LAUNCHED_FROM_SETTINGS, false)
     val skip = layoutInflater.inflate(R.layout.view_setup_skip_button, toolbar, false)
     toolbar.addView(skip)
-    skip.setOnClickListener { skipSetupToDashboard(onboarding, nav) }
+    skip.setOnClickListener { skipSetupToDashboard(onboarding, nav, fromSettings) }
 }
 
 internal fun skipSetupToDashboard(
     onboarding: OnboardingPreferenceStore,
     nav: DishNavigator,
+    fromSettings: Boolean = false,
 ) {
     onboarding.markWelcomeCompleted()
-    nav.finishSetupToDashboard()
+    nav.finishSetupToDashboard(fromSettings = fromSettings)
 }

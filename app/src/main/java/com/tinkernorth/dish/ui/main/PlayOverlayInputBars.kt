@@ -31,6 +31,7 @@ import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_LEFT
 import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_MIDDLE
 import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_RIGHT
 import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.theme.DishPlayPill
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -42,7 +43,6 @@ internal fun PlayMouseActionDock(
     callbacks: PlayInputBarCallbacks,
     modifier: Modifier = Modifier,
 ) {
-    val colors = DishTheme.colors
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -50,7 +50,7 @@ internal fun PlayMouseActionDock(
             modifier
                 .alpha(MOUSE_DOCK_ALPHA)
                 .clip(RoundedCornerShape(DishSpace.s4))
-                .background(colors.playOverlayScrim)
+                .background(DishPlayPill.surface)
                 .padding(DishSpace.s2),
     ) {
         PlayModeChip(stringResource(R.string.play_dock_left), false) { callbacks.onMouseDockButtonPulse(ROUTER_MOUSE_BTN_LEFT) }
@@ -69,12 +69,11 @@ internal fun PlayStickyKeyboardBar(
     modifier: Modifier = Modifier,
 ) {
     var showFunctionRow by remember { mutableStateOf(false) }
-    val colors = DishTheme.colors
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s1),
         modifier =
             modifier
-                .background(colors.playOverlayScrim)
+                .background(DishPlayPill.surface)
                 .padding(horizontal = DishSpace.s3, vertical = DishSpace.s2),
     ) {
         if (showFunctionRow) {
@@ -133,8 +132,8 @@ internal fun PlayModeChip(
     onClick: () -> Unit,
 ) {
     val colors = DishTheme.colors
-    val bg = if (selected) colors.primaryFill else colors.controlFill
-    val fg = if (selected) colors.onPrimaryFill else colors.onSurface
+    val bg = if (selected) colors.primaryFill else DishPlayPill.keySurface
+    val fg = if (selected) colors.onPrimaryFill else DishPlayPill.text
     Box(
         contentAlignment = Alignment.Center,
         modifier =

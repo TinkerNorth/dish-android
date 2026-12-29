@@ -269,11 +269,18 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
         }
         clickUiLabel(optionLabel)
         // Selecting a mode collapses PlayQuickPillDock asynchronously on the next Compose frame;
-        // wait for the collapsed handle so the next switch never races an in-flight collapse.
-        assertTrue(
-            "controls pill should collapse after selecting '$optionLabel' (visible=${dumpVisibleText(context.packageName)})",
-            await { hasUiText(handleLabel) },
-        )
+        // NONE hides the collapsed handle too so zero persistent chrome sits over clean video.
+        if (optionRes == R.string.play_mode_none) {
+            assertTrue(
+                "controls pill and handle should hide after selecting '$optionLabel' (visible=${dumpVisibleText(context.packageName)})",
+                await { !hasUiText(optionLabel) && !hasUiText(handleLabel) },
+            )
+        } else {
+            assertTrue(
+                "controls pill should collapse after selecting '$optionLabel' (visible=${dumpVisibleText(context.packageName)})",
+                await { hasUiText(handleLabel) },
+            )
+        }
     }
 
     private fun summonAndOpenControlsOnMain(playActivity: PlaySurfaceActivity) {
@@ -432,8 +439,11 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
             productId = 0x028E,
         )
         assertTrue("hub should bind Direct pad", AppSingletons.hub.bind(DIRECT_SLOT, id, CONTROLLER_TYPE_XBOX))
+        assertTrue("bound Direct pad should start playing", await(condition = ::isPlaying))
         assertTrue(
-            "both controller and sound notifications should be posted simultaneously",
+            "both controller and sound notifications should be posted simultaneously " +
+                "(streaming=${activeNotification(STREAMING_NOTIFICATION_ID) != null}, " +
+                "sound=${activeNotification(SOUND_NOTIFICATION_ID) != null})",
             await { activeNotification(STREAMING_NOTIFICATION_ID) != null && activeNotification(SOUND_NOTIFICATION_ID) != null },
         )
 

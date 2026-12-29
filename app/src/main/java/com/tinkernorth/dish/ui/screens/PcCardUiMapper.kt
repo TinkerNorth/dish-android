@@ -172,7 +172,7 @@ private fun pcStatusUiFrom(
     DishStatusUi(
         mark = status.mark.toDishMark(),
         tone = status.tone.toDishTone(),
-        label = context.getString(status.stateRes),
+        label = status.formatArg?.let { context.getString(status.stateRes, it) } ?: context.getString(status.stateRes),
         latencyText =
             if (includeLiveTelemetry) {
                 status.latencyMs?.let { String.format(Locale.ROOT, "%d ms", it) }

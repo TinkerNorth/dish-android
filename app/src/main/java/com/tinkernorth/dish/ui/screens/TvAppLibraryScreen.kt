@@ -79,13 +79,13 @@ internal fun TvRichAppLibraryContent(
     var searchVisible by rememberSaveable(hostId) { mutableStateOf(false) }
     val searchButtonFocus = remember { FocusRequester() }
     val searchFieldFocus = remember { FocusRequester() }
-    BackHandler(enabled = searchVisible) {
-        searchVisible = false
-        callbacks.onSearchChange("")
-    }
-    LaunchedEffect(searchVisible) {
-        if (searchVisible) searchFieldFocus.requestFocusWithRetry()
-    }
+    TvLibrarySearchFocusEffect(
+        searchVisible = searchVisible,
+        searchFieldFocus = searchFieldFocus,
+        searchButtonFocus = searchButtonFocus,
+        onHideSearch = { searchVisible = false },
+        onClearSearch = { callbacks.onSearchChange("") },
+    )
     val recentGames =
         remember(gameItems) {
             gameItems.filter { it.running || it.lastPlayed != null }.take(TV_RECENT_RAIL_LIMIT).toDishList()
@@ -125,6 +125,30 @@ internal fun TvRichAppLibraryContent(
                     modifier = Modifier.padding(start = TV_HALO_GUTTER, end = TV_SAFE_HORIZONTAL, top = DishSpace.s2),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TvLibrarySearchFocusEffect(
+    searchVisible: Boolean,
+    searchFieldFocus: FocusRequester,
+    searchButtonFocus: FocusRequester,
+    onHideSearch: () -> Unit,
+    onClearSearch: () -> Unit,
+) {
+    var wasSearchVisible by remember { mutableStateOf(false) }
+    BackHandler(enabled = searchVisible) {
+        onHideSearch()
+        onClearSearch()
+    }
+    LaunchedEffect(searchVisible) {
+        if (searchVisible) {
+            wasSearchVisible = true
+            searchFieldFocus.requestFocusWithRetry()
+        } else if (wasSearchVisible) {
+            wasSearchVisible = false
+            searchButtonFocus.requestFocusWithRetry()
         }
     }
 }

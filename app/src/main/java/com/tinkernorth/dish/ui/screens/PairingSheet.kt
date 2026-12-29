@@ -4,31 +4,17 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +37,7 @@ import com.tinkernorth.dish.ui.kit.DishCallout
 import com.tinkernorth.dish.ui.kit.DishDivider
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishPinCells
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSlotText
@@ -59,10 +46,7 @@ import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
-import com.tinkernorth.dish.ui.kit.dishBoundedSheetHeight
-import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishReject
-import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -97,7 +81,6 @@ enum class AddHostTargetKind {
  * - Retains typed PIN and device-name draft across rotation and theme changes, and drives the
  *   1 Hz Path B approval countdown inside a dedicated leaf composable from `pathBExpiresAtElapsedMs`.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PairingModalSheet(
     ui: PairingSheetUi,
@@ -115,20 +98,17 @@ fun PairingModalSheet(
         )
         return
     }
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = PAIRING_SHEET_ENABLED_VALUES,
-        )
-    ModalBottomSheet(
+    var editingName by rememberSaveable { mutableStateOf(false) }
+    DishModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         containerColor = DishTheme.colors.surface,
+        shouldDismissOnBackPress = !editingName,
     ) {
+        BackHandler(enabled = editingName) { editingName = false }
         PairingModalBody(
             ui = ui,
+            editingName = editingName,
+            onEditingNameChange = { editingName = it },
             onSubmitPin = onSubmitPin,
             onRetryApproval = onRetryApproval,
             onSaveDeviceName = onSaveDeviceName,
@@ -139,18 +119,13 @@ fun PairingModalSheet(
 @Composable
 private fun PairingModalBody(
     ui: PairingSheetUi,
+    editingName: Boolean,
+    onEditingNameChange: (Boolean) -> Unit,
     onSubmitPin: (String) -> Unit,
     onRetryApproval: () -> Unit,
     onSaveDeviceName: (String) -> Unit,
 ) {
     val sideBySide = currentDishWindowMetrics().supportsSideBySidePairing
-    val sheetInsets =
-        WindowInsets.statusBars
-            .only(WindowInsetsSides.Horizontal)
-            .union(WindowInsets.navigationBars)
-            .union(WindowInsets.displayCutout)
-            .union(WindowInsets.ime)
-    val scrollState = rememberScrollState()
     val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(ui.wrongPinCount, ui.errorMessage) {
@@ -158,7 +133,6 @@ private fun PairingModalBody(
     }
 
     var typedPin by rememberSaveable(ui.pcName) { mutableStateOf("") }
-    var editingName by rememberSaveable { mutableStateOf(false) }
     var draftName by rememberSaveable(ui.deviceName) { mutableStateOf(ui.deviceName) }
 
     LaunchedEffect(ui.wrongPinCount) {
@@ -170,11 +144,6 @@ private fun PairingModalBody(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(sheetInsets)
-                .dishBoundedSheetHeight()
-                .dishIsolateSheetScroll(
-                    enabled = { scrollState.canScrollForward || scrollState.canScrollBackward },
-                ).verticalScroll(scrollState)
                 .padding(
                     horizontal = if (sideBySide) DishSpace.s8 else DishSpace.s10,
                     vertical = if (sideBySide) DishSpace.s4 else DishSpace.s6,
@@ -194,8 +163,8 @@ private fun PairingModalBody(
             editing = editingName,
             draftName = draftName,
             onDraftChange = { draftName = it },
-            onStartEdit = { editingName = true },
-            onSave = { saveDeviceNameDraft(draftName, onSaveDeviceName) { editingName = false } },
+            onStartEdit = { onEditingNameChange(true) },
+            onSave = { saveDeviceNameDraft(draftName, onSaveDeviceName) { onEditingNameChange(false) } },
         )
         Spacer(modifier = Modifier.height(DishSpace.s2))
     }
@@ -449,8 +418,6 @@ internal fun formatPairingCountdown(remainingSec: Int): String {
     return String.format(Locale.ROOT, "%d:%02d", mins, secs)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-private val PAIRING_SHEET_ENABLED_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
 private const val PAIRING_COUNTDOWN_TICK_MS = 1_000L
 private const val SECONDS_PER_MINUTE = 60
 private const val WRONG_PIN_ROTATION_THRESHOLD = 3

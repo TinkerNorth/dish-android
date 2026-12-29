@@ -83,7 +83,7 @@ class PhoneBatterySource(
                 context,
                 receiver,
                 IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
+                ContextCompat.RECEIVER_EXPORTED,
             )
         sticky?.let { lastStatus = sampleFromIntent(it).status }
         chargingReceiver = receiver

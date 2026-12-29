@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.navigation.ActivityNavigator
@@ -98,16 +99,36 @@ class DishNavigator(
         )
     }
 
-    fun toSetupInput() {
-        go(R.id.setupInputActivity)
+    fun toMainShellDeepLink(uri: Uri) {
+        val intent =
+            newIntent(activity, MainActivity::class.java)
+                .setData(uri)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        activity.startActivity(intent)
+    }
+
+    fun toSetupInput(fromSettings: Boolean = false) {
+        val args =
+            if (fromSettings) {
+                Bundle().apply { putBoolean(EXTRA_LAUNCHED_FROM_SETTINGS, true) }
+            } else {
+                null
+            }
+        go(R.id.setupInputActivity, args)
+    }
+
+    private fun propagatedSetupArgs(extra: Bundle? = null): Bundle? {
+        val fromSettings = activity.intent?.getBooleanExtra(EXTRA_LAUNCHED_FROM_SETTINGS, false) == true
+        if (!fromSettings) return extra
+        return (extra ?: Bundle()).apply { putBoolean(EXTRA_LAUNCHED_FROM_SETTINGS, true) }
     }
 
     fun toSetupUsb() {
-        go(R.id.setupUsbActivity)
+        go(R.id.setupUsbActivity, propagatedSetupArgs())
     }
 
     fun toSetupBluetoothController() {
-        go(R.id.setupBluetoothControllerActivity)
+        go(R.id.setupBluetoothControllerActivity, propagatedSetupArgs())
     }
 
     fun toSetupConnection(
@@ -116,10 +137,12 @@ class DishNavigator(
     ) {
         go(
             R.id.setupConnectionActivity,
-            Bundle().apply {
-                putString(EXTRA_INPUT_TYPE, inputType)
-                putString(EXTRA_SLOT_ID, slotId)
-            },
+            propagatedSetupArgs(
+                Bundle().apply {
+                    putString(EXTRA_INPUT_TYPE, inputType)
+                    putString(EXTRA_SLOT_ID, slotId)
+                },
+            ),
         )
     }
 
@@ -129,10 +152,12 @@ class DishNavigator(
     ) {
         go(
             R.id.setupBluetoothHostActivity,
-            Bundle().apply {
-                putString(EXTRA_INPUT_TYPE, inputType)
-                putString(EXTRA_SLOT_ID, slotId)
-            },
+            propagatedSetupArgs(
+                Bundle().apply {
+                    putString(EXTRA_INPUT_TYPE, inputType)
+                    putString(EXTRA_SLOT_ID, slotId)
+                },
+            ),
         )
     }
 
@@ -142,10 +167,12 @@ class DishNavigator(
     ) {
         go(
             R.id.setupConfigureActivity,
-            Bundle().apply {
-                putString(EXTRA_SLOT_ID, slotId)
-                putString(EXTRA_CONNECTION_ID, connectionId)
-            },
+            propagatedSetupArgs(
+                Bundle().apply {
+                    putString(EXTRA_SLOT_ID, slotId)
+                    putString(EXTRA_CONNECTION_ID, connectionId)
+                },
+            ),
         )
     }
 
@@ -205,8 +232,12 @@ class DishNavigator(
         )
     }
 
-    fun finishSetupToDashboard() {
-        reset(StackReset.SETUP_TO_DASHBOARD)
+    fun finishSetupToDashboard(fromSettings: Boolean = false) {
+        if (fromSettings) {
+            reset(StackReset.RETURN_TO_DASHBOARD)
+        } else {
+            reset(StackReset.SETUP_TO_DASHBOARD)
+        }
         activity.finish()
     }
 
@@ -308,6 +339,10 @@ class DishNavigator(
             }
         }
     }
+
+    companion object {
+        const val EXTRA_LAUNCHED_FROM_SETTINGS = "extra_launched_from_settings"
+    }
 }
 
 private const val ACTION_TV_ADD_ACCESSORY = "com.google.android.tv.action.ADD_ACCESSORY"
@@ -319,6 +354,9 @@ internal enum class StackReset(
 ) {
     // The setup task is over, so the dashboard starts a fresh task.
     SETUP_TO_DASHBOARD(MainActivity::class.java, Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+
+    // Re-entering setup from Settings preserves the existing MainActivity task (NAV-AND-28).
+    RETURN_TO_DASHBOARD(MainActivity::class.java, Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
 
     // SetupInputActivity sits at the root of the setup task, so CLEAR_TOP rewinds to it and
     // drops every screen stacked above.

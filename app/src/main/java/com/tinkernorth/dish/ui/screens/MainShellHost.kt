@@ -12,6 +12,10 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.ShellEntry
+import com.tinkernorth.dish.composer.ShellNavEffect
+import com.tinkernorth.dish.composer.ShellNavEvent
+import com.tinkernorth.dish.composer.ShellPlace
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
@@ -94,6 +98,7 @@ internal data class ShellOverlayState(
 
 @Immutable
 internal data class ShellNavigationState(
+    val backStack: List<ShellEntry> = listOf(ShellEntry.Tab(ShellPlace.HOME)),
     val place: DishPlace = DishPlace.HOME,
     val selectedSlotId: String? = null,
     val selectedControllerIdentity: LogicalControllerIdentity? = null,
@@ -323,7 +328,10 @@ internal class MainShellController(
         connectionsUi: ConnectionsUiState,
     ): Boolean {
         when (intent) {
-            ShellIntent.ScanConnections -> hooks.requestConnectionDiscovery(promptPermissionOnly = false)
+            ShellIntent.ScanConnections -> {
+                hooks.requestConnectionDiscovery(promptPermissionOnly = false)
+                screenController?.refreshAllConnected()
+            }
             ShellIntent.RequestLocalNetworkPermission -> hooks.requestConnectionDiscovery(promptPermissionOnly = true)
             ShellIntent.OpenAppSettings -> hooks.openAppSettings()
             ShellIntent.OpenAddAddressSheet -> openAddAddressSheet()
@@ -350,6 +358,8 @@ internal class MainShellController(
             is ShellIntent.PlayFix -> handlePlayFix(intent.connectionId, connectionsUi)
             is ShellIntent.PlayContextMenu -> handlePlayContextMenu(intent.connectionId, intent.actionId, connectionsUi)
             is ShellIntent.OpenPlayDestination -> handleOpenPlayDestination(intent.connectionId)
+            is ShellIntent.PlayLiveAction -> handlePlayLiveAction(intent.connectionId, intent.actionId, connectionsUi)
+            is ShellIntent.RefreshPlayHost -> screenController?.refreshAsync(intent.connectionId)
             is ShellIntent.OpenAppLibrary -> openAppLibrary(intent.connectionId)
             ShellIntent.CloseAppLibrary -> closeAppLibrary()
             is ShellIntent.OpenPcStreamQuality -> openPcStreamQuality(intent.connectionId)
@@ -405,20 +415,9 @@ internal class MainShellController(
             closeEditBindingImmediate()
             return
         }
-        when (current.place) {
-            DishPlace.CONTROLLERS ->
-                if (current.showingRemapForSlotId != null || current.selectedSlotId != null) {
-                    selectControllerImmediate(null)
-                } else {
-                    _scrollToTopEvents.tryEmit(DishPlace.CONTROLLERS)
-                }
-            DishPlace.CONNECTIONS ->
-                if (current.selectedConnectionId != null) {
-                    selectConnection(null)
-                } else {
-                    _scrollToTopEvents.tryEmit(DishPlace.CONNECTIONS)
-                }
-            DishPlace.HOME, DishPlace.SETTINGS -> _scrollToTopEvents.tryEmit(current.place)
+        val effect = dispatchBackStack(ShellNavEvent.SelectTab(current.place.toShellPlace()), skipDirtyGuard = true)
+        if (effect == ShellNavEffect.ScrollActiveTabToTop) {
+            _scrollToTopEvents.tryEmit(current.place)
         }
     }
 
@@ -429,12 +428,11 @@ internal class MainShellController(
             current.showTvAddControllerDialog -> navViewModel.update { it.copy(showTvAddControllerDialog = false) }
             current.streamQualityConnectionId != null -> dismissPcStreamQuality()
             current.selectedLibraryConnectionId != null -> closeAppLibrary()
-            current.showingRemapForSlotId != null -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
+            current.showingRemapForSlotId != null -> dispatchBackStack(ShellNavEvent.PopDetail)
             current.editingBindingSlotId != null && current.showingControllerSettingsFromBinding ->
                 closeControllerSettingsFromBinding()
             current.editingBindingSlotId != null -> requestCloseEditBinding()
-            current.place == DishPlace.CONTROLLERS && current.selectedSlotId != null -> selectControllerImmediate(null)
-            current.place == DishPlace.CONNECTIONS && current.selectedConnectionId != null -> selectConnection(null)
+            current.backStack.size > 1 -> dispatchBackStack(ShellNavEvent.BackPressed)
         }
     }
 
@@ -492,18 +490,7 @@ internal class MainShellController(
 
     private fun applyPlaceSwitch(place: DishPlace) {
         if (state.value.editingBindingSlotId != null) deps.bindingViewModel.clear()
-        navViewModel.update {
-            it.copy(
-                place = place,
-                selectedLibraryConnectionId = null,
-                editingBindingSlotId = null,
-                editingBindingIdentity = null,
-                showingControllerSettingsFromBinding = false,
-                showingRemapForSlotId = null,
-                pendingNavigation = null,
-            )
-        }
-        notifyPlayNavigationChanged()
+        dispatchBackStack(ShellNavEvent.SelectTab(place.toShellPlace()), skipDirtyGuard = true)
     }
 
     internal fun requestOpenEditBinding(
@@ -539,17 +526,11 @@ internal class MainShellController(
         } else {
             deps.bindingViewModel.loadOrFollow(slotId)
         }
-        navViewModel.update {
-            it.copy(
-                editingBindingSlotId = slotId,
-                editingBindingIdentity = identity,
-                showingControllerSettingsFromBinding = false,
-                showingRemapForSlotId = null,
-                pendingNavigation = null,
-                pendingBindControllerPicker = null,
-            )
-        }
-        notifyPlayNavigationChanged()
+        dispatchBackStack(
+            ShellNavEvent.PushDetail(ShellEntry.EditBinding(slotId = slotId, preselectedHostId = preselectedHostId)),
+            skipDirtyGuard = true,
+        )
+        navViewModel.update { it.copy(editingBindingIdentity = identity) }
     }
 
     internal fun requestCloseEditBinding() {
@@ -562,16 +543,8 @@ internal class MainShellController(
 
     internal fun closeEditBindingImmediate() {
         deps.bindingViewModel.clear()
-        navViewModel.update {
-            it.copy(
-                editingBindingSlotId = null,
-                editingBindingIdentity = null,
-                showingControllerSettingsFromBinding = false,
-                showingRemapForSlotId = null,
-                pendingNavigation = null,
-            )
-        }
-        notifyPlayNavigationChanged()
+        dispatchBackStack(ShellNavEvent.PopDetail, skipDirtyGuard = true)
+        navViewModel.update { it.copy(editingBindingIdentity = null) }
     }
 
     internal fun requestSelectController(slotId: String?) {
@@ -593,33 +566,26 @@ internal class MainShellController(
     internal fun selectControllerImmediate(slotId: String?) {
         if (state.value.editingBindingSlotId != null) deps.bindingViewModel.clear()
         if (slotId == null) {
-            navViewModel.update {
-                it.copy(
-                    selectedSlotId = null,
-                    selectedControllerIdentity = null,
-                    editingBindingSlotId = null,
-                    editingBindingIdentity = null,
-                    showingControllerSettingsFromBinding = false,
-                    showingRemapForSlotId = null,
-                    pendingNavigation = null,
-                )
+            if (state.value.toShellNavState().topEntry is ShellEntry.ControllerDetail) {
+                dispatchBackStack(ShellNavEvent.PopDetail, skipDirtyGuard = true)
+            } else {
+                navViewModel.update {
+                    it.copy(
+                        selectedSlotId = null,
+                        selectedControllerIdentity = null,
+                        editingBindingSlotId = null,
+                        editingBindingIdentity = null,
+                        showingControllerSettingsFromBinding = false,
+                        showingRemapForSlotId = null,
+                        pendingNavigation = null,
+                    )
+                }
             }
             return
         }
         val identity = deps.detailViewModel.identityFor(slotId)
-        navViewModel.update {
-            it.copy(
-                place = DishPlace.CONTROLLERS,
-                selectedSlotId = slotId,
-                selectedControllerIdentity = identity,
-                editingBindingSlotId = null,
-                editingBindingIdentity = null,
-                showingControllerSettingsFromBinding = false,
-                showingRemapForSlotId = null,
-                pendingNavigation = null,
-            )
-        }
-        notifyPlayNavigationChanged()
+        dispatchBackStack(ShellNavEvent.PushDetail(ShellEntry.ControllerDetail(slotId)), skipDirtyGuard = true)
+        navViewModel.update { it.copy(selectedControllerIdentity = identity) }
     }
 
     internal fun requestSelectConnection(connectionId: String?) {
@@ -654,21 +620,30 @@ internal class MainShellController(
     ) {
         if (state.value.editingBindingSlotId != null) deps.bindingViewModel.clear()
         if (scrollToScreenAndSound) _scrollToScreenAndSoundToken.value += 1
-        navViewModel.update {
-            it.copy(
-                place = if (connectionId != null) DishPlace.CONNECTIONS else it.place,
-                selectedConnectionId = connectionId,
-                editingBindingSlotId = null,
-                editingBindingIdentity = null,
-                showingControllerSettingsFromBinding = false,
-                showingRemapForSlotId = null,
-                pendingNavigation = null,
+        if (connectionId != null) {
+            dispatchBackStack(
+                ShellNavEvent.PushDetail(ShellEntry.PcDetail(connectionId, scrollToScreenAndSound)),
+                skipDirtyGuard = true,
             )
+            screenController?.refreshAsync(connectionId)
+        } else if (state.value.toShellNavState().topEntry is ShellEntry.PcDetail) {
+            dispatchBackStack(ShellNavEvent.PopDetail, skipDirtyGuard = true)
+        } else {
+            navViewModel.update {
+                it.copy(
+                    selectedConnectionId = null,
+                    editingBindingSlotId = null,
+                    editingBindingIdentity = null,
+                    showingControllerSettingsFromBinding = false,
+                    showingRemapForSlotId = null,
+                    pendingNavigation = null,
+                )
+            }
+            notifyPlayNavigationChanged()
         }
-        notifyPlayNavigationChanged()
     }
 
-    private fun notifyPlayNavigationChanged() {
+    internal fun notifyPlayNavigationChanged() {
         val current = state.value
         playSession?.onNavigationChanged(
             place = current.place,

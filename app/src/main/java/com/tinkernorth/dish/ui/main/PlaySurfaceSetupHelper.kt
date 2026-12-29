@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.core.view.updatePadding
 import com.tinkernorth.dish.composer.PlayOverlayMediaSnapshot
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.StreamVideo
@@ -23,13 +24,13 @@ internal fun createPlayQuickSettingsController(
     isMoonlight: Boolean,
     overlay: PlaySurfacePillController,
     onLiveFormatReconfigure: (ResolvedStreamSettings) -> Unit = {},
+    onDismissOverlay: () -> Unit = {},
 ): PlayQuickSettingsController =
     PlayQuickSettingsController(
         activity = activity,
         connectionId = connectionId,
         isMoonlight = isMoonlight,
         isTelevision = activity.tvFormFactor.isTelevision,
-        isHandheld = activity.handheldFormFactor.isHandheldActive(hasAttachedPhysicalController = true),
         deps =
             PlayQuickSettingsDeps(
                 screenController = activity.screenController,
@@ -42,6 +43,7 @@ internal fun createPlayQuickSettingsController(
             ),
         onTransientBanner = overlay::setLiveQualityBanner,
         onLiveFormatReconfigure = onLiveFormatReconfigure,
+        onDismissOverlay = onDismissOverlay,
     )
 
 internal fun createPlayInputStack(
@@ -61,6 +63,7 @@ internal fun createPlayInputStack(
     val inputBridge =
         PlaySurfaceInputBridge(
             connectionId = connectionId,
+            isTelevision = activity.tvFormFactor.isTelevision,
             rootView = binding.root,
             cursorOverlay = binding.playCursorOverlay,
             mapper = viewportMapper,
@@ -89,7 +92,6 @@ internal fun createPlayInputStack(
                 activity = activity,
                 binding = binding,
                 controlModeStore = activity.controlModeStore,
-                themePreferenceStore = activity.themePreferenceStore,
                 mapper = viewportMapper,
                 mouseEngine = mouseEngine,
                 inputBridge = inputBridge,
@@ -137,6 +139,7 @@ internal fun buildMoonlightOverlaySnapshot(
         video = activeVideo,
         runningApp = mlApp,
         soundActive = conn?.isSoundEnabled == true,
+        audioChannels = conn?.sessionAudioChannels ?: SOUND_CHANNELS,
     )
 }
 

@@ -3,11 +3,18 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.model.AudioStreamOverride
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
+import com.tinkernorth.dish.core.model.VideoStreamOverride
 import com.tinkernorth.dish.core.model.resolveStreamSettings
 import com.tinkernorth.dish.core.model.sparseOverrideFrom
+import com.tinkernorth.dish.core.model.toAudioOverride
+import com.tinkernorth.dish.core.model.toVideoOverride
+import com.tinkernorth.dish.core.model.withAudioOverride
+import com.tinkernorth.dish.core.model.withVideoOverride
+import com.tinkernorth.dish.source.screen.AudioOutputDeviceFacts
 import com.tinkernorth.dish.source.screen.DecoderFacts
 import com.tinkernorth.dish.source.screen.PanelFacts
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
@@ -32,6 +39,7 @@ class StreamSettingsRepository
         val perPcOverrides: StateFlow<Map<String, StreamSettingsOverride>> get() = perPcStore.overrides
         val perGameOverrides: StateFlow<Map<PerGameSettingsKey, StreamSettingsOverride>> get() = perGameStore.state
         val panelState: StateFlow<PanelFacts> get() = deviceSource.panelState
+        val audioOutputState: StateFlow<AudioOutputDeviceFacts> get() = deviceSource.audioOutputState
 
         fun currentPanel(): PanelFacts = deviceSource.panel()
 
@@ -96,5 +104,63 @@ class StreamSettingsRepository
             val effective = resolveStreamSettings(global = global, perPc = merged).effective
             val sparse = sparseOverrideFrom(desired = effective, parent = global)
             perPcStore.updateOverride(hostId, sparse)
+        }
+
+        /** Saves strictly Video knobs into Per-Game overrides without touching Audio overrides (D-110). */
+        fun saveLiveVideoForGame(
+            hostId: String,
+            appId: String,
+            videoOverride: VideoStreamOverride,
+        ) {
+            val existingPerGame = perGameStore.overrideFor(hostId, appId)
+            val mergedVideo = videoOverride.normalized().mergedOver(existingPerGame.toVideoOverride())
+            val parent = resolve(hostId = hostId, appId = null).effective
+            val merged = existingPerGame.withVideoOverride(mergedVideo)
+            val effective = resolveStreamSettings(global = parent, perGame = merged).effective
+            val sparseVideo = sparseOverrideFrom(desired = effective, parent = parent).toVideoOverride()
+            perGameStore.update(hostId, appId, existingPerGame.withVideoOverride(sparseVideo))
+        }
+
+        /** Saves strictly Video knobs into Per-PC overrides without touching Audio overrides (D-110). */
+        fun saveLiveVideoForPc(
+            hostId: String,
+            videoOverride: VideoStreamOverride,
+        ) {
+            val existingPerPc = perPcStore.overrideForHost(hostId)
+            val mergedVideo = videoOverride.normalized().mergedOver(existingPerPc.toVideoOverride())
+            val global = globalStore.state.value
+            val merged = existingPerPc.withVideoOverride(mergedVideo)
+            val effective = resolveStreamSettings(global = global, perPc = merged).effective
+            val sparseVideo = sparseOverrideFrom(desired = effective, parent = global).toVideoOverride()
+            perPcStore.updateOverride(hostId, existingPerPc.withVideoOverride(sparseVideo))
+        }
+
+        /** Saves strictly Audio knobs into Per-Game overrides without touching Video overrides (D-110). */
+        fun saveLiveAudioForGame(
+            hostId: String,
+            appId: String,
+            audioOverride: AudioStreamOverride,
+        ) {
+            val existingPerGame = perGameStore.overrideFor(hostId, appId)
+            val mergedAudio = audioOverride.mergedOver(existingPerGame.toAudioOverride())
+            val parent = resolve(hostId = hostId, appId = null).effective
+            val merged = existingPerGame.withAudioOverride(mergedAudio)
+            val effective = resolveStreamSettings(global = parent, perGame = merged).effective
+            val sparseAudio = sparseOverrideFrom(desired = effective, parent = parent).toAudioOverride()
+            perGameStore.update(hostId, appId, existingPerGame.withAudioOverride(sparseAudio))
+        }
+
+        /** Saves strictly Audio knobs into Per-PC overrides without touching Video overrides (D-110). */
+        fun saveLiveAudioForPc(
+            hostId: String,
+            audioOverride: AudioStreamOverride,
+        ) {
+            val existingPerPc = perPcStore.overrideForHost(hostId)
+            val mergedAudio = audioOverride.mergedOver(existingPerPc.toAudioOverride())
+            val global = globalStore.state.value
+            val merged = existingPerPc.withAudioOverride(mergedAudio)
+            val effective = resolveStreamSettings(global = global, perPc = merged).effective
+            val sparseAudio = sparseOverrideFrom(desired = effective, parent = global).toAudioOverride()
+            perPcStore.updateOverride(hostId, existingPerPc.withAudioOverride(sparseAudio))
         }
     }

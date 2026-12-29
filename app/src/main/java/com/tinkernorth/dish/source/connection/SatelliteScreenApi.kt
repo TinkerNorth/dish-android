@@ -18,6 +18,8 @@ import com.tinkernorth.dish.core.model.StreamCreateOffer
 import com.tinkernorth.dish.core.model.StreamCreateRequestDto
 import com.tinkernorth.dish.core.model.StreamInputPolicyRequestDto
 import com.tinkernorth.dish.core.model.StreamPatchRequestDto
+import com.tinkernorth.dish.core.model.StreamPatchResult
+import com.tinkernorth.dish.core.model.StreamsRoster
 import com.tinkernorth.dish.core.net.BinaryHttpReply
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
@@ -34,7 +36,9 @@ import com.tinkernorth.dish.core.net.screenWriteBody
 import com.tinkernorth.dish.core.net.streamCreateAnswer
 import com.tinkernorth.dish.core.net.streamCreateBody
 import com.tinkernorth.dish.core.net.streamInputPolicyBody
+import com.tinkernorth.dish.core.net.streamPatchAnswer
 import com.tinkernorth.dish.core.net.streamPatchBody
+import com.tinkernorth.dish.core.net.streamsRosterAnswer
 import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
 import java.util.Locale
@@ -117,6 +121,14 @@ class SatelliteScreenApi
 
         suspend fun putHostToSleep(id: String): Boolean = ask(id, ScreenRoute.HostSleep, "{}").status in 200..299
 
+        suspend fun streamsRoster(
+            id: String,
+            selfStreamId: Long? = null,
+        ): ScreenAnswer<StreamsRoster> {
+            val deviceId = satellites.peerFor(id)?.deviceId
+            return streamsRosterAnswer(json, ask(id, ScreenRoute.StreamsList), selfDeviceId = deviceId, selfStreamId = selfStreamId)
+        }
+
         suspend fun createStream(
             id: String,
             request: StreamCreateRequestDto,
@@ -126,7 +138,7 @@ class SatelliteScreenApi
             id: String,
             streamId: Long,
             request: StreamPatchRequestDto,
-        ): ScreenAnswer<Unit> = mutationOkAnswer(json, ask(id, ScreenRoute.StreamPatch(streamId), streamPatchBody(request)))
+        ): ScreenAnswer<StreamPatchResult> = streamPatchAnswer(json, ask(id, ScreenRoute.StreamPatch(streamId), streamPatchBody(request)))
 
         suspend fun deleteStream(
             id: String,

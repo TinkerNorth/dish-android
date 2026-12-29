@@ -224,6 +224,27 @@ internal class PlaySurfaceMediaController(
         }
     }
 
+    fun restoreAfterTransientStop() {
+        val holderSurface = binding.pictureSurfaceView.holder.surface
+        val plan =
+            planMediaRestoreAfterTransientStop(
+                surfaceClosed = surfaceClosed,
+                hasConnection = connectionId.isNotEmpty(),
+                currentlyAttached = attachedSurface != null,
+                holderSurfaceValid = holderSurface != null && holderSurface.isValid,
+                currentVideo = currentVideo,
+            )
+        if (plan.attachHolderSurface && holderSurface != null) {
+            attachedSurface = holderSurface
+            attachViewerSurface(holderSurface)
+        }
+        val video = plan.videoToRestore ?: return
+        fitSurfaceToContainer()
+        host.setPictureTargetMode(video.width, video.height, video.fps, video.isHdr10)
+        applyPlaySurfaceFrameRate(attachedSurface, video.fps)
+        applyWindowColorMode(video.isHdr10)
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (surfaceClosed || connectionId.isEmpty()) return
         attachedSurface = holder.surface

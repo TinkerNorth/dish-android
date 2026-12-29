@@ -115,7 +115,7 @@ class PhoneBatterySourceTest {
     private fun startWithSticky(sticky: Intent?): BroadcastReceiver {
         val receiver = slot<BroadcastReceiver>()
         every {
-            ContextCompat.registerReceiver(context, capture(receiver), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, capture(receiver), any(), ContextCompat.RECEIVER_EXPORTED)
         } returns sticky
         every { context.registerReceiver(null, any<IntentFilter>()) } returns null
         PhoneBatterySource(context).start(scope, emit)
@@ -123,11 +123,11 @@ class PhoneBatterySourceTest {
     }
 
     @Test
-    fun `start registers the charging receiver not exported`() {
+    fun `start registers the charging receiver exported for system broadcasts`() {
         startWithSticky(sticky = null)
 
         verify(exactly = 1) {
-            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 

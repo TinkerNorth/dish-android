@@ -43,7 +43,7 @@ LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, Dec
                            SoundLink& sound, ViewerCounters& counters, const LanePort& port,
                            CursorMailbox* const cursor)
     : decoder_(decoder), sound_(sound), counters_(counters), port_(port), cursor_(cursor),
-      frames_(offer.maxFrameBytes), hasPicture_(offer.maxFrameBytes != 0),
+      frames_(offer.maxFrameBytes, offer.fps), hasPicture_(offer.maxFrameBytes != 0),
       reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)),
       frameIntervalUs_(US_PER_SECOND / (offer.fps > 0 ? offer.fps : DEFAULT_FPS)),
       lateThresholdUs_(std::max(frameIntervalUs_, LATE_MIN_US)) {
@@ -199,13 +199,18 @@ void LaneReceiver::onAudio(const uint8_t* inner, const size_t len, const uint64_
     AudioHeader audio;
     if (!decodeAudio(inner, len, audio)) return;
     echo(audio.sendTimeUs, nowUs);
+    const bool channelChanged =
+        audio.channels != 0U && lastAudioChannels_ != 0U && audio.channels != lastAudioChannels_;
+    if (audio.channels != 0U) lastAudioChannels_ = audio.channels;
+    const size_t prevBytes = channelChanged ? 0U : audio.previousBytes;
     SoundPacket packet;
     packet.seq = audio.seq;
     packet.sendTimeUs = audio.sendTimeUs;
     packet.primaryBytes = static_cast<uint16_t>(audio.primaryBytes);
-    packet.previousBytes = static_cast<uint16_t>(audio.previousBytes);
+    packet.previousBytes = static_cast<uint16_t>(prevBytes);
+    packet.channels = audio.channels;
     packet.pcm16 = audio.pcm16;
-    std::memcpy(packet.bytes.data(), audio.primary, audio.primaryBytes + audio.previousBytes);
+    std::memcpy(packet.bytes.data(), audio.primary, audio.primaryBytes + prevBytes);
     // A sound thread that far behind has nothing to gain from one more.
     if (sound_.packets.tryPush(packet)) port_.soundReady(port_.context);
 }

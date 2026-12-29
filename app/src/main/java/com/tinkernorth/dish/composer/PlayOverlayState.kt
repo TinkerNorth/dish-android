@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.SoundRoute
@@ -33,6 +34,7 @@ data class PlayOverlayMediaSnapshot(
     val video: StreamVideo?,
     val runningApp: ScreenApp?,
     val soundActive: Boolean,
+    val audioChannels: Int = SOUND_CHANNELS,
 )
 
 /** Sound toggle presentation inside the D-96 Command Overlay. */
@@ -134,10 +136,22 @@ fun playSoundActionStateFor(
 }
 
 fun closeableAppFor(screen: PcScreen?): ScreenApp? {
-    val currentAppId = screen?.state?.app?.id ?: return null
-    return screen.state.apps
-        .firstOrNull { it.id == currentAppId }
-        ?.takeIf { it.kind != ScreenAppKind.DESKTOP }
+    val state = screen?.state ?: return null
+    val currentApp =
+        state.app
+            ?.id
+            ?.let { id -> state.apps.firstOrNull { it.id == id } }
+            ?.takeIf { it.kind != ScreenAppKind.DESKTOP }
+    if (currentApp != null) return currentApp
+    val fromSessions =
+        state.sessions.firstNotNullOfOrNull { session ->
+            session.activeAppId
+                ?.let { id -> state.apps.firstOrNull { it.id == id } }
+                ?.takeIf { it.kind != ScreenAppKind.DESKTOP }
+        }
+    if (fromSessions != null) return fromSessions
+    val fallbackAllowed = state.app == null || state.multiStream?.supported == true
+    return if (fallbackAllowed) state.apps.firstOrNull { it.running && it.kind != ScreenAppKind.DESKTOP } else null
 }
 
 /**

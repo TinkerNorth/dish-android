@@ -10,16 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,20 +36,15 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ModifierLatchState
 import com.tinkernorth.dish.composer.StickyModifierKey
 import com.tinkernorth.dish.core.model.HybridPreset
-import com.tinkernorth.dish.core.model.MAX_PAD_OVERLAY_OPACITY
-import com.tinkernorth.dish.core.model.MIN_PAD_OVERLAY_OPACITY
 import com.tinkernorth.dish.core.model.PlayControlMode
 import com.tinkernorth.dish.core.model.PlayControlPreferences
 import com.tinkernorth.dish.core.model.QuickPillVisibility
 import com.tinkernorth.dish.core.model.StickBehavior
-import com.tinkernorth.dish.ui.kit.DishPrimaryButton
-import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
-import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.theme.DishOpacity
+import com.tinkernorth.dish.ui.theme.DishPlayPill
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
-import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import kotlinx.coroutines.delay
 
@@ -95,6 +86,7 @@ internal class PlayQuickPillCallbacks(
 @Immutable
 internal class PlayArrangeCallbacks(
     val onSetOpacity: (Float) -> Unit,
+    val onSetScale: (Float) -> Unit = {},
     val onSetStickBehavior: (StickBehavior) -> Unit,
     val onSetHaptics: (Boolean) -> Unit,
     val onSetHybridPreset: (HybridPreset) -> Unit,
@@ -147,6 +139,15 @@ internal fun PlayControlsChromeOverlay(
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = topInsetDp + DishSpace.s2),
             )
         }
+        if (state.isZoomed && !state.overlayOpen && !state.arranging) {
+            PlayFloatingZoomResetChip(
+                onResetZoom = callbacks.pill.onResetZoom,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = topInsetDp + DishSpace.s3, end = DishSpace.s4),
+            )
+        }
         if (state.arranging) {
             PlayInlineArrangeInspectorBar(
                 prefs = state.prefs,
@@ -174,8 +175,13 @@ internal fun PlayControlsChromeOverlay(
     }
 }
 
-private fun shouldShowQuickPill(state: PlayControlsChromeState): Boolean =
-    !state.overlayOpen && !state.arranging && state.prefs.quickPillVisibility != QuickPillVisibility.HIDDEN
+internal fun shouldShowQuickPill(state: PlayControlsChromeState): Boolean {
+    if (state.overlayOpen || state.arranging || state.prefs.quickPillVisibility == QuickPillVisibility.HIDDEN) {
+        return false
+    }
+    // DRIFT-013: zero persistent chrome in PlayControlMode.NONE until the user explicitly opens Controls.
+    return state.pillExpanded || state.activeMode != PlayControlMode.NONE
+}
 
 private fun shouldShowMouseDock(state: PlayControlsChromeState): Boolean {
     if (state.overlayOpen || state.arranging || !state.prefs.mouseDockVisible) return false
@@ -216,7 +222,6 @@ private fun PlayQuickPillCollapsedHandle(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = DishTheme.colors
     val summonDescription = stringResource(id = R.string.play_overlay_summon_handle)
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -232,7 +237,7 @@ private fun PlayQuickPillCollapsedHandle(
                     .size(width = QUICK_PILL_W, height = QUICK_PILL_H)
                     .alpha(pillAlpha)
                     .clip(DishShape.pill)
-                    .background(colors.playOverlayScrim)
+                    .background(DishPlayPill.surface)
                     .padding(horizontal = DishSpace.s2),
             contentAlignment = Alignment.Center,
         ) {
@@ -241,7 +246,7 @@ private fun PlayQuickPillCollapsedHandle(
                     Modifier
                         .size(width = QUICK_PILL_HANDLE_W, height = QUICK_PILL_HANDLE_H)
                         .clip(DishShape.pill)
-                        .background(colors.playSummonHandle),
+                        .background(DishPlayPill.text),
             )
         }
     }
@@ -258,7 +263,7 @@ private fun PlayQuickPillModeRow(
         modifier =
             Modifier
                 .clip(DishShape.pill)
-                .background(DishTheme.colors.playOverlayScrim)
+                .background(DishPlayPill.surface)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = DishSpace.s3, vertical = DishSpace.s2),
     ) {
@@ -307,7 +312,7 @@ private fun PlayQuickPillContextSubRow(
         modifier =
             Modifier
                 .clip(DishShape.pill)
-                .background(DishTheme.colors.playOverlayScrim)
+                .background(DishPlayPill.surface)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = DishSpace.s3, vertical = DishSpace.s1),
     ) {
@@ -335,90 +340,30 @@ private fun PlayQuickPillContextSubRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayInlineArrangeInspectorBar(
-    prefs: PlayControlPreferences,
-    callbacks: PlayArrangeCallbacks,
+private fun PlayFloatingZoomResetChip(
+    onResetZoom: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = DishTheme.colors
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+    Box(
         modifier =
             modifier
-                .fillMaxWidth()
-                .drawDishSurface(
-                    shape = DishShape.card,
-                    fillColor = colors.playOverlayScrim,
-                    borderColor = colors.outline,
-                ).padding(DishSpace.s5),
-    ) {
-        PlayArrangeOpacityRow(opacity = prefs.padOverlayOpacity, onSetOpacity = callbacks.onSetOpacity)
-        PlayArrangeToggleRow(prefs = prefs, callbacks = callbacks)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PlayArrangeOpacityRow(
-    opacity: Float,
-    onSetOpacity: (Float) -> Unit,
-) {
-    val opacityPct = (opacity * 100f).toInt()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier = Modifier.fillMaxWidth(),
+                .clip(DishShape.pill)
+                .background(DishPlayPill.surface)
+                .clickable(onClick = onResetZoom)
+                .padding(horizontal = DishSpace.s3, vertical = DishSpace.s2),
     ) {
         DishText(
-            text = stringResource(R.string.play_pad_opacity_pct, opacityPct),
+            text = stringResource(id = R.string.dish_touch_zoom_reset_100),
             style = DishType.caption,
-            color = DishTheme.colors.onSurface,
+            color = DishPlayPill.text,
         )
-        val sliderState =
-            remember {
-                SliderState(value = opacity, trackRange = MIN_PAD_OVERLAY_OPACITY..MAX_PAD_OVERLAY_OPACITY)
-            }
-        sliderState.value = opacity
-        Slider(state = sliderState, onValueChange = onSetOpacity, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun PlayArrangeToggleRow(
-    prefs: PlayControlPreferences,
-    callbacks: PlayArrangeCallbacks,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-    ) {
-        val isFloating = prefs.stickBehavior == StickBehavior.FLOATING_TETHERED
-        PlayModeChip(stringResource(R.string.play_stick_floating), isFloating) {
-            callbacks.onSetStickBehavior(StickBehavior.FLOATING_TETHERED)
-        }
-        PlayModeChip(stringResource(R.string.play_stick_fixed), !isFloating) {
-            callbacks.onSetStickBehavior(StickBehavior.FIXED_ANCHORED)
-        }
-        PlayModeChip(stringResource(R.string.play_pad_haptics), prefs.padHapticsEnabled) {
-            callbacks.onSetHaptics(!prefs.padHapticsEnabled)
-        }
-        val isLeftOnly = prefs.hybridPreset == HybridPreset.LEFT_STICK_PLUS_MOUSE
-        PlayModeChip(stringResource(R.string.play_hybrid_left_stick), isLeftOnly) {
-            val next = if (isLeftOnly) HybridPreset.FULL_PAD_PLUS_MOUSE else HybridPreset.LEFT_STICK_PLUS_MOUSE
-            callbacks.onSetHybridPreset(next)
-        }
-        Spacer(modifier = Modifier.width(DishSpace.s2))
-        DishSecondaryButton(text = stringResource(R.string.dish_reset), onClick = callbacks.onResetOverlayDefaults)
-        DishPrimaryButton(text = stringResource(R.string.dish_done), onClick = callbacks.onFinishArranging)
     }
 }
 
 private const val PILL_AUTO_FADE_MS = 3_000L
-private val QUICK_PILL_HIT_W = 56.dp
-private val QUICK_PILL_HIT_H = 44.dp
+internal val QUICK_PILL_HIT_W = 56.dp
+internal val QUICK_PILL_HIT_H = 48.dp
 private val QUICK_PILL_W = 48.dp
 private val QUICK_PILL_H = 22.dp
 private val QUICK_PILL_HANDLE_W = 24.dp

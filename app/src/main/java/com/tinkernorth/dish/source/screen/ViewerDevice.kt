@@ -197,6 +197,7 @@ internal fun viewerDescriptor(
     link: ViewerLink,
     hasHardwareAes: Boolean,
     audioMaxChannels: Int = SOUND_CHANNELS,
+    audioPreferredChannels: Int = audioMaxChannels,
 ): ViewerDto {
     val wide = widePanel(panel)
     val panelHdr10 = wide.hdr10
@@ -221,10 +222,16 @@ internal fun viewerDescriptor(
                 )
             },
         display = ViewerDisplayDto(wide.width, wide.height, wide.refreshHz, hdr10 = panelHdr10, maxLuminanceNits = maxNits),
-        audio = ViewerAudioDto(codecs = listOf(SOUND_CODEC), maxChannels = audioMaxChannels),
+        audio =
+            ViewerAudioDto(
+                codecs = listOf(SOUND_CODEC),
+                maxChannels = audioMaxChannels,
+                preferredChannels = audioPreferredChannels,
+            ),
         aead = ciphersToOffer(hasHardwareAes).map(MediaCipher::wire),
         link = link.wire,
         cursor = true,
         liveCodecSwitch = false,
+        liveAudioSwitch = true,
     )
 }

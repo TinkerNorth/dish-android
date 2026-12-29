@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.StrictMode
 import android.os.strictmode.Violation
@@ -14,12 +15,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.integration.AppSingletons
-import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
-import com.tinkernorth.dish.ui.main.ConfigureBindingsActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.onboarding.HelpActivity
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -73,11 +71,20 @@ class StrictModeLifecycleTest {
     @Test
     fun primaryScreens_recreateAndCloseWithoutVmLeaks() {
         exercise(Intent(context, MainActivity::class.java))
-        exercise(Intent(context, ConnectionsActivity::class.java))
-        exercise(Intent(context, SettingsActivity::class.java))
         exercise(
-            Intent(context, ConfigureBindingsActivity::class.java)
-                .putExtra(ConfigureBindingsActivity.EXTRA_SLOT_ID, VIRTUAL_SLOT_ID),
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://connections")),
+        )
+        exercise(
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://settings")),
+        )
+        exercise(
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://bindings/$VIRTUAL_SLOT_ID")),
         )
         exercise(Intent(context, HelpActivity::class.java))
         exercise(Intent(context, DiagnosticsActivity::class.java))

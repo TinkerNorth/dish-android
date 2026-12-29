@@ -21,8 +21,8 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.notification.STOPPED_NOTICE_ID
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
 import com.tinkernorth.dish.ui.main.MainActivity
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -191,17 +191,17 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
         streamingToTheBackground()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
-            scenario.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
-            assertTrue("Settings should open", await { resumedScreens().any { it is SettingsActivity } })
+            scenario.onActivity { it.startActivity(Intent(it, DiagnosticsActivity::class.java)) }
+            assertTrue("Diagnostics should open", await { resumedScreens().any { it is DiagnosticsActivity } })
             goHome()
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
             assertTrue("the notification should open Dish", await { streamingNotification()?.contentIntent != null })
 
             tap(requireNotNull(streamingNotification()?.contentIntent) { "the notification should still be there to tap" })
 
-            assertTrue("Dish should come back on the screen it was left on", await { resumedScreens().any { it is SettingsActivity } })
+            assertTrue("Dish should come back on the screen it was left on", await { resumedScreens().any { it is DiagnosticsActivity } })
             assertEquals("no second main screen is laid over it", 1, screensOf(MainActivity::class.java))
-            assertEquals(1, screensOf(SettingsActivity::class.java))
+            assertEquals(1, screensOf(DiagnosticsActivity::class.java))
         }
     }
 

@@ -5,9 +5,11 @@ package com.tinkernorth.dish.hotpath.input
 
 import android.os.Build
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import com.tinkernorth.dish.core.input.ReportedAxes
 import com.tinkernorth.dish.core.input.resolveGamepadQuirk
+import java.util.Locale
 
 // Pointer capture, the only way to read a pad's touch surface as fingers, arrived in this release.
 internal const val POINTER_CAPTURE_SDK = Build.VERSION_CODES.O
@@ -74,7 +76,10 @@ internal class FrameworkInputProber {
     }
 
     // Every InputDevice Android lists, flattened to the facts the surface resolution reads.
-    fun siblingInputDevices(): List<SiblingDevice> =
+    fun siblingInputDevices(
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        isTelevision: Boolean = false,
+    ): List<SiblingDevice> =
         buildList {
             for (id in InputDevice.getDeviceIds()) {
                 val dev = InputDevice.getDevice(id) ?: continue
@@ -82,13 +87,60 @@ internal class FrameworkInputProber {
                     SiblingDevice(
                         id = dev.id,
                         sources = dev.sources,
-                        isGamepad = isGamepadDeviceFromCapabilities(dev.sources),
+                        isGamepad = isPhysicalGamepadDevice(classificationFactsOf(dev, sdkInt, isTelevision)),
                         vendorId = vendorIdOrZero(dev),
                         productId = productIdOrZero(dev),
                     ),
                 )
             }
         }
+
+    fun classificationFactsOf(
+        dev: InputDevice,
+        sdkInt: Int,
+        isTelevision: Boolean,
+    ): InputDeviceClassificationFacts {
+        val hasJoystickRange =
+            dev.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) != null ||
+                dev.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_JOYSTICK) != null ||
+                dev.getMotionRange(MotionEvent.AXIS_HAT_X, InputDevice.SOURCE_JOYSTICK) != null
+        val tvKeys =
+            runCatching {
+                dev.hasKeys(
+                    KeyEvent.KEYCODE_TV,
+                    KeyEvent.KEYCODE_CHANNEL_UP,
+                    KeyEvent.KEYCODE_GUIDE,
+                    KeyEvent.KEYCODE_F1,
+                    KeyEvent.KEYCODE_SEARCH,
+                )
+            }.getOrDefault(BooleanArray(0))
+        val padKeys =
+            runCatching {
+                dev.hasKeys(
+                    KeyEvent.KEYCODE_BUTTON_START,
+                    KeyEvent.KEYCODE_BUTTON_L1,
+                    KeyEvent.KEYCODE_BUTTON_R1,
+                )
+            }.getOrDefault(BooleanArray(0))
+        return InputDeviceClassificationFacts(
+            id = dev.id,
+            name = dev.name.orEmpty(),
+            sources = dev.sources,
+            isVirtual = dev.isVirtual,
+            isExternal =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sdkInt >= Build.VERSION_CODES.Q) {
+                    dev.isExternal
+                } else {
+                    null
+                },
+            vendorId = vendorIdOrZero(dev),
+            productId = productIdOrZero(dev),
+            hasJoystickMotionRange = hasJoystickRange,
+            hasTvOrFunctionKeys = tvKeys.any { it },
+            hasStartOrShoulderKeys = padKeys.any { it },
+            isTelevision = isTelevision,
+        )
+    }
 
     fun deviceCapabilitiesLine(dev: InputDevice): String =
         buildString {
@@ -121,6 +173,68 @@ internal fun hasPointerSource(sources: Int): Boolean =
 internal fun isGamepadDeviceFromCapabilities(sources: Int): Boolean =
     (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
         (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+
+internal data class InputDeviceClassificationFacts(
+    val id: Int,
+    val name: String,
+    val sources: Int,
+    val isVirtual: Boolean,
+    val isExternal: Boolean?,
+    val vendorId: Int,
+    val productId: Int,
+    val hasJoystickMotionRange: Boolean,
+    val hasTvOrFunctionKeys: Boolean,
+    val hasStartOrShoulderKeys: Boolean,
+    val isTelevision: Boolean,
+)
+
+private const val AOSP_VIRTUAL_REMOTE_VID = 0x18D1
+private const val AOSP_VIRTUAL_REMOTE_PID = 0x0100
+
+private val VIRTUAL_REMOTE_NAME_MARKERS =
+    listOf(
+        "virtual-remote",
+        "virtual-search",
+        "shield-ask-remote",
+        "ipcontrol_upnp_remoteservice",
+        "android-tv-remote",
+        "google-tv-remote",
+        "hdmi-cec",
+        "hdmi cec",
+    )
+
+private fun isVirtualOrSystemRemoteName(name: String): Boolean {
+    val lower = name.trim().lowercase(Locale.ROOT)
+    if (lower.isEmpty()) return false
+    if (VIRTUAL_REMOTE_NAME_MARKERS.any { lower.contains(it) }) return true
+    return lower == "cec" ||
+        lower.startsWith("cec ") ||
+        lower.startsWith("cec-") ||
+        lower.startsWith("cec_")
+}
+
+// Pure physical gamepad classifier (PAD-1): rejects Shield/Android TV virtual uinput remotes,
+// CEC bridges, and 0-axis TV remote keyboards that declare SOURCE_GAMEPAD, while preserving
+// genuine BT/USB pads, retro D-pad pads (e.g. 8BitDo Zero 2), and built-in Android handheld pads.
+internal fun isPhysicalGamepadDevice(facts: InputDeviceClassificationFacts): Boolean {
+    val isCandidate =
+        isGamepadDeviceFromCapabilities(facts.sources) &&
+            !facts.isVirtual &&
+            facts.id >= 0 &&
+            !(facts.vendorId == AOSP_VIRTUAL_REMOTE_VID && facts.productId == AOSP_VIRTUAL_REMOTE_PID) &&
+            !isVirtualOrSystemRemoteName(facts.name)
+    val hasJoystickSource = (facts.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+    val hasKeyboard = (facts.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+    val zeroAxisRemote =
+        !hasJoystickSource &&
+            !facts.hasJoystickMotionRange &&
+            (
+                (facts.isTelevision && facts.isExternal == false) ||
+                    facts.hasTvOrFunctionKeys ||
+                    (hasKeyboard && !facts.hasStartOrShoulderKeys)
+            )
+    return isCandidate && !zeroAxisRemote
+}
 
 // A null isExternal is a release before API 29, where InputDevice.isExternal does not exist.
 internal fun isListableIgnoredDevice(

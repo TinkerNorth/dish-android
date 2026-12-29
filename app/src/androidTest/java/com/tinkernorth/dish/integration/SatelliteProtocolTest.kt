@@ -222,18 +222,36 @@ class SatelliteProtocolTest {
     }
 
     @Test
-    fun sessionCloseNotify_kicked_reEntersTheBoundedBackoff() {
+    fun sessionCloseNotify_kicked_staysDownUntilExplicitUserReconnect() {
         val satellite = startFake()
-        pairAndGoLive(satellite)
+        val server = pairAndGoLive(satellite)
+        val id = satelliteConnectionIdFor(server)
         assertTrue(satellite.awaitUdpOpcode(0x0002))
         val putsBeforeKick = satellite.sessionPuts.size
 
-        // Kick is transient by contract: the client re-enters bounded backoff
-        // and reconnects, so a second session PUT reaches the (still-open) fake.
+        // Round-3 contract (ERR-WIRE-13 / B4): kicked stays down without automatic reconnect
+        // until the person explicitly asks to reconnect.
         satellite.sendSessionClose(reason = 1)
         assertTrue(
-            "kicked must trigger a reconnect PUT",
-            await(timeoutMs = 15_000) { satellite.sessionPuts.size > putsBeforeKick },
+            "kicked must leave Live and record CLOSE_REASON_KICKED",
+            await(timeoutMs = 15_000) {
+                stateOf(server) != SatelliteSessionState.Live &&
+                    manager.linkDiagnostics.value[id]?.closeReason == 1
+            },
+        )
+        Thread.sleep(2_500)
+        assertEquals(
+            "kicked must NOT trigger automatic reconnect PUTs",
+            putsBeforeKick,
+            satellite.sessionPuts.size,
+        )
+
+        manager.connect(server)
+        assertTrue(
+            "explicit user reconnect must reach Live again",
+            await(timeoutMs = 15_000) {
+                stateOf(server) == SatelliteSessionState.Live && satellite.sessionPuts.size > putsBeforeKick
+            },
         )
     }
 

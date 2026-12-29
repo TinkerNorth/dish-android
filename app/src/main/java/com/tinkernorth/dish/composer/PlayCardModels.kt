@@ -175,6 +175,11 @@ sealed interface PlayCardStatus {
         override val tone = PlayCardStatusTone.MUTED
     }
 
+    data object AdminStopped : PlayCardStatus {
+        override val mark = PlayCardMark.RING
+        override val tone = PlayCardStatusTone.MUTED
+    }
+
     data object AppClosed : PlayCardStatus {
         override val mark = PlayCardMark.RING
         override val tone = PlayCardStatusTone.MUTED

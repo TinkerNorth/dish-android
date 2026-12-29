@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="@color/dish_on_surface" />
+    <solid android:color="@color/dish_play_summon_handle" />
     <corners android:radius="@dimen/dish_radius_pill" />
 </shape>

@@ -36,8 +36,6 @@ import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbInputPreferences
-import com.tinkernorth.dish.source.system.HandheldFormFactor
-import com.tinkernorth.dish.source.system.LayoutModePreference
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.tileSupportFor
 import com.tinkernorth.dish.source.update.UpdateNoticePhase
@@ -80,7 +78,6 @@ class SettingsStores {
     val usbDefaultPath: UsbDefaultPathStore
     val crashReporting: CrashReportingStore
     val streamSettings: StreamSettingsRepository?
-    val handheldFormFactor: HandheldFormFactor?
 
     @Inject
     constructor(
@@ -92,7 +89,6 @@ class SettingsStores {
         usbDefaultPath: UsbDefaultPathStore,
         crashReporting: CrashReportingStore,
         streamSettings: StreamSettingsRepository,
-        handheldFormFactor: HandheldFormFactor,
     ) {
         this.deviceName = deviceName
         this.theme = theme
@@ -102,7 +98,6 @@ class SettingsStores {
         this.usbDefaultPath = usbDefaultPath
         this.crashReporting = crashReporting
         this.streamSettings = streamSettings
-        this.handheldFormFactor = handheldFormFactor
     }
 
     internal constructor(
@@ -122,7 +117,6 @@ class SettingsStores {
         this.usbDefaultPath = usbDefaultPath
         this.crashReporting = crashReporting
         this.streamSettings = null
-        this.handheldFormFactor = null
     }
 }
 
@@ -169,8 +163,6 @@ class DishSettingsViewModel
 
         val themeMode: StateFlow<ThemeMode> get() = stores.theme.state
         val deviceName: StateFlow<String> get() = stores.deviceName.state
-        val layoutMode: StateFlow<LayoutModePreference> =
-            stores.handheldFormFactor?.state ?: MutableStateFlow(LayoutModePreference.AUTO)
         val canFloatTile: Boolean get() = cachedTileSupport.canFloat
 
         val ui: StateFlow<SettingsScreenUi> =
@@ -199,12 +191,11 @@ class DishSettingsViewModel
                     notificationsRoute,
                     ::InputAndDiagSlice,
                 )
-            val streamAndLayoutFlow =
+            val streamSliceFlow =
                 combine(
                     stores.streamSettings?.globalState ?: MutableStateFlow(StreamQuickSettings()),
                     stores.streamSettings?.panelState ?: MutableStateFlow(PanelFacts(1920, 1080, 60)),
-                    layoutMode,
-                    ::StreamAndLayoutSlice,
+                    ::StreamSlice,
                 )
             val padFeaturesFlow =
                 services.capabilityComposer.state
@@ -220,7 +211,7 @@ class DishSettingsViewModel
             return combine(
                 prefsFlow,
                 inputAndDiagFlow,
-                streamAndLayoutFlow,
+                streamSliceFlow,
                 statusAndPadFlow,
                 ::buildUi,
             ).distinctUntilChanged()
@@ -237,10 +228,6 @@ class DishSettingsViewModel
         fun resetDeviceName() = stores.deviceName.resetToDefault()
 
         fun setThemeMode(mode: ThemeMode) = stores.theme.setMode(mode)
-
-        fun setLayoutMode(mode: LayoutModePreference) {
-            stores.handheldFormFactor?.setPreference(mode)
-        }
 
         fun setGlobalStreamSettings(settings: StreamQuickSettings) {
             stores.streamSettings?.globalStore?.update(settings)
@@ -284,7 +271,7 @@ class DishSettingsViewModel
         private fun buildUi(
             prefs: PrefsSlice,
             input: InputAndDiagSlice,
-            streamAndLayout: StreamAndLayoutSlice,
+            streamSlice: StreamSlice,
             statusAndPad: StatusAndPadSlice,
         ): SettingsScreenUi {
             val updateStatus = statusAndPad.updateStatus
@@ -297,14 +284,13 @@ class DishSettingsViewModel
             val updateBody =
                 updateLine.versionArg?.let { context.getString(updateLine.body, it) } ?: context.getString(updateLine.body)
             val ask = TIP_OFFER as? TipOffer.Ask
-            val panel = streamAndLayout.panel
+            val panel = streamSlice.panel
             val autoDisplaySummary = formatAutoDisplaySummary(panel)
             return SettingsScreenUi(
                 deviceName = prefs.deviceName,
                 defaultDeviceName = stores.deviceName.defaultName,
                 themeMode = prefs.themeMode,
-                layoutMode = streamAndLayout.layoutMode,
-                globalStreamSettings = streamAndLayout.globalStreamSettings,
+                globalStreamSettings = streamSlice.globalStreamSettings,
                 autoDisplaySummary = autoDisplaySummary,
                 localStreamCapabilities = localCapabilitiesFor(panel),
                 globalFeatures = prefs.globalFeatures,
@@ -391,10 +377,9 @@ class DishSettingsViewModel
             val notificationsRoute: NotificationsRoute,
         )
 
-        private data class StreamAndLayoutSlice(
+        private data class StreamSlice(
             val globalStreamSettings: StreamQuickSettings,
             val panel: PanelFacts,
-            val layoutMode: LayoutModePreference,
         )
 
         private data class StatusAndPadSlice(

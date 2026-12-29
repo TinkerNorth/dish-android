@@ -26,6 +26,7 @@ internal fun availableConnectionCards(
     context: Context,
     state: ConnectionsUiState,
     rowsById: Map<String, ControllerRow>,
+    excludeIds: Set<String> = emptySet(),
 ): DishList<DishPcCardUi> {
     val summaries =
         state.satelliteRows.filterIsInstance<SatelliteRow.Known>().map { it.summary } +
@@ -37,6 +38,7 @@ internal fun availableConnectionCards(
     val paired = partitionedPcCardsFrom(context, state, includeLiveTelemetry = false).paired
     return paired
         .filter { card ->
+            if (card.id in excludeIds) return@filter false
             val summary = byId.getValue(card.id)
             val capacity = capacities.getValue(card.id)
             val full = capacity.maxSlots > 0 && capacity.usedSlots >= capacity.maxSlots

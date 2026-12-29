@@ -78,7 +78,7 @@ class PhoneFactsReader
                     context,
                     null,
                     IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                    ContextCompat.RECEIVER_EXPORTED,
                 )
             val power = context.getSystemService(PowerManager::class.java)
             return PhoneFacts(

@@ -32,6 +32,7 @@ internal data class PcStatusDisplay(
     val mark: StatusMarkKind,
     val tone: StatusTone,
     @StringRes val stateRes: Int,
+    val formatArg: String? = null,
     val latencyMs: Long? = null,
     val showUpdateReady: Boolean = false,
     val banded: Boolean = false,

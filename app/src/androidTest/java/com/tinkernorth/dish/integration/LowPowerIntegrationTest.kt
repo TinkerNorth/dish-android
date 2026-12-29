@@ -7,6 +7,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -21,8 +22,8 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
+import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -165,13 +166,18 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
+    private fun settingsIntent(): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("dish://settings"))
+
     // A Direct pad plays on once someone leaves Dish, by the pill's Background button or by going
     // elsewhere; left alone on screen, it is the dim that takes over, and it says why to leave it be.
     @Test
     fun aDirectPadLeftOnScreenDimsWithBackgroundChosenAndSaysItStreamsBestLeftDimmed() {
         choose(LeaveBehavior.BACKGROUND)
         aDirectPadBoundToASatellite()
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
             val plays = await(condition = ::padPlays)
             assertTrue("the pad should play: ${whatPlays()}", plays)
             assertTrue("the screen should dim while the pad plays on screen", scenario.dims())
@@ -193,7 +199,7 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
     @Test
     fun theOnScreenPadKeepsTheDimAskingToKeepDishOpen() {
         theOnScreenPadBoundToASatellite()
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
             val plays = await(condition = ::onScreenPadPlays)
             assertTrue("the on-screen pad should play: ${whatPlays()}", plays)
             assertTrue("the screen should dim", scenario.dims())

@@ -484,7 +484,7 @@ class MainShellComposeRootIsolationTest {
         assertFalse(sessionLeaf.contains("main.uiState"))
         assertFalse(sessionLeaf.contains("settings.ui"))
 
-        val homeHost = placesSource.substringAfter("fun HomePlaceHost(").substringBefore("fun ControllersPlaceHost(")
+        val homeHost = File(sourceRoot, "ui/screens/MainShellHomePlace.kt").readText()
         assertTrue(homeHost.contains("mainVm.structuralUiState.collectAsStateWithLifecycle()"))
         assertTrue(homeHost.contains("sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()"))
         assertTrue(homeHost.contains("remember(context, rows, hostFeatures, micPermissionGranted)"))
@@ -507,53 +507,21 @@ class MainShellComposeRootIsolationTest {
     }
 
     @Test
-    fun `standalone activities isolate themeMode above DishTheme and remember detail mappers`() {
-        val connCompose = File(sourceRoot, "ui/connections/ConnectionsActivityCompose.kt").readText()
-        val connBeforeTheme =
-            connCompose
-                .substringAfter("fun ConnectionsActivityComposeBody(")
-                .substringBefore("DishTheme(")
-        assertEquals(1, Regex("""collectAsStateWithLifecycle""").findAll(connBeforeTheme).count())
-        assertTrue(connBeforeTheme.contains("themePreferenceStore.state.collectAsStateWithLifecycle()"))
-        assertTrue(connCompose.contains("ConnectionsPairingSheetLeaf("))
-        assertTrue(connCompose.contains("ConnectionsBluetoothSheetLeaf("))
-        assertTrue(connCompose.contains("partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)"))
-        assertTrue(connCompose.contains("val canPinShortcut = remember(context)"))
-        assertTrue(connCompose.contains("remember(context, state, animatedConnectionId, canPinShortcut)"))
-        assertTrue(connCompose.contains("activePairingExpiresAtElapsedMs"))
-        assertTrue(connCompose.contains("PcLiveTelemetryCardLeaf("))
-        assertFalse(connCompose.contains("buildPcMenuMap"))
-        assertFalse(connCompose.contains("btScanner"))
+    fun `retired legacy standalone activities delegate strictly to MainActivity via DishNavigator trampolines`() {
+        val connectionsActivity = File(sourceRoot, "ui/connections/ConnectionsActivity.kt").readText()
+        assertTrue(connectionsActivity.contains("toMainShellDeepLink"))
+        assertTrue(connectionsActivity.contains("finish()"))
+        assertFalse(connectionsActivity.contains("DishTheme("))
 
         val bindingsActivity = File(sourceRoot, "ui/main/ConfigureBindingsActivity.kt").readText()
-        val bindingsBeforeTheme =
-            bindingsActivity
-                .substringAfter("fun ConfigureBindingsComposeRoot(")
-                .substringBefore("DishTheme(")
-        assertEquals(1, Regex("""collectAsStateWithLifecycle""").findAll(bindingsBeforeTheme).count())
-        assertTrue(bindingsBeforeTheme.contains("themePreferenceStore.state.collectAsStateWithLifecycle()"))
-        assertTrue(bindingsActivity.contains("ConfigureBindingsPairingLeaf("))
-        assertTrue(bindingsActivity.contains("mainViewModel.structuralUiState.collectAsStateWithLifecycle()"))
-        assertTrue(bindingsActivity.contains("collectSlotDetailStoreSnapshot("))
-        assertTrue(bindingsActivity.contains("DirectPollRateLeaf("))
-        assertTrue(bindingsActivity.contains("ControllerRateLeaf("))
-        assertTrue(bindingsActivity.contains("BindingRateLeaf("))
-        assertTrue(bindingsActivity.contains("activePairingExpiresAtElapsedMs"))
-        assertTrue(bindingsActivity.contains("remember(detailRow, stores, host.detailViewModel)"))
-        assertTrue(bindingsActivity.contains("buildEditBindingUi("))
-        assertTrue(bindingsActivity.contains("EditBindingCallbacks("))
-        assertTrue(bindingsActivity.contains("ControllerDetailCallbacks("))
+        assertTrue(bindingsActivity.contains("toMainShellDeepLink"))
+        assertTrue(bindingsActivity.contains("finish()"))
+        assertFalse(bindingsActivity.contains("DishTheme("))
 
         val settingsActivity = File(sourceRoot, "ui/settings/SettingsActivity.kt").readText()
-        val settingsBeforeTheme =
-            settingsActivity
-                .substringAfter("fun SettingsActivityComposeBody(")
-                .substringBefore("DishTheme(")
-        assertEquals(1, Regex("""collectAsStateWithLifecycle""").findAll(settingsBeforeTheme).count())
-        assertTrue(settingsBeforeTheme.contains("viewModel.themeMode.collectAsStateWithLifecycle()"))
-        assertFalse(settingsBeforeTheme.contains("viewModel.ui"))
-        assertTrue(settingsActivity.contains("LocalDishReduceMotion provides reduceMotion"))
-        assertTrue(settingsActivity.contains("SettingsActivityContentLeaf("))
+        assertTrue(settingsActivity.contains("toMainShellDeepLink"))
+        assertTrue(settingsActivity.contains("finish()"))
+        assertFalse(settingsActivity.contains("DishTheme("))
     }
 
     @Test

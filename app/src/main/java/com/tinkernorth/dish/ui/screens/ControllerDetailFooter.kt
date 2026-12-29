@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishBottomChromePadding
 import com.tinkernorth.dish.ui.kit.dishConfirm
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -105,32 +105,21 @@ private fun ConnectedFooterActions(
             onUnbindNow = { onIntent(EditBindingIntent.UnbindConfirmed) },
         )
     }
+    val inlineUnbind = currentDishWindowMetrics().isCompactHeight && ui.isBound && ui.isDirty
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s8, vertical = DishSpace.s4),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            if (ui.isDirty) {
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.action_discard),
-                    onClick = { onIntent(EditBindingIntent.DiscardDraft) },
-                    modifier = Modifier.weight(1f),
-                )
-            } else if (ui.isBound) {
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.dish_unbind),
-                    onClick = onUnbindClick,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.dish_cancel),
-                    onClick = onCancel,
-                    modifier = Modifier.weight(1f),
-                )
+            ConnectedFooterLeadingAction(ui, onCancel, onIntent, onUnbindClick, modifier = Modifier.weight(1f))
+            if (inlineUnbind) {
+                TextButton(onClick = onUnbindClick) {
+                    Text(text = stringResource(id = R.string.dish_unbind), color = DishTheme.colors.muted)
+                }
             }
             DishPrimaryButton(
                 text = primaryLabel,
@@ -139,11 +128,41 @@ private fun ConnectedFooterActions(
                 modifier = Modifier.weight(1f),
             )
         }
-        if (ui.isBound && ui.isDirty) {
+        if (ui.isBound && ui.isDirty && !inlineUnbind) {
             TextButton(onClick = onUnbindClick) {
                 Text(text = stringResource(id = R.string.dish_unbind), color = DishTheme.colors.muted)
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectedFooterLeadingAction(
+    ui: EditBindingUi,
+    onCancel: () -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
+    onUnbindClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        ui.isDirty ->
+            DishSecondaryButton(
+                text = stringResource(id = R.string.action_discard),
+                onClick = { onIntent(EditBindingIntent.DiscardDraft) },
+                modifier = modifier,
+            )
+        ui.isBound ->
+            DishSecondaryButton(
+                text = stringResource(id = R.string.dish_unbind),
+                onClick = onUnbindClick,
+                modifier = modifier,
+            )
+        else ->
+            DishSecondaryButton(
+                text = stringResource(id = R.string.dish_cancel),
+                onClick = onCancel,
+                modifier = modifier,
+            )
     }
 }
 
@@ -181,52 +200,6 @@ internal fun EditBindingDialogs(
             },
         )
     }
-}
-
-@Composable
-internal fun ConfirmStreamingUnbindDialog(
-    controllerName: String,
-    hostName: String,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(id = R.string.unbind_streaming_title)) },
-        text = { Text(text = stringResource(id = R.string.unbind_streaming_body, controllerName, hostName)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(text = stringResource(id = R.string.dish_unbind), color = DishTheme.colors.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(id = R.string.dish_cancel))
-            }
-        },
-    )
-}
-
-@Composable
-internal fun UnifiedDiscardDraftDialog(
-    onStay: () -> Unit,
-    onDiscard: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onStay,
-        title = { Text(text = stringResource(id = R.string.binding_discard_title)) },
-        text = { Text(text = stringResource(id = R.string.binding_discard_body)) },
-        confirmButton = {
-            TextButton(onClick = onDiscard) {
-                Text(text = stringResource(id = R.string.action_discard), color = DishTheme.colors.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onStay) {
-                Text(text = stringResource(id = R.string.action_keep_editing))
-            }
-        },
-    )
 }
 
 private fun handleUnbindClick(

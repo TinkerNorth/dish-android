@@ -10,10 +10,22 @@
 
 #include <media/NdkMediaCodec.h>
 
+#include "codec_output.h"
 #include "picture_config_mailbox.h"
 #include "picture_thread.h"
 
 namespace dish_screen {
+
+struct ParsedOutputFormat {
+    int32_t width = 0;
+    int32_t height = 0;
+    bool hasTransfer = false;
+    bool isHdr10 = false;
+};
+
+// Shared NDK output-format parser (crop rect -> crop-* int32 -> padded width/height + color
+// transfer) used by both async CodecDecoder (API 28+) and sync PlatformWaitingCodec (API 24-27).
+ParsedOutputFormat extractOutputFormat(AMediaFormat* format) noexcept;
 
 struct PictureFormat {
     std::string decoderName;
@@ -26,6 +38,8 @@ struct PictureFormat {
     bool allowHdr10 = false;
     bool hasHdrStaticInfo = false;
     std::array<uint8_t, HDR_STATIC_INFO_BYTES> hdrStaticInfo{};
+    int32_t maxWidth = 0;
+    int32_t maxHeight = 0;
 };
 
 // The platform's decoder of a stream's picture: how it is configured and what is done with its
@@ -39,10 +53,13 @@ class PlatformCodec {
 
     const std::string& name() const { return format_.decoderName; }
     uint32_t steps() const;
+    // Immutable per codec run; computed before prepare() & AMediaCodec_start().
+    uint32_t ptsStepUs() const noexcept { return runPtsStepUs_; }
 
     // `prepare` is given the codec between its making and its configuring, and may refuse it.
     template <typename Prepare>
     bool start(const uint32_t step, ANativeWindow* window, Prepare&& prepare) {
+        runPtsStepUs_ = ptsStepUsForFps(format_.framesPerSecond);
         return say(step, create() && prepare(codec_) && run(step, window));
     }
     bool moveTo(ANativeWindow* window);
@@ -65,6 +82,7 @@ class PlatformCodec {
 
     PictureFormat format_;
     int apiLevel_;
+    uint32_t runPtsStepUs_ = DEFAULT_PTS_STEP_US;
     AMediaCodec* codec_ = nullptr;
 };
 

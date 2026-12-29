@@ -16,13 +16,23 @@ class StreamingScreenCoverageTest {
             .flatMap { sequenceOf(File(it, "src/main"), File(it, "app/src/main")) }
             .first { File(it, "AndroidManifest.xml").exists() }
 
-    private val exemptActivities = setOf(NATIVE_FALLBACK, MAIN_ACTIVITY)
+    private val exemptActivities =
+        setOf(
+            NATIVE_FALLBACK,
+            MAIN_ACTIVITY,
+            CONNECTIONS_TRAMPOLINE,
+            SETTINGS_TRAMPOLINE,
+            CONFIGURE_BINDINGS_TRAMPOLINE,
+        )
 
     private val exemptLayouts = setOf("activity_native_unavailable.xml")
 
     private companion object {
         const val MAIN_ACTIVITY = "com.tinkernorth.dish.ui.main.MainActivity"
         const val NATIVE_FALLBACK = "com.tinkernorth.dish.ui.main.NativeUnavailableActivity"
+        const val CONNECTIONS_TRAMPOLINE = "com.tinkernorth.dish.ui.connections.ConnectionsActivity"
+        const val SETTINGS_TRAMPOLINE = "com.tinkernorth.dish.ui.settings.SettingsActivity"
+        const val CONFIGURE_BINDINGS_TRAMPOLINE = "com.tinkernorth.dish.ui.main.ConfigureBindingsActivity"
         const val GAMEPAD_OVERLAY = "com.tinkernorth.dish.ui.main.GamepadOverlayActivity"
         const val TOUCHPAD_OVERLAY = "com.tinkernorth.dish.ui.main.TouchpadOverlayActivity"
         const val MOUSE_OVERLAY = "com.tinkernorth.dish.ui.main.MouseOverlayActivity"

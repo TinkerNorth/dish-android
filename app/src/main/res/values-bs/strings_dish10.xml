@@ -21,7 +21,6 @@
     <string name="connections_get_satellite">Preuzmi Satellite</string>
     <string name="connections_looking_for_network">Tražim veze na vašoj mreži…</string>
     <string name="connections_searching">Pretražujem…</string>
-    <string name="connections_title">Veze</string>
     <string name="controller_deadzone_left">Mrtva zona lijevog štapića</string>
     <string name="controller_deadzone_right">Mrtva zona desnog štapića</string>
     <string name="controller_off_in_settings">Isključeno u Postavkama</string>

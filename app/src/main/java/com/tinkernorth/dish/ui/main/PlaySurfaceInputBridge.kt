@@ -21,6 +21,7 @@ import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.core.jni.SessionNative
 import com.tinkernorth.dish.core.jni.SlotReportNative
 import com.tinkernorth.dish.core.model.SessionMode
+import com.tinkernorth.dish.core.model.inputOwnershipPolicyFor
 import com.tinkernorth.dish.core.model.sessionModeOfCode
 import com.tinkernorth.dish.core.net.moonlight.androidKeyCodeToHidUsage
 import com.tinkernorth.dish.hotpath.overlay.POINTER_ABS_FLAGS_ALL
@@ -56,6 +57,7 @@ internal class PlayInputBridgeCallbacks(
  */
 internal class PlaySurfaceInputBridge(
     private val connectionId: String,
+    private val isTelevision: Boolean,
     private val rootView: View,
     private val cursorOverlay: PlayCursorOverlayView,
     private val mapper: ViewportCoordinateMapper,
@@ -65,6 +67,7 @@ internal class PlaySurfaceInputBridge(
     private val callbacks: PlayInputBridgeCallbacks,
 ) : PlayImeInputListener {
     private val isMoonlight: Boolean = connectionId.startsWith(MoonlightConnection.ID_PREFIX)
+    private val inputPolicy = inputOwnershipPolicyFor(isTelevision)
     private val virtualMouse = PlayVirtualMouseController()
     private val cursorState = HardwareCursorState()
     private val cursorRgbaScratch = ByteArray(CURSOR_RGBA_SCRATCH_BYTES)
@@ -458,7 +461,13 @@ internal class PlaySurfaceInputBridge(
         desktopMode: Boolean,
         overlayOpen: Boolean,
     ) {
-        val result = runCatching { PhysicalSlotNative.setPlayInterceptFlags(active, desktopMode, overlayOpen) }
+        val flags =
+            inputPolicy.nativePlayInterceptFlags(
+                surfaceActive = active,
+                sessionMode = if (desktopMode) SessionMode.DESKTOP else SessionMode.GAME,
+                overlayOpen = overlayOpen,
+            )
+        val result = runCatching { PhysicalSlotNative.setPlayInterceptFlags(flags.active, flags.desktopMode, flags.overlayOpen) }
         if (result.isFailure) Unit
     }
 

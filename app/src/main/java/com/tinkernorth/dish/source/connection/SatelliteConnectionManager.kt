@@ -17,7 +17,6 @@ import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedSatellite
-import com.tinkernorth.dish.repository.SatelliteAddressUpdateResult
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.source.system.isKnownAndroidHandheldHardware
@@ -99,7 +98,20 @@ class SatelliteConnectionManager
         private val protocol = SatelliteProtocolNegotiator(discoveryRepo, json, hostFacts, identity)
         private val pairing = SatellitePairingCoordinator(discoveryRepo, store, protocol, gate, identity, json, scope, this)
         private val mutations =
-            SatelliteMutationCoordinator(scope, ioDispatcher, discoveryRepo, store, identity, gate, json, MutationHost())
+            SatelliteMutationCoordinator(
+                scope,
+                ioDispatcher,
+                discoveryRepo,
+                store,
+                identity,
+                gate,
+                json,
+                SatelliteManagerMutationHost(
+                    onCredentialsRejected = ::dropRejectedSession,
+                    onReopenForReconcile = ::reopenSessionForReconcile,
+                    onApplyFailures = ::reportApplyFailures,
+                ),
+            )
         private val manualConnector =
             SatelliteManualConnector(
                 ioDispatcher = ioDispatcher,
@@ -316,67 +328,27 @@ class SatelliteConnectionManager
             beforeReconnect: (oldId: String, newId: String) -> Unit = { _, _ -> },
         ): ManualSatelliteConnectResult =
             withContext(ioDispatcher) {
-                when (
-                    val prepared =
-                        prepareRememberedAddressUpdate(
-                            connectionId,
-                            host,
-                            udpPort,
-                            httpPort,
-                            pairPort,
-                            discoveryRepo,
-                            store,
-                            json,
-                        )
-                ) {
-                    is ManualServerResolution.Failed -> ManualSatelliteConnectResult.Failed(prepared.error)
-                    is ManualServerResolution.Ready -> commitRememberedAddressUpdate(connectionId, prepared.server, beforeReconnect)
-                }
+                updateRememberedSatelliteAddress(
+                    deps =
+                        SatelliteAddressUpdateDeps(
+                            discoveryRepo = discoveryRepo,
+                            store = store,
+                            json = json,
+                            gate = gate,
+                            protocol = protocol,
+                            hostFacts = hostFacts,
+                            connections = _connections,
+                            disconnectAt = { id -> synchronized(gate.lock) { disconnectAt(id) } },
+                            connectUser = { target -> connect(target, ConnectIntent.USER_INITIATED) },
+                        ),
+                    connectionId = connectionId,
+                    host = host,
+                    udpPort = udpPort,
+                    httpPort = httpPort,
+                    pairPort = pairPort,
+                    beforeReconnect = beforeReconnect,
+                )
             }
-
-        private fun commitRememberedAddressUpdate(
-            connectionId: String,
-            target: DiscoveredServer,
-            beforeReconnect: (oldId: String, newId: String) -> Unit,
-        ): ManualSatelliteConnectResult {
-            val precheckError = precheckSatelliteAddressUpdate(store, connectionId, target.ip)
-            if (precheckError != null) return ManualSatelliteConnectResult.Failed(precheckError)
-            synchronized(gate.lock) { disconnectAt(connectionId) }
-            val result =
-                store.updateSatelliteAddress(connectionId, target.ip, target.udpPort, target.httpPort, target.pairPort)
-            val updated =
-                (result as? SatelliteAddressUpdateResult.Updated)?.row
-                    ?: return ManualSatelliteConnectResult.Failed(satelliteAddressUpdateError(result))
-            return finishRememberedAddressUpdate(connectionId, updated, beforeReconnect)
-        }
-
-        private fun finishRememberedAddressUpdate(
-            connectionId: String,
-            updated: RememberedSatellite,
-            beforeReconnect: (oldId: String, newId: String) -> Unit,
-        ): ManualSatelliteConnectResult {
-            val finalId = updated.id
-            val discovered = updated.toDiscovered()
-            gate.forget(connectionId)
-            protocol.forget(connectionId)
-            hostFacts.features.clearRuntimeBackendState(connectionId)
-            if (finalId != connectionId) {
-                gate.forget(finalId)
-                protocol.forget(finalId)
-                hostFacts.migrateConnection(connectionId, finalId)
-                hostFacts.features.clearRuntimeBackendState(finalId)
-                _connections.update { it - connectionId }
-                beforeReconnect(connectionId, finalId)
-            } else {
-                _connections.value[connectionId]?.updateServer(discovered)
-            }
-            return if (store.satelliteSharedKey(finalId) == null) {
-                ManualSatelliteConnectResult.PairingRequired(discovered)
-            } else {
-                connect(discovered, ConnectIntent.USER_INITIATED)
-                ManualSatelliteConnectResult.Connected(finalId)
-            }
-        }
 
         override suspend fun openPairedSession(
             conn: SatelliteConnection,
@@ -403,24 +375,12 @@ class SatelliteConnectionManager
             emitErrorIfUserInitiated(ConnectIntent.USER_INITIATED, error)
         }
 
-        private inner class MutationHost : SatelliteMutationHost {
-            override fun onCredentialsRejected(
-                conn: SatelliteConnection,
-                session: SessionTicket,
-            ) = dropRejectedSession(conn, session)
-
-            override suspend fun reopenForReconcile(
-                conn: SatelliteConnection,
-                server: DiscoveredServer,
-                session: SessionTicket,
-            ) {
-                openSession(conn, server, ConnectIntent.RETRY_AFTER_DEATH, session.generation, replacing = session)
-            }
-
-            override fun onApplyFailures(
-                serverName: String,
-                failures: List<ControllerApplyDto>,
-            ) = reportApplyFailures(serverName, failures)
+        private suspend fun reopenSessionForReconcile(
+            conn: SatelliteConnection,
+            server: DiscoveredServer,
+            session: SessionTicket,
+        ) {
+            openSession(conn, server, ConnectIntent.RETRY_AFTER_DEATH, session.generation, replacing = session)
         }
 
         private fun restartForSessionPut(
@@ -558,7 +518,20 @@ class SatelliteConnectionManager
             server: DiscoveredServer,
             session: SessionTicket,
         ): SatelliteConnection.SessionCallbacks {
-            val handler = SessionCallbackHandler(conn, server, session)
+            val handler =
+                SatelliteSessionCallbacksBridge(
+                    scope = scope,
+                    ioDispatcher = ioDispatcher,
+                    mutations = mutations,
+                    target = SatelliteSessionTarget(conn, server, session),
+                    actions =
+                        SatelliteSessionCallbackActions(
+                            onDead = ::onSessionDead,
+                            onServerClose = ::handleServerClose,
+                            onRekey = ::rekey,
+                            onApplyFail = ::reportApplyFailures,
+                        ),
+                )
             return SatelliteConnection.SessionCallbacks(
                 onDead = handler::onDead,
                 onClosedByServer = handler::onClosedByServer,
@@ -566,26 +539,6 @@ class SatelliteConnectionManager
                 onRekeyNeeded = handler::onRekeyNeeded,
                 onApplyFailures = handler::onApplyFailures,
             )
-        }
-
-        private inner class SessionCallbackHandler(
-            private val conn: SatelliteConnection,
-            private val server: DiscoveredServer,
-            private val session: SessionTicket,
-        ) {
-            fun onDead() = onSessionDead(conn, server, session)
-
-            fun onClosedByServer(reason: Int) = handleServerClose(conn, server, reason, session)
-
-            fun onReconcileNeeded() {
-                scope.launch(ioDispatcher) { mutations.reconcile(conn, server, session) }
-            }
-
-            fun onRekeyNeeded() {
-                scope.launch(ioDispatcher) { rekey(conn, server, session) }
-            }
-
-            fun onApplyFailures(failures: List<ControllerApplyDto>) = reportApplyFailures(server.name, failures)
         }
 
         private suspend fun dropUntrustedKey(
@@ -630,6 +583,10 @@ class SatelliteConnectionManager
                         gate.markStale(id)
                     }
                     SatelliteConnection.CLOSE_REASON_REPLACED -> gate.noteCloseReason(id, reason)
+                    SatelliteConnection.CLOSE_REASON_KICKED -> {
+                        gate.noteCloseReason(id, reason)
+                        gate.markClosedByPerson(id)
+                    }
                     else -> {
                         gate.noteCloseReason(id, reason)
                         scheduleRetry(conn, server, ConnectIntent.RETRY_AFTER_DEATH, closedAt)
@@ -780,6 +737,63 @@ class SatelliteConnectionManager
     }
 
 private fun formatApplyFailureDetail(failures: List<ControllerApplyDto>): String = failures.joinToString { "#${it.ctrlIdx}: ${it.result}" }
+
+private class SatelliteManagerMutationHost(
+    private val onCredentialsRejected: (SatelliteConnection, SessionTicket) -> Unit,
+    private val onReopenForReconcile: suspend (SatelliteConnection, DiscoveredServer, SessionTicket) -> Unit,
+    private val onApplyFailures: (String, List<ControllerApplyDto>) -> Unit,
+) : SatelliteMutationHost {
+    override fun onCredentialsRejected(
+        conn: SatelliteConnection,
+        session: SessionTicket,
+    ) = onCredentialsRejected.invoke(conn, session)
+
+    override suspend fun reopenForReconcile(
+        conn: SatelliteConnection,
+        server: DiscoveredServer,
+        session: SessionTicket,
+    ) = onReopenForReconcile.invoke(conn, server, session)
+
+    override fun onApplyFailures(
+        serverName: String,
+        failures: List<ControllerApplyDto>,
+    ) = onApplyFailures.invoke(serverName, failures)
+}
+
+private class SatelliteSessionTarget(
+    val conn: SatelliteConnection,
+    val server: DiscoveredServer,
+    val session: SessionTicket,
+)
+
+private class SatelliteSessionCallbackActions(
+    val onDead: (SatelliteConnection, DiscoveredServer, SessionTicket) -> Unit,
+    val onServerClose: (SatelliteConnection, DiscoveredServer, Int, SessionTicket) -> Unit,
+    val onRekey: suspend (SatelliteConnection, DiscoveredServer, SessionTicket) -> Unit,
+    val onApplyFail: (String, List<ControllerApplyDto>) -> Unit,
+)
+
+private class SatelliteSessionCallbacksBridge(
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val mutations: SatelliteMutationCoordinator,
+    private val target: SatelliteSessionTarget,
+    private val actions: SatelliteSessionCallbackActions,
+) {
+    fun onDead() = actions.onDead(target.conn, target.server, target.session)
+
+    fun onClosedByServer(reason: Int) = actions.onServerClose(target.conn, target.server, reason, target.session)
+
+    fun onReconcileNeeded() {
+        scope.launch(ioDispatcher) { mutations.reconcile(target.conn, target.server, target.session) }
+    }
+
+    fun onRekeyNeeded() {
+        scope.launch(ioDispatcher) { actions.onRekey(target.conn, target.server, target.session) }
+    }
+
+    fun onApplyFailures(failures: List<ControllerApplyDto>) = actions.onApplyFail(target.server.name, failures)
+}
 
 private fun sessionGrantOf(
     handle: Int,

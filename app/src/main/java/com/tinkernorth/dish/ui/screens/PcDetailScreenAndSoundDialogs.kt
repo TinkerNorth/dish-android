@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -150,15 +151,21 @@ internal fun ScreenChoiceRadioRow(
 internal fun ConfirmCloseAppDialog(
     appName: String,
     stopsPictureEverywhere: Boolean,
+    viewerCount: Int = 1,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val first = stringResource(id = R.string.dish_the_pc_asks_the_app_to_close_anything_not_saved_in_the_app_may)
+    val count = viewerCount.coerceAtLeast(1)
     val body =
-        if (stopsPictureEverywhere) {
-            "$first\n\n${stringResource(id = R.string.dish_the_picture_stops_on_every_device_when_it_has_closed)}"
+        if (stopsPictureEverywhere || count > 1) {
+            pluralStringResource(
+                id = R.plurals.dish_close_app_confirm_viewers,
+                count = count,
+                appName,
+                count,
+            )
         } else {
-            first
+            stringResource(id = R.string.dish_the_pc_asks_the_app_to_close_anything_not_saved_in_the_app_may)
         }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -167,7 +174,7 @@ internal fun ConfirmCloseAppDialog(
         confirmButton = {
             DishTextButton(
                 text = stringResource(id = R.string.dish_close_app),
-                contentColor = DishTheme.colors.primary,
+                contentColor = DishTheme.colors.error,
                 onClick = onConfirm,
             )
         },
@@ -267,6 +274,7 @@ internal fun screenAndSoundItemIndexFor(
 ): Int? {
     if (ui.screenAndSound == null) return null
     var index = 0
+    if (ui.activePairingPin != null) index += 1
     if (ui.identityChanged) index += 1
     index += 1
     if (ui.showLiveTelemetry) index += 1

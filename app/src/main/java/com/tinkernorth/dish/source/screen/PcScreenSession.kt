@@ -6,7 +6,10 @@ package com.tinkernorth.dish.source.screen
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.composer.ScreenWish
 import com.tinkernorth.dish.composer.ViewerStep
+import com.tinkernorth.dish.composer.applyPatchToV8Stream
 import com.tinkernorth.dish.composer.didSoundFail
+import com.tinkernorth.dish.composer.isTerminalStayDownEndReason
+import com.tinkernorth.dish.composer.mergeStreamsRosterIntoState
 import com.tinkernorth.dish.composer.screenWishFor
 import com.tinkernorth.dish.composer.takeOffThisDeviceWish
 import com.tinkernorth.dish.composer.viewerStepFor
@@ -23,6 +26,7 @@ import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamFramePacing
+import com.tinkernorth.dish.core.model.StreamPatchResult
 import com.tinkernorth.dish.core.model.StreamSessionModePreference
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.ViewerDto
@@ -61,6 +65,18 @@ enum class ScreenResult {
 
     // Protocol v8: host virtual display cap reached (409 VIRTUAL_DISPLAY_LIMIT_REACHED).
     VIRTUAL_DISPLAY_LIMIT_REACHED,
+
+    // Protocol v8: another viewer raced to start a stream (409 SESSION_STARTED_BY_OTHER).
+    SESSION_STARTED_BY_OTHER,
+
+    // Protocol v8: virtual display driver is outdated (503 VIRTUAL_DISPLAY_DRIVER_OUTDATED).
+    VIRTUAL_DISPLAY_DRIVER_OUTDATED,
+
+    // Protocol v8: non-admin requested takeover (403 TAKEOVER_REQUIRES_ADMIN).
+    TAKEOVER_REQUIRES_ADMIN,
+
+    // Protocol v8: admin-only action rejected (403 FORBIDDEN).
+    FORBIDDEN,
 
     // Protocol v8: host encoder / virtual display driver capacity exhausted (503).
     ENCODER_CAPACITY_EXHAUSTED,
@@ -147,12 +163,22 @@ internal class PcScreenSession(
             isTerminalReadAnswer(answer)
         }
 
-    private fun isTerminalReadAnswer(answer: ScreenAnswer<ScreenState>): Boolean =
-        answer is ScreenAnswer.Ok ||
-            answer === ScreenAnswer.NotGranted ||
-            (answer is ScreenAnswer.Refused && answer.status == HttpURLConnection.HTTP_UNAUTHORIZED)
-
     suspend fun read(): ScreenResult = turn.withLock { putRightAfter(settle(links.api.read(id))) }
+
+    suspend fun refreshRoster(): ScreenResult =
+        turn.withLock {
+            val answer = links.api.streamsRoster(id, openStream?.id)
+            if (answer is ScreenAnswer.Ok) {
+                val current = screen?.state
+                if (current != null) {
+                    val merged = mergeStreamsRosterIntoState(current, answer.value)
+                    links.screens.update(id, access?.grant ?: ScreenGrant.NotAsked) { it.copy(state = merged) }
+                }
+                ScreenResult.DONE
+            } else {
+                screenResultForFailure(answer)
+            }
+        }
 
     suspend fun closeApp(
         app: String,
@@ -187,7 +213,7 @@ internal class PcScreenSession(
             val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
             if (screen?.state?.multiStream?.supported == true) {
                 val patch = buildStreamPatchRequest(resolved = resolved)
-                return@withLock putRightAfter(settleMutation(links.api.patchStream(id, open.id, patch)))
+                return@withLock putRightAfter(settlePatch(links.api.patchStream(id, open.id, patch), description))
             }
             val body =
                 ScreenWriteDto(
@@ -204,7 +230,24 @@ internal class PcScreenSession(
         turn.withLock {
             val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
             val patch = buildStreamPatchRequest(displayId = displayId)
-            putRightAfter(settleMutation(links.api.patchStream(id, open.id, patch)))
+            putRightAfter(settlePatch(links.api.patchStream(id, open.id, patch), describeThisViewer()))
+        }
+
+    suspend fun setStreamAudioRoute(route: StreamAudioRouteV8): ScreenResult =
+        turn.withLock {
+            val open = openStream
+            if (screen?.state?.multiStream?.supported == true && open != null) {
+                val patch = buildStreamPatchRequest(audioRoute = route)
+                return@withLock putRightAfter(settlePatch(links.api.patchStream(id, open.id, patch), describeThisViewer()))
+            }
+            val ask =
+                when (route) {
+                    StreamAudioRouteV8.WITH_STREAM, StreamAudioRouteV8.BOTH -> ScreenAsk.GiveTheSoundBack
+                    StreamAudioRouteV8.DEVICE_ONLY -> ScreenAsk.TakeTheSoundHere
+                    StreamAudioRouteV8.PC_ONLY, StreamAudioRouteV8.OFF -> ScreenAsk.SilenceTheSound
+                }
+            val state = screen?.state ?: return@withLock ScreenResult.NOT_GRANTED
+            putRightAfter(write(screenWishFor(state, ask, holdsViewer = open != null)))
         }
 
     suspend fun createMultiStream(
@@ -217,7 +260,7 @@ internal class PcScreenSession(
         turn.withLock {
             val description = describeThisViewer() ?: return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
             if (description.video.isEmpty()) {
-                releaseUnopened()
+                if (openStream == null) letGo()
                 return@withLock MultiStreamCreateOutcome(ScreenResult.NO_DECODER)
             }
             val targetApp = app ?: screen?.state?.app?.id
@@ -228,7 +271,7 @@ internal class PcScreenSession(
             if (answer is ScreenAnswer.Ok) {
                 val v8Stream = answer.value.toScreenStream(description)
                 if (v8Stream == null) {
-                    releaseUnopened()
+                    if (openStream == null) letGo()
                     return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
                 }
                 activeV8Stream = v8Stream
@@ -236,18 +279,27 @@ internal class PcScreenSession(
                 val opened = openStream != null
                 if (!opened) {
                     activeV8Stream = null
-                    releaseUnopened()
+                    if (openStream == null) letGo()
                     return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
                 }
                 val fresh = links.api.read(id)
                 if (fresh is ScreenAnswer.Ok) adopt(fresh.value)
                 return@withLock MultiStreamCreateOutcome(ScreenResult.DONE)
             }
-            releaseUnopened()
+            if (openStream == null) letGo()
             val result = screenResultForFailure(answer)
             when (answer) {
                 is ScreenAnswer.VirtualDisplayLimitReached ->
                     MultiStreamCreateOutcome(result, answer.maxVirtualDisplays, answer.fallbackDisplayId)
+                is ScreenAnswer.SessionStartedByOther ->
+                    MultiStreamCreateOutcome(result, fallbackDisplayId = answer.fallbackDisplayId)
+                is ScreenAnswer.VirtualDisplayDriverOutdated ->
+                    MultiStreamCreateOutcome(
+                        result = result,
+                        fallbackDisplayId = answer.fallbackDisplayId,
+                        installedVersion = answer.installedVersion,
+                        bundledVersion = answer.bundledVersion,
+                    )
                 else -> MultiStreamCreateOutcome(result)
             }
         }
@@ -282,14 +334,14 @@ internal class PcScreenSession(
         val description = if (wish.landsHere) describeThisViewer() else null
         if (wish.landsHere && description == null) return ScreenResult.NO_VIEWER
         if (wish.video == PLACE_SELF && description?.video?.isEmpty() == true) {
-            releaseUnopened()
+            if (openStream == null) letGo()
             return ScreenResult.NO_DECODER
         }
         val body = buildScreenWriteBody(wish, mayKeep, description)
         val result = settle(links.api.write(id, body))
         val wasOffered = openStream != null
-        if (!wasOffered) releaseUnopened()
-        return classifyWriteResult(wish, result, wasOffered)
+        if (!wasOffered && openStream == null) letGo()
+        return classifyWriteResult(screen?.state, wish, result, wasOffered)
     }
 
     private fun buildScreenWriteBody(
@@ -320,21 +372,6 @@ internal class PcScreenSession(
         if (!wish.landsHere && wish.app == null) return null
         val targetAppId = wish.app ?: screen?.state?.app?.id
         return links.streamSettings?.resolve(hostId = id, appId = targetAppId, liveSession = activeLiveOverride)
-    }
-
-    private fun classifyWriteResult(
-        wish: ScreenWish,
-        result: ScreenResult,
-        wasOffered: Boolean,
-    ): ScreenResult {
-        val answered = screen?.state
-        return when {
-            result != ScreenResult.DONE -> result
-            answered?.app == null -> ScreenResult.DONE
-            wish.video == null && didSoundFail(wish.audio, answered) -> ScreenResult.NOTHING_PLAYABLE
-            wish.landsHere && !wasOffered -> ScreenResult.NO_VIEWER
-            else -> ScreenResult.DONE
-        }
     }
 
     // The PC counts this device as showing or playing something and no viewer of the app does: one of
@@ -376,9 +413,45 @@ internal class PcScreenSession(
             ScreenAnswer.NothingPlayable -> ScreenResult.NOTHING_PLAYABLE
             ScreenAnswer.Unreachable -> ScreenResult.UNREACHABLE
             is ScreenAnswer.VirtualDisplayLimitReached -> ScreenResult.VIRTUAL_DISPLAY_LIMIT_REACHED
+            is ScreenAnswer.SessionStartedByOther -> ScreenResult.SESSION_STARTED_BY_OTHER
+            is ScreenAnswer.VirtualDisplayDriverOutdated -> ScreenResult.VIRTUAL_DISPLAY_DRIVER_OUTDATED
+            ScreenAnswer.TakeoverRequiresAdmin -> ScreenResult.TAKEOVER_REQUIRES_ADMIN
+            ScreenAnswer.Forbidden -> ScreenResult.FORBIDDEN
             ScreenAnswer.EncoderCapacityExhausted -> ScreenResult.ENCODER_CAPACITY_EXHAUSTED
             is ScreenAnswer.Refused -> ScreenResult.REFUSED
         }
+
+    private suspend fun settlePatch(
+        answer: ScreenAnswer<StreamPatchResult>,
+        description: ViewerDto?,
+    ): ScreenResult =
+        when (answer) {
+            is ScreenAnswer.Ok -> applyAcceptedPatch(answer.value, description)
+            ScreenAnswer.UnknownApp -> rereadAfter(ScreenResult.UNKNOWN_APP)
+            ScreenAnswer.UnknownTarget -> rereadAfter(ScreenResult.UNKNOWN_TARGET)
+            else -> screenResultForFailure(answer)
+        }
+
+    private suspend fun applyAcceptedPatch(
+        patch: StreamPatchResult,
+        description: ViewerDto?,
+    ): ScreenResult {
+        val rotated = patch.rotatedOffer?.let { offer -> description?.let(offer::toScreenStream) }
+        if (patch.fastPath == 3 && rotated != null) {
+            activeV8Stream = rotated
+            followTheStream(rotated)
+        } else {
+            val current = activeV8Stream ?: openStream
+            if (current != null) {
+                val updated = applyPatchToV8Stream(current, patch)
+                if (activeV8Stream != null) activeV8Stream = updated
+                keep(updated)
+            }
+        }
+        val fresh = links.api.read(id)
+        if (fresh is ScreenAnswer.Ok) adopt(fresh.value)
+        return ScreenResult.DONE
+    }
 
     private suspend fun settleMutation(answer: ScreenAnswer<Unit>): ScreenResult =
         when (answer) {
@@ -426,6 +499,9 @@ internal class PcScreenSession(
     }
 
     private fun keep(stream: ScreenStream) {
+        if (stream.audioChannels != openStream?.audioChannels && stream.hasSound) {
+            stage.held?.viewer?.setAudioChannels(stream.audioChannels)
+        }
         if (stream.hasSound != openStream?.hasSound) {
             stage.held?.viewer?.setSound(stream.hasSound && !transientLocalMuted && !userLocalMuted)
         }
@@ -506,17 +582,29 @@ internal class PcScreenSession(
     }
 
     // The state holds what comes next: another stream, or the reason this one stopped. A PC that no
-    // longer answers leaves the reason its last datagrams gave.
+    // longer answers leaves the reason its last datagrams gave. Terminal stop reasons (e.g.
+    // ADMIN_STOPPED) stay down without auto-reconnecting until explicit user action (ERR-WIRE-13).
     private suspend fun afterTheEnd(
         endedId: Long,
         status: ViewerStatus,
     ) {
-        val result = if (status.endReason == EndReason.RESTARTED) readUntilReplaced(endedId) else read()
+        val reason = status.endReason
+        if (isTerminalStayDownEndReason(reason) && reason != null) {
+            turn.withLock {
+                val ended = openStream
+                if (ended?.id != endedId) return@withLock
+                letGo()
+                val what = if (ended.video != null) EndedPart.PICTURE else EndedPart.SOUND
+                ownEnd = EndedViewing(reason, what, app = screen?.state?.app?.id, epoch = (lastEpoch ?: 0L) + 1L)
+                showTheEnd(ownEnd)
+            }
+            return
+        }
+        val result = if (reason == EndReason.RESTARTED) readUntilReplaced(endedId) else read()
         turn.withLock {
             val ended = openStream
             if (ended?.id != endedId) return@withLock
             letGo()
-            val reason = status.endReason
             if (result != ScreenResult.DONE && reason != null) {
                 val what = if (ended.video != null) EndedPart.PICTURE else EndedPart.SOUND
                 showTheEnd(EndedViewing(reason, what, app = screen?.state?.app?.id, epoch = lastEpoch ?: 0))
@@ -604,10 +692,6 @@ internal class PcScreenSession(
         }
     }
 
-    private fun releaseUnopened() {
-        if (openStream == null) letGo()
-    }
-
     private fun letGo() {
         activeV8Stream = null
         activeLiveOverride = StreamSettingsOverride.EMPTY
@@ -637,3 +721,22 @@ internal class PcScreenSession(
         private val NOT_ANSWERED = setOf(ScreenResult.UNREACHABLE, ScreenResult.NOT_GRANTED, ScreenResult.REFUSED)
     }
 }
+
+private fun isTerminalReadAnswer(answer: ScreenAnswer<ScreenState>): Boolean =
+    answer is ScreenAnswer.Ok ||
+        answer === ScreenAnswer.NotGranted ||
+        (answer is ScreenAnswer.Refused && answer.status == HttpURLConnection.HTTP_UNAUTHORIZED)
+
+private fun classifyWriteResult(
+    answered: ScreenState?,
+    wish: ScreenWish,
+    result: ScreenResult,
+    wasOffered: Boolean,
+): ScreenResult =
+    when {
+        result != ScreenResult.DONE -> result
+        answered?.app == null -> ScreenResult.DONE
+        wish.video == null && didSoundFail(wish.audio, answered) -> ScreenResult.NOTHING_PLAYABLE
+        wish.landsHere && !wasOffered -> ScreenResult.NO_VIEWER
+        else -> ScreenResult.DONE
+    }

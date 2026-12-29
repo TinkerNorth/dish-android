@@ -165,7 +165,7 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
             )
         }
     if (selectedPcDetail == null) {
-        EmptyDetailPane()
+        EmptyDetailPane(backEnabled = showBack, onBack = { onIntent(ShellIntent.SelectConnection(null)) })
     } else {
         PcDetailScreen(
             ui = selectedPcDetail,

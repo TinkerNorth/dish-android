@@ -459,7 +459,8 @@ TEST_F(Frames, RecordsAdditiveHostStageTimingsAndHdr10FlagAndResetsLegacyZeroes)
     EXPECT_TRUE(ready.hdr10);
     store.giveBack(ready.slot);
 
-    // Legacy 0/0 SDR frame must report 0 for all host stage timings even with non-zero captureAgeUs.
+    // Legacy 0/0 SDR frame must report 0 for all host stage timings even with non-zero
+    // captureAgeUs.
     const Sent second(2, 1, 1000, 0);
     VideoHeader legacy;
     legacy.frame = 2;
@@ -498,4 +499,196 @@ TEST_F(Frames, RecordsAdditiveHostStageTimingsAndHdr10FlagAndResetsLegacyZeroes)
     EXPECT_EQ(rec3->hostCaptureUs, 655'350u);
     EXPECT_EQ(rec3->hostEncodeUs, 655'350u);
     EXPECT_EQ(rec3->hostQueueUs, 0u);
+}
+
+TEST(FrameStoreMemory, BoundedParityPoolKeeps4K60Under48MiBAndPreserves120FpsHeadroom) {
+    // 4K60 max frame size must stay strictly <= 48 MiB (LIVE-AND-8, ERR-UX-13).
+    FrameStore store60(MAX_FRAME_BYTES, 60);
+    EXPECT_EQ(store60.activeSlotCount(), FrameStore::SLOTS_60FPS);
+    EXPECT_LE(store60.allocatedBytes(), 48ULL * 1024ULL * 1024ULL);
+
+    // 120 fps preserves full 16-slot headroom while still pooling parity buffers.
+    FrameStore store120(300000, 120);
+    EXPECT_EQ(store120.activeSlotCount(), FrameStore::SLOTS);
+
+    // Repeated parity repairs release and reuse ParityPool entries without leaking.
+    for (uint32_t frame = 1; frame <= 10; ++frame) {
+        const Sent s(frame, frame == 1 ? 0 : frame - 1, 50000, 4);
+        for (uint32_t idx = 0; idx < s.total(); ++idx) {
+            if (idx == 0 || idx == 1) continue; // lose 2 data shards -> requires parity pool
+            VideoHeader h;
+            h.keyframe = frame == 1;
+            h.frame = frame;
+            h.refFrame = frame == 1 ? 0 : frame - 1;
+            h.frameBytes = s.cut.frameBytes;
+            h.dataShards = static_cast<uint16_t>(s.cut.dataShards);
+            h.parityShards = static_cast<uint16_t>(s.parity);
+            h.shard = static_cast<uint16_t>(idx);
+            const Bytes body =
+                idx < s.cut.dataShards ? s.cut.data[idx] : s.cut.parity(idx - s.cut.dataShards);
+            store60.place(h, body.data(), body.size(), frame * 16'000ULL + idx);
+        }
+        ReadyFrame ready;
+        ASSERT_TRUE(store60.nextReady(ready));
+        EXPECT_EQ(ready.frame, frame);
+        EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), s.bytes);
+        store60.giveBack(ready.slot);
+    }
+    EXPECT_EQ(store60.repaired(), 10u);
+}
+
+TEST(FrameStoreMemory, FourK60KeyFrameReclaimsParityFromTwoStalledPFramesWithoutStarvation) {
+    // At 4K60 max frame size, parityPoolCount_ is 2. Two stalled incomplete P-frames must not
+    // starve an incoming recovery IDR keyframe that also needs FEC parity repair.
+    FrameStore store60(MAX_FRAME_BYTES, 60);
+    auto placeOne = [&](const Sent& s, const bool isKey, const uint32_t idx, const uint64_t tUs) {
+        VideoHeader h;
+        h.keyframe = isKey;
+        h.frame = s.frame;
+        h.refFrame = s.refFrame;
+        h.frameBytes = s.cut.frameBytes;
+        h.dataShards = static_cast<uint16_t>(s.cut.dataShards);
+        h.parityShards = static_cast<uint16_t>(s.parity);
+        h.shard = static_cast<uint16_t>(idx);
+        const Bytes body =
+            idx < s.cut.dataShards ? s.cut.data[idx] : s.cut.parity(idx - s.cut.dataShards);
+        return store60.place(h, body.data(), body.size(), tUs);
+    };
+
+    // Establish initial reference frame 1 cleanly.
+    const Sent k1(1, 0, 20000, 2);
+    for (uint32_t i = 0; i < k1.cut.dataShards; ++i) placeOne(k1, true, i, 1000 + i);
+    ReadyFrame ready;
+    ASSERT_TRUE(store60.nextReady(ready));
+    store60.giveBack(ready.slot);
+
+    // Two incomplete P-frames (frames 2 and 3) each borrow 1 of the 2 parity pool buffers.
+    const Sent p2(2, 1, 20000, 2);
+    const Sent p3(3, 2, 20000, 2);
+    placeOne(p2, false, 0, 2000);
+    placeOne(p2, false, p2.cut.dataShards, 2001); // borrows parity #0
+    placeOne(p3, false, 0, 3000);
+    placeOne(p3, false, p3.cut.dataShards, 3001); // borrows parity #1
+
+    // Recovery IDR keyframe 4 arrives missing shard 0 and needing parity repair.
+    const Sent k4(4, 0, 20000, 2);
+    for (uint32_t idx = 1; idx < k4.total(); ++idx) { placeOne(k4, true, idx, 4000 + idx); }
+    ASSERT_TRUE(store60.nextReady(ready));
+    EXPECT_EQ(ready.frame, 4u);
+    EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), k4.bytes);
+    store60.giveBack(ready.slot);
+    EXPECT_EQ(store60.repaired(), 1u);
+
+    // startOver() must also release parity held by any remaining Filling non-keyframe slots.
+    store60.startOver(2);
+    const Sent k5(5, 0, 20000, 2);
+    for (uint32_t idx = 1; idx < k5.total(); ++idx) { placeOne(k5, true, idx, 5000 + idx); }
+    ASSERT_TRUE(store60.nextReady(ready));
+    EXPECT_EQ(ready.frame, 5u);
+    EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), k5.bytes);
+    store60.giveBack(ready.slot);
+}
+
+TEST(FrameStoreMemory, ParityReclaimAfterFecBlockCompletionPreventsDoubleCompletionAndCorruption) {
+    // Regression test for P2-B1: when a multi-block Filling slot finishes Block 0 via FEC and
+    // later loses its parity buffer via reclaim, Block 0 must remain permanently done in
+    // blockDoneMask so oldestGap reports needed[0] == 0, late Block 0 data/parity shards cannot
+    // re-enter finishBlock() to prematurely complete an uninitialized Block 1, and finishing
+    // Block 1 afterward delivers the exact intact frame.
+    FrameStore store60(MAX_FRAME_BYTES, 60);
+    auto placeOne = [&](const Sent& s, const bool isKey, const uint32_t idx, const uint64_t tUs) {
+        VideoHeader h;
+        h.keyframe = isKey;
+        h.frame = s.frame;
+        h.refFrame = s.refFrame;
+        h.frameBytes = s.cut.frameBytes;
+        h.dataShards = static_cast<uint16_t>(s.cut.dataShards);
+        h.parityShards = static_cast<uint16_t>(s.parity);
+        h.shard = static_cast<uint16_t>(idx);
+        const Bytes body =
+            idx < s.cut.dataShards ? s.cut.data[idx] : s.cut.parity(idx - s.cut.dataShards);
+        return store60.place(h, body.data(), body.size(), tUs);
+    };
+
+    // Establish reference frame 1 cleanly.
+    const Sent k1(1, 0, 20000, 2);
+    for (uint32_t i = 0; i < k1.cut.dataShards; ++i) placeOne(k1, true, i, 1000 + i);
+    ReadyFrame ready;
+    ASSERT_TRUE(store60.nextReady(ready));
+    store60.giveBack(ready.slot);
+
+    // Multi-block P-frame 2: 200 shards -> 2 interleaved blocks (even = block 0, odd = block 1).
+    const Sent p2(2, 1, 200U * SHARD_LIMIT, 6);
+    ShardPlan plan;
+    ASSERT_TRUE(planFrame(p2.cut.frameBytes, p2.cut.dataShards, plan));
+    ASSERT_EQ(plan.blocks, 2u);
+
+    // Deliver all Block 0 data shards except shard 0, then Block 0 parity shard 0 (row 0) so
+    // Block 0 finishes via FEC while borrowing parity pool entry #0.
+    for (uint32_t s = 2; s < p2.cut.dataShards; s += 2) {
+        ASSERT_EQ(placeOne(p2, false, s, 2000 + s), Placed::Kept);
+    }
+    ASSERT_EQ(placeOne(p2, false, p2.cut.dataShards + 0U, 2500), Placed::Kept);
+
+    // Deliver all Block 1 data shards except the last two (197 and 199) so Block 1 stays Filling.
+    for (uint32_t s = 1; s + 3 < p2.cut.dataShards; s += 2) {
+        ASSERT_EQ(placeOne(p2, false, s, 2600 + s), Placed::Kept);
+    }
+
+    // Stalled P-frame 3 borrows parity pool entry #1 (pool is now 2/2 full).
+    const Sent p3(3, 2, 20000, 2);
+    ASSERT_EQ(placeOne(p3, false, 0, 3000), Placed::Kept);
+    ASSERT_EQ(placeOne(p3, false, p3.cut.dataShards, 3001), Placed::Kept);
+
+    // Newer P-frame 5 (5 - 2 == 3 > 2) borrows parity and reclaims p2's parity via dropSlotParity.
+    const Sent p5(5, 4, 20000, 2);
+    ASSERT_EQ(placeOne(p5, false, 0, 5000), Placed::Kept);
+    ASSERT_EQ(placeOne(p5, false, p5.cut.dataShards, 5001), Placed::Kept);
+
+    // oldestGap() must report Block 0 as already complete (needed[0] == 0) and Block 1 needing 2.
+    store60.advanceLate(10'000);
+    Gap gap;
+    ASSERT_TRUE(store60.oldestGap(gap));
+    EXPECT_EQ(gap.frame, 2u);
+    EXPECT_EQ(gap.neededCount, 2u);
+    EXPECT_EQ(gap.needed[0], 0u);
+    EXPECT_EQ(gap.needed[1], 2u);
+
+    // Late missing Block 0 data shard (0) and late Block 0 parity shard (row 1 = index 2) must be
+    // ignored and must NOT double-complete Block 0 or deliver an uninitialized Block 1.
+    EXPECT_EQ(placeOne(p2, false, 0, 11'000), Placed::Ignored);
+    EXPECT_EQ(placeOne(p2, false, p2.cut.dataShards + 2U, 11'001), Placed::Ignored);
+    EXPECT_FALSE(store60.nextReady(ready));
+
+    // Delivering the remaining two Block 1 shards completes frame 2 with exact intact bytes.
+    EXPECT_EQ(placeOne(p2, false, p2.cut.dataShards - 3U, 12'000), Placed::Kept);
+    EXPECT_EQ(placeOne(p2, false, p2.cut.dataShards - 1U, 12'001), Placed::Completed);
+    ASSERT_TRUE(store60.nextReady(ready));
+    EXPECT_EQ(ready.frame, 2u);
+    EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), p2.bytes);
+    store60.giveBack(ready.slot);
+
+    // startOver() must NOT strip parity from an in-flight recovery IDR keyframe.
+    const Sent k6(6, 0, 200U * SHARD_LIMIT, 4);
+    for (uint32_t s = 2; s < k6.cut.dataShards; s += 2) {
+        ASSERT_EQ(placeOne(k6, true, s, 13'000 + s), Placed::Kept);
+    }
+    ASSERT_EQ(placeOne(k6, true, k6.cut.dataShards + 0U, 13'500), Placed::Kept); // Block 0 FEC done
+    ASSERT_EQ(placeOne(k6, true, k6.cut.dataShards + 1U, 13'501), Placed::Kept); // Block 1 parity
+    store60.startOver(3);
+    // Deliver all Block 1 data shards except shard 1; Block 1 completes ONLY if startOver kept
+    // k6's parity shard intact.
+    for (uint32_t s = 3; s < k6.cut.dataShards; s += 2) {
+        const Placed placed = placeOne(k6, true, s, 14'000 + s);
+        if (s + 2 >= k6.cut.dataShards) {
+            EXPECT_EQ(placed, Placed::Completed);
+        } else {
+            EXPECT_EQ(placed, Placed::Kept);
+        }
+    }
+    ASSERT_TRUE(store60.nextReady(ready));
+    EXPECT_EQ(ready.frame, 6u);
+    EXPECT_EQ(ready.life, 3u);
+    EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), k6.bytes);
+    store60.giveBack(ready.slot);
 }

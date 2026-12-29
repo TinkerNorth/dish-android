@@ -351,6 +351,18 @@
                 android:paddingVertical="@dimen/spacing_xs"
                 android:textColor="@color/dish_primary"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvPlayOverlaySoundBadge"
+                style="@style/TextAppearance.Dish.BodySmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:background="@drawable/bg_play_overlay_action"
+                android:paddingHorizontal="@dimen/spacing_md"
+                android:paddingVertical="@dimen/spacing_xs"
+                android:textColor="@color/dish_warning"
+                android:visibility="gone" />
         </LinearLayout>
 
         <HorizontalScrollView
@@ -501,7 +513,7 @@
                     android:minHeight="@dimen/dish_target"
                     android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
                     android:paddingVertical="@dimen/play_overlay_action_padding_v"
-                    android:text="@string/dish_stream_quality"
+                    android:text="@string/dish_video_stream"
                     android:textColor="@color/dish_on_surface" />
 
                 <TextView

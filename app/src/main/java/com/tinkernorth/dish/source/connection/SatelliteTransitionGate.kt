@@ -108,8 +108,9 @@ internal class SatelliteTransitionGate {
         intent: ConnectIntent,
     ): Int? =
         synchronized(lock) {
-            val isHeldDownByTheUser = intent != ConnectIntent.USER_INITIATED && conn.id in _closedByThePerson.value
-            if (isHeldDownByTheUser) return null
+            val wasKicked = _diagnostics.value[conn.id]?.closeReason == SatelliteConnection.CLOSE_REASON_KICKED
+            val isHeldDown = intent != ConnectIntent.USER_INITIATED && (conn.id in _closedByThePerson.value || wasKicked)
+            if (isHeldDown) return null
             if (conn.state.value != SatelliteSessionState.Idle) {
                 conn.updateServer(server)
                 return null
@@ -266,7 +267,10 @@ internal class SatelliteTransitionGate {
         synchronized(lock) {
             if (id in _closedByThePerson.value || id in _staleSatelliteIds.value) return false
             val diag = _diagnostics.value[id]
-            if (diag?.identityChanged == true || diag?.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED) return false
+            val nonRetriableClose =
+                diag?.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED ||
+                    diag?.closeReason == SatelliteConnection.CLOSE_REASON_KICKED
+            if (diag?.identityChanged == true || nonRetriableClose) return false
             val jobs = pendingRetries.remove(id)
             if (jobs.isNullOrEmpty()) return false
             jobs.forEach { it.cancel() }

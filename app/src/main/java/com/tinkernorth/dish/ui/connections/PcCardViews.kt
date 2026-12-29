@@ -96,7 +96,8 @@ private fun PcCardViews.bindPcStatus(
     val mutedColor = ctx.getColor(R.color.colorMuted)
     tvPcStatusWords.setTextColor(baseColor)
 
-    val builder = SpannableStringBuilder(ctx.getString(status.stateRes))
+    val stateWords = status.formatArg?.let { ctx.getString(status.stateRes, it) } ?: ctx.getString(status.stateRes)
+    val builder = SpannableStringBuilder(stateWords)
     if (status.latencyMs != null) {
         appendMutedSeparator(builder, mutedColor)
         val start = builder.length

@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.hotpath.input
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.input.InputManager
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -118,6 +119,9 @@ class PhysicalGamepadRegistry
 
         private val inputManager =
             context.getSystemService(Context.INPUT_SERVICE) as InputManager
+
+        private val isTelevision: Boolean =
+            runCatching { context.packageManager?.hasSystemFeature(PackageManager.FEATURE_LEANBACK) == true }.getOrDefault(false)
 
         private val usbManager =
             context.getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -301,7 +305,10 @@ class PhysicalGamepadRegistry
             dev: InputDevice,
             vid: Int,
             pid: Int,
-        ): Int? = resolveTouchpadSurface(sdkInt, deviceId, dev.sources, vid, pid, inputProber::siblingInputDevices)
+        ): Int? =
+            resolveTouchpadSurface(sdkInt, deviceId, dev.sources, vid, pid) {
+                inputProber.siblingInputDevices(sdkInt, isTelevision)
+            }
 
         private fun refreshTouchpadSurfaces() {
             _devices.update { map ->
@@ -667,7 +674,7 @@ class PhysicalGamepadRegistry
             Log.i("SatelliteJNI", inputProber.deviceCapabilitiesLine(dev))
         }
 
-        private fun isGamepad(d: InputDevice): Boolean = isGamepadDeviceFromCapabilities(d.sources)
+        private fun isGamepad(d: InputDevice): Boolean = isPhysicalGamepadDevice(inputProber.classificationFactsOf(d, sdkInt, isTelevision))
 
         companion object {
             private const val TAG = "PhysicalGamepadRegistry"

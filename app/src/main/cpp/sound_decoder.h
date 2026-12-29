@@ -43,6 +43,11 @@ class SoundDecoder {
     // Playing stops here and may begin anywhere later, so the next packet follows nothing.
     void forget() noexcept;
 
+    // Switches active channel layout (2, 6, or 8) in O(1) using pre-allocated OpusDecoderBank
+    // instances with zero heap allocations and zero /proc/cpuinfo reads.
+    void setChannels(size_t channels) noexcept;
+    size_t channels() const noexcept { return channels_; }
+
     // The callback takes this many frames at a time, so the buffer is never shallower.
     void setLeastDepth(uint32_t frames) noexcept;
 
@@ -70,13 +75,16 @@ class SoundDecoder {
 
     PlaybackBuffer& buffer_;
     size_t channels_ = SOUND_CHANNELS;
-    std::unique_ptr<::OpusDecoder, OpusDecoderFree> decoder_;
-    // The decoder as it was made. Opus's own reset reads /proc/cpuinfo on ARM, which takes from the
-    // heap and may wait.
-    std::unique_ptr<::OpusDecoder, OpusDecoderFree> fresh_;
-    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msDecoder_;
-    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msFresh_;
-    size_t msStateBytes_ = 0;
+    // Pre-allocated OpusDecoderBank (2.0, 5.1, 7.1) + fresh reset snapshots so live mid-stream
+    // layout switches execute with 0 heap allocations and 0 /proc/cpuinfo reads on ARM.
+    std::unique_ptr<::OpusDecoder, OpusDecoderFree> decoder20_;
+    std::unique_ptr<::OpusDecoder, OpusDecoderFree> fresh20_;
+    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msDecoder51_;
+    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msFresh51_;
+    size_t msStateBytes51_ = 0;
+    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msDecoder71_;
+    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msFresh71_;
+    size_t msStateBytes71_ = 0;
     DriftResampler resampler_;
     Samples samples_{};
     ResampledSamples resampled_{};

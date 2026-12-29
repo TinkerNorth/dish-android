@@ -48,15 +48,28 @@ private class NativeScreenViewer(
             streamSalt = hexToBytes(stream.saltHex),
             viewerTag = hexToBytes(stream.viewerTag),
             decoderName = offer.decoderName,
-            numbers = openingNumbersOf(stream, offer.soundBurstFrames, offer.allowHdr10),
+            numbers =
+                openingNumbersOf(
+                    stream = stream,
+                    soundBurstFrames = offer.soundBurstFrames,
+                    allowHdr10 = offer.allowHdr10,
+                    maxDecoderWidth = offer.maxDecoderWidth,
+                    maxDecoderHeight = offer.maxDecoderHeight,
+                ),
         )
     }
 
     override fun setSound(on: Boolean) = ScreenNative.setSound(handle, on)
 
-    override fun setPicturePacing(pacingCode: Int) = ScreenNative.setPicturePacing(handle, pacingCode)
+    override fun setAudioChannels(channels: Int) = ScreenNative.setAudioChannels(handle, channels)
 
-    override fun setPictureFrameRate(fps: Int) = ScreenNative.setPictureFrameRate(handle, fps)
+    override fun configurePicture(
+        pacingCode: Int,
+        fps: Int,
+    ) {
+        if (pacingCode >= 0) ScreenNative.setPicturePacing(handle, pacingCode)
+        if (fps > 0) ScreenNative.setPictureFrameRate(handle, fps)
+    }
 
     override fun dropPicture() = ScreenNative.dropPicture(handle)
 
@@ -108,6 +121,8 @@ internal fun openingNumbersOf(
     stream: ScreenStream,
     soundBurstFrames: Int,
     allowHdr10: Boolean = false,
+    maxDecoderWidth: Int = 0,
+    maxDecoderHeight: Int = 0,
 ): IntArray {
     val numbers = IntArray(ScreenNative.OPEN_COUNT)
     numbers[ScreenNative.OPEN_REPORT_EVERY_FRAMES] = stream.reportEveryFrames
@@ -127,6 +142,8 @@ internal fun openingNumbersOf(
     numbers[ScreenNative.OPEN_FPS] = video.fps
     numbers[ScreenNative.OPEN_IS_HDR10] = if (video.isHdr10) 1 else 0
     numbers[ScreenNative.OPEN_ALLOW_HDR10] = if (allowHdr10) 1 else 0
+    numbers[ScreenNative.OPEN_MAX_WIDTH] = maxDecoderWidth.coerceAtLeast(0)
+    numbers[ScreenNative.OPEN_MAX_HEIGHT] = maxDecoderHeight.coerceAtLeast(0)
     return numbers
 }
 

@@ -134,6 +134,11 @@ void ScreenViewer::setSound(const bool isOn) {
     if (stream_ && stream_->sound) stream_->sound->setOn(isOn);
 }
 
+void ScreenViewer::setAudioChannels(const uint32_t channels) {
+    const std::shared_ptr<Stream> stream = current();
+    if (stream && stream->sound) stream->sound->setChannels(channels);
+}
+
 void ScreenViewer::setPicturePacing(const PacingMode pacing) {
     const Lock turn(turn_);
     PictureConfig next = config_.current();

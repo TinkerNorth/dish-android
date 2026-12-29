@@ -214,6 +214,8 @@ enum OpenSlot : uint8_t {
     OPEN_IS_HDR10,
     OPEN_ALLOW_HDR10,
     OPEN_AUDIO_CHANNELS,
+    OPEN_MAX_WIDTH,
+    OPEN_MAX_HEIGHT,
     OPEN_COUNT,
 };
 
@@ -303,11 +305,11 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
     jintArray numbers) {
     return guarded(jboolean{JNI_FALSE}, [&]() -> jboolean {
         const auto viewer = viewers().find(handle);
+        if (!viewer || numbers == nullptr) return JNI_FALSE;
         sockaddr_in host{};
         StreamOffer offer;
         const jsize numLen = env->GetArrayLength(numbers);
-        if (!viewer || numbers == nullptr ||
-            !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
+        if (!dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
             !bytesOf(env, pairingKey, offer.pairingKey) || !bytesOf(env, streamSalt, offer.salt) ||
             !bytesOf(env, viewerTag, offer.viewerTag) ||
             numLen < static_cast<jsize>(OPEN_ALLOW_HDR10 + 1) ||
@@ -342,11 +344,17 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
         ViewerParts parts;
         parts.output = outputOn(path, static_cast<uint32_t>(burst), audioChannels);
         if (offer.maxFrameBytes > 0) {
-            parts.decoder =
-                decoderOn(path, PictureFormat{textOf(env, decoderName),
-                                              mimeForCodecCode(in[OPEN_IS_HEVC]), in[OPEN_WIDTH],
-                                              in[OPEN_HEIGHT], in[OPEN_FPS], offer.maxFrameBytes,
-                                              in[OPEN_IS_HDR10] != 0, in[OPEN_ALLOW_HDR10] != 0});
+            PictureFormat fmt{textOf(env, decoderName),
+                              mimeForCodecCode(in[OPEN_IS_HEVC]),
+                              in[OPEN_WIDTH],
+                              in[OPEN_HEIGHT],
+                              in[OPEN_FPS],
+                              offer.maxFrameBytes,
+                              in[OPEN_IS_HDR10] != 0,
+                              in[OPEN_ALLOW_HDR10] != 0};
+            fmt.maxWidth = in[OPEN_MAX_WIDTH];
+            fmt.maxHeight = in[OPEN_MAX_HEIGHT];
+            parts.decoder = decoderOn(path, std::move(fmt));
             if (!parts.decoder) return JNI_FALSE;
         }
         return viewer->open(offer, host, std::move(parts)) ? JNI_TRUE : JNI_FALSE;
@@ -357,6 +365,17 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setSound(
                                                                                 jint handle,
                                                                                 jboolean on) {
     if (const auto viewer = viewers().find(handle)) viewer->setSound(on != JNI_FALSE);
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setAudioChannels(
+    JNIEnv*, jobject, jint handle, jint channels) {
+    const auto viewer = viewers().find(handle);
+    if (!viewer) return;
+    const MediaPath path = mediaPathOf(android_get_device_api_level());
+    const uint32_t clamped = path == MediaPath::Callbacks && (channels == 6 || channels == 8)
+                                 ? static_cast<uint32_t>(channels)
+                                 : static_cast<uint32_t>(SOUND_CHANNELS);
+    viewer->setAudioChannels(clamped);
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setPicturePacing(

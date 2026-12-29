@@ -11,7 +11,8 @@ namespace dish_screen {
 
 SoundThread::SoundThread(SoundLink& link, std::unique_ptr<SoundOutput> output,
                          const size_t channels)
-    : link_(link), buffer_(channels), output_(std::move(output)) {}
+    : link_(link), buffer_(channels), output_(std::move(output)),
+      desiredChannels_(static_cast<uint32_t>(buffer_.channels())) {}
 
 SoundThread::~SoundThread() { stop(); }
 
@@ -33,6 +34,13 @@ void SoundThread::setOn(const bool isOn) noexcept {
     wake_.notify();
 }
 
+void SoundThread::setChannels(const uint32_t channels) noexcept {
+    const uint32_t clamped =
+        channels == 6U || channels == 8U ? channels : static_cast<uint32_t>(SOUND_CHANNELS);
+    desiredChannels_.store(clamped, std::memory_order_release);
+    wake_.notify();
+}
+
 SoundReading SoundThread::read() const noexcept {
     SoundReading reading;
     reading.playing = playingAtomic_.load(std::memory_order_relaxed);
@@ -46,6 +54,7 @@ SoundReading SoundThread::read() const noexcept {
 
 bool SoundThread::hasWork() const noexcept {
     return !link_.packets.empty() || stopping_.load(std::memory_order_seq_cst) ||
+           desiredChannels_.load(std::memory_order_acquire) != buffer_.channels() ||
            (playing_ && (output_->isLost() || !on_.load(std::memory_order_seq_cst)));
 }
 
@@ -60,9 +69,29 @@ void SoundThread::run() noexcept {
     quit();
 }
 
+void SoundThread::reconfigureChannels(const size_t targetCh) noexcept {
+    const size_t clamped = targetCh == 6 || targetCh == 8 ? targetCh : SOUND_CHANNELS;
+    if (clamped == buffer_.channels()) return;
+    const bool wasPlaying = playing_;
+    // 1. Strictly stop & close current output (waits for callbacks to exit -> maxOpenCount <= 1).
+    quit();
+    // 2. Reconfigure PlaybackBuffer stride while stopped.
+    buffer_.setChannels(clamped);
+    // 3. O(1) switch into pre-allocated OpusDecoderBank (0 heap allocs).
+    decoder_.setChannels(clamped);
+    // 4. Immediate reopen without waiting for RETRY_AFTER backoff.
+    nextTry_ = {};
+    if (wasPlaying && on_.load(std::memory_order_seq_cst)) {
+        lastPacket_ = Clock::now();
+        play();
+    }
+}
+
 void SoundThread::mindTheDevice() noexcept {
+    const size_t desired = desiredChannels_.load(std::memory_order_acquire);
+    if (desired != buffer_.channels()) { reconfigureChannels(desired); }
     if (!playing_) return;
-    output_->tuneForXRuns();
+    output_->tuneForXRuns(buffer_.timesDry());
     const bool isLost = output_->isLost();
     const bool isUnwanted = !on_.load(std::memory_order_seq_cst);
     const bool isQuiet = link_.packets.empty() && Clock::now() - lastPacket_ >= QUIET_AFTER;
@@ -76,6 +105,14 @@ void SoundThread::takePackets() noexcept {
     SoundPacket packet;
     while (link_.packets.tryPop(packet)) {
         if (!on_.load(std::memory_order_seq_cst)) continue;
+        const size_t targetCh =
+            packet.channels != 0U
+                ? static_cast<size_t>(packet.channels)
+                : static_cast<size_t>(desiredChannels_.load(std::memory_order_acquire));
+        if (targetCh != buffer_.channels()) {
+            desiredChannels_.store(static_cast<uint32_t>(targetCh), std::memory_order_release);
+            reconfigureChannels(targetCh);
+        }
         lastPacket_ = Clock::now();
         if (!playing_) play();
         if (playing_) decoder_.take(packet);

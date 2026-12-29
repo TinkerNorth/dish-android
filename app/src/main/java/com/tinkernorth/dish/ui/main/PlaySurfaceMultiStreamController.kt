@@ -4,8 +4,8 @@
 package com.tinkernorth.dish.ui.main
 
 import android.view.View
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -23,8 +23,7 @@ import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ScreenResult
-import com.tinkernorth.dish.source.store.ThemeMode
-import com.tinkernorth.dish.source.store.ThemePreferenceStore
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.screens.PcDetailShowOnChoice
 import com.tinkernorth.dish.ui.screens.PlayDestinationCastUi
@@ -46,22 +45,25 @@ internal class PlaySurfaceMultiStreamController(
     private val activity: PlaySurfaceActivity,
     private val connectionId: String,
     private val screenController: ScreenController,
-    private val themePreferenceStore: ThemePreferenceStore,
     private val onMovedToCast: () -> Unit,
+    private val onLeaveStream: () -> Unit = {},
+    private val onDismissOverlay: () -> Unit = {},
 ) {
     private val destinationOpen = MutableStateFlow(false)
     private val rosterOpen = MutableStateFlow(false)
+    private var destinationContainer: ComposeView? = null
+    private var rosterContainer: ComposeView? = null
     private var destinationInstalled = false
     private var rosterInstalled = false
 
     val isAnyOpen: Boolean get() = destinationOpen.value || rosterOpen.value
 
     fun openDestination(container: ComposeView) {
+        destinationContainer = container
         if (!destinationInstalled) {
             destinationInstalled = true
             container.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            val dismiss: () -> Unit = { closeDestination(container) }
-            container.setContent { DestinationContent(onDismiss = dismiss) }
+            container.setContent { DestinationContent(onDismiss = ::handleDestinationDismiss) }
         }
         destinationOpen.value = true
         container.isVisible = true
@@ -73,14 +75,30 @@ internal class PlaySurfaceMultiStreamController(
     }
 
     fun openRoster(container: ComposeView) {
+        rosterContainer = container
         if (!rosterInstalled) {
             rosterInstalled = true
             container.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            val dismiss: () -> Unit = { closeRoster(container) }
-            container.setContent { RosterContent(onDismiss = dismiss) }
+            container.setContent { RosterContent(onDismiss = ::handleRosterDismiss) }
         }
         rosterOpen.value = true
         container.isVisible = true
+        activity.lifecycleScope.launch { screenController.refreshRoster(connectionId) }
+    }
+
+    private fun handleDestinationDismiss() {
+        destinationContainer?.let(::closeDestination)
+        onDismissOverlay()
+    }
+
+    private fun handleRosterDismiss() {
+        rosterContainer?.let(::closeRoster)
+        onDismissOverlay()
+    }
+
+    private fun leaveStreamFromRoster() {
+        rosterContainer?.let(::closeRoster)
+        onLeaveStream()
     }
 
     fun closeRoster(container: ComposeView) {
@@ -112,7 +130,6 @@ internal class PlaySurfaceMultiStreamController(
     @Composable
     private fun DestinationContent(onDismiss: () -> Unit) {
         val visible by destinationOpen.collectAsStateWithLifecycle()
-        val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
         if (!visible) return
         var targetsState by remember { mutableStateOf(CastTargetsPollState(searching = true)) }
         LaunchedEffect(connectionId) {
@@ -124,7 +141,6 @@ internal class PlaySurfaceMultiStreamController(
                 .summary(connectionId)
                 ?.label
                 .orEmpty()
-        val darkTheme = themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
         val ui =
             PlayDestinationSheetUi(
                 pcName = pcName,
@@ -144,21 +160,22 @@ internal class PlaySurfaceMultiStreamController(
                             )
                         }.toDishList(),
             )
-        DishTheme(darkTheme = darkTheme) {
-            PlayDestinationSheet(
-                ui = ui,
-                onSelectOff = onDismiss,
-                onSelectThisDevice = onDismiss,
-                onSelectCast = { targetId -> moveToCastTarget(targetId, onDismiss) },
-                onDismiss = onDismiss,
-            )
+        DishTheme(darkTheme = true) {
+            CompositionLocalProvider(LocalIsTelevision provides activity.tvFormFactor.isTelevision) {
+                PlayDestinationSheet(
+                    ui = ui,
+                    onSelectOff = onLeaveStream,
+                    onSelectThisDevice = onDismiss,
+                    onSelectCast = { targetId -> moveToCastTarget(targetId, onDismiss) },
+                    onDismiss = onDismiss,
+                )
+            }
         }
     }
 
     @Composable
     private fun RosterContent(onDismiss: () -> Unit) {
         val visible by rosterOpen.collectAsStateWithLifecycle()
-        val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
         val screens by screenController.screens.state.collectAsStateWithLifecycle()
         if (!visible) return
         val state = screens[connectionId]?.state
@@ -188,15 +205,17 @@ internal class PlaySurfaceMultiStreamController(
                 panicMuted = multi?.panicMuted == true,
                 members = members,
             )
-        val darkTheme = themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
-        DishTheme(darkTheme = darkTheme) {
-            StreamRosterSheet(
-                ui = ui,
-                onCyclePolicy = ::cyclePolicy,
-                onRemoveViewer = ::removeViewer,
-                onTogglePanicMute = ::togglePanicMute,
-                onDismiss = onDismiss,
-            )
+        DishTheme(darkTheme = true) {
+            CompositionLocalProvider(LocalIsTelevision provides activity.tvFormFactor.isTelevision) {
+                StreamRosterSheet(
+                    ui = ui,
+                    onCyclePolicy = ::cyclePolicy,
+                    onRemoveViewer = ::removeViewer,
+                    onTogglePanicMute = ::togglePanicMute,
+                    onLeaveStream = ::leaveStreamFromRoster,
+                    onDismiss = onDismiss,
+                )
+            }
         }
     }
 

@@ -49,21 +49,29 @@ void OpusMsDecoderFree::operator()(::OpusMSDecoder* decoder) const noexcept {
 
 SoundDecoder::SoundDecoder(PlaybackBuffer& buffer)
     : buffer_(buffer), channels_(buffer.channels()), resampler_(buffer.channels()) {
-    if (channels_ == 6 || channels_ == 8) {
-        size_t bytes = 0;
-        msDecoder_.reset(makeOpusMsDecoder(channels_, bytes));
-        msFresh_.reset(makeOpusMsDecoder(channels_, msStateBytes_));
-    } else {
-        decoder_.reset(makeOpusDecoder());
-        fresh_.reset(makeOpusDecoder());
-    }
+    // Pre-allocate all three decoder+fresh banks (2.0, 5.1, 7.1) on the cold open path so live
+    // mid-stream channel switches allocate zero bytes on ThreadRole::SoundDecode.
+    decoder20_.reset(makeOpusDecoder());
+    fresh20_.reset(makeOpusDecoder());
+    size_t bytes51 = 0;
+    msDecoder51_.reset(makeOpusMsDecoder(6, bytes51));
+    msFresh51_.reset(makeOpusMsDecoder(6, msStateBytes51_));
+    size_t bytes71 = 0;
+    msDecoder71_.reset(makeOpusMsDecoder(8, bytes71));
+    msFresh71_.reset(makeOpusMsDecoder(8, msStateBytes71_));
 }
 
 SoundDecoder::~SoundDecoder() = default;
 
 bool SoundDecoder::isReady() const noexcept {
-    if (channels_ == 6 || channels_ == 8) { return msDecoder_ != nullptr && msFresh_ != nullptr; }
-    return decoder_ != nullptr && fresh_ != nullptr;
+    return decoder20_ != nullptr && fresh20_ != nullptr && msDecoder51_ != nullptr &&
+           msFresh51_ != nullptr && msDecoder71_ != nullptr && msFresh71_ != nullptr;
+}
+
+void SoundDecoder::setChannels(const size_t channels) noexcept {
+    channels_ = channels == 6 || channels == 8 ? channels : SOUND_CHANNELS;
+    resampler_.setChannels(channels_);
+    forget();
 }
 
 void SoundDecoder::take(const SoundPacket& packet) noexcept {
@@ -104,21 +112,29 @@ void SoundDecoder::forget() noexcept {
 
 // A copy of an Opus decoder is a decoder: its state is one piece that points at nothing in itself.
 void SoundDecoder::startOver() noexcept {
-    if (channels_ == 6 || channels_ == 8) {
-        if (msDecoder_ && msFresh_ && msStateBytes_ > 0) {
-            std::memcpy(msDecoder_.get(), msFresh_.get(), msStateBytes_);
+    if (channels_ == 8) {
+        if (msDecoder71_ && msFresh71_ && msStateBytes71_ > 0) {
+            std::memcpy(msDecoder71_.get(), msFresh71_.get(), msStateBytes71_);
         }
         return;
     }
-    std::memcpy(decoder_.get(), fresh_.get(),
-                static_cast<size_t>(opus_decoder_get_size(static_cast<int>(SOUND_CHANNELS))));
+    if (channels_ == 6) {
+        if (msDecoder51_ && msFresh51_ && msStateBytes51_ > 0) {
+            std::memcpy(msDecoder51_.get(), msFresh51_.get(), msStateBytes51_);
+        }
+        return;
+    }
+    if (decoder20_ && fresh20_) {
+        std::memcpy(decoder20_.get(), fresh20_.get(),
+                    static_cast<size_t>(opus_decoder_get_size(static_cast<int>(SOUND_CHANNELS))));
+    }
 }
 
 // No bytes means a packet that never came: the decoder carries the sound on by itself.
 void SoundDecoder::decode(const uint8_t* packet, const size_t len) noexcept {
     int frames = 0;
-    if (channels_ == 6 || channels_ == 8) {
-        frames = opus_multistream_decode(msDecoder_.get(), packet, static_cast<opus_int32>(len),
+    if (channels_ == 8) {
+        frames = opus_multistream_decode(msDecoder71_.get(), packet, static_cast<opus_int32>(len),
                                          samples_.data(), static_cast<int>(SOUND_PACKET_FRAMES), 0);
         if (frames == static_cast<int>(SOUND_PACKET_FRAMES)) {
             remapVorbisSurroundToAndroid(samples_.data(), SOUND_PACKET_FRAMES, channels_);
@@ -126,7 +142,16 @@ void SoundDecoder::decode(const uint8_t* packet, const size_t len) noexcept {
         }
         return;
     }
-    frames = opus_decode(decoder_.get(), packet, static_cast<opus_int32>(len), samples_.data(),
+    if (channels_ == 6) {
+        frames = opus_multistream_decode(msDecoder51_.get(), packet, static_cast<opus_int32>(len),
+                                         samples_.data(), static_cast<int>(SOUND_PACKET_FRAMES), 0);
+        if (frames == static_cast<int>(SOUND_PACKET_FRAMES)) {
+            remapVorbisSurroundToAndroid(samples_.data(), SOUND_PACKET_FRAMES, channels_);
+            add(samples_);
+        }
+        return;
+    }
+    frames = opus_decode(decoder20_.get(), packet, static_cast<opus_int32>(len), samples_.data(),
                          static_cast<int>(SOUND_PACKET_FRAMES), 0);
     if (frames == static_cast<int>(SOUND_PACKET_FRAMES)) add(samples_);
 }
@@ -135,6 +160,10 @@ void SoundDecoder::decodePcm16(const uint8_t* packet, const size_t len) noexcept
     const size_t expectedBytes = SOUND_PACKET_FRAMES * channels_ * sizeof(int16_t);
     if (len < expectedBytes) return;
     std::memcpy(samples_.data(), packet, expectedBytes);
+    // AUDIO_PCM16 wire order is RFC 7845 Vorbis; remap 5.1/7.1 to Android/MPEG order (ERR-WIRE-02).
+    if (channels_ == 6 || channels_ == 8) {
+        remapVorbisSurroundToAndroid(samples_.data(), SOUND_PACKET_FRAMES, channels_);
+    }
     add(samples_);
 }
 

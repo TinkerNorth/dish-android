@@ -100,6 +100,7 @@ internal fun PcScreenAndSoundCard(
         ConfirmCloseAppDialog(
             appName = closeTarget.name,
             stopsPictureEverywhere = closeTarget.isCurrentPictureApp,
+            viewerCount = ui.activeRosterCount.coerceAtLeast(1),
             onDismiss = { pendingCloseApp = null },
             onConfirm = {
                 closeAndInvoke(
@@ -148,6 +149,17 @@ private fun PcScreenAllowedSubsections(
     }
     Spacer(modifier = Modifier.height(DishSpace.s6))
     SoundSubsection(ui = ui, onIntent = onIntent)
+    Spacer(modifier = Modifier.height(DishSpace.s6))
+    DishEyebrow(text = stringResource(id = R.string.dish_stream_quality))
+    if (!ui.streamQualitySummary.isNullOrBlank()) {
+        Spacer(modifier = Modifier.height(DishSpace.s2))
+        DishText(text = ui.streamQualitySummary, style = DishType.detail, color = DishTheme.colors.muted)
+    }
+    Spacer(modifier = Modifier.height(DishSpace.s3))
+    DishTonalButton(
+        text = stringResource(id = R.string.dish_stream_quality),
+        onClick = { onIntent(PcDetailIntent.OpenStreamQuality) },
+    )
     HostPipelineAndPictureSubsections(
         hostPipelineSummary = ui.hostPipelineSummary,
         softwareEncodingNote = ui.hostPipelineSoftwareEncodingNote,

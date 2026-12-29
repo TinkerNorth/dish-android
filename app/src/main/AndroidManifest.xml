@@ -194,7 +194,7 @@
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
-            android:parentActivityName=".ui.settings.SettingsActivity"
+            android:parentActivityName=".ui.main.MainActivity"
             tools:targetApi="p" />
 
         <activity
@@ -245,7 +245,7 @@
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
-            android:parentActivityName=".ui.settings.SettingsActivity"
+            android:parentActivityName=".ui.main.MainActivity"
             tools:targetApi="p" />
 
         <activity
@@ -324,7 +324,7 @@
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
-            android:parentActivityName=".ui.settings.SettingsActivity"
+            android:parentActivityName=".ui.main.MainActivity"
             tools:targetApi="p" />
 
         <activity

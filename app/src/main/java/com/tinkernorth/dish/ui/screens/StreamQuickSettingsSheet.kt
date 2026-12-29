@@ -72,10 +72,17 @@ fun StreamSettingsEditorPanel(
     modifier: Modifier = Modifier,
     title: String? = null,
     scrollable: Boolean = true,
+    includeAudioSection: Boolean = true,
     onSaveForGame: (() -> Unit)? = null,
     onSaveForPc: (() -> Unit)? = null,
 ) {
     val scrollModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
+    val resetLabelRes =
+        if (!includeAudioSection && ui.isLiveSession) {
+            R.string.dish_reset_video_to_default
+        } else {
+            R.string.dish_reset_to_default
+        }
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
         modifier = modifier.fillMaxWidth().then(scrollModifier),
@@ -84,9 +91,13 @@ fun StreamSettingsEditorPanel(
             title = title ?: stringResource(id = R.string.dish_stream_quality),
             autoDisplaySummary = ui.autoDisplaySummary,
             showResetAll = ui.showResetAll,
+            resetLabelRes = resetLabelRes,
             statusNotice = ui.statusNotice,
             onResetAll = onResetAll,
         )
+        if (includeAudioSection) {
+            DishEyebrow(text = stringResource(id = R.string.dish_video_stream))
+        }
         ResolutionKnobRow(ui, onEffectiveChange, onOverrideChange)
         RefreshRateKnobRow(ui, onEffectiveChange, onOverrideChange)
         HdrKnobRow(ui, onEffectiveChange, onOverrideChange)
@@ -94,15 +105,22 @@ fun StreamSettingsEditorPanel(
         PacingKnobRow(ui, onEffectiveChange, onOverrideChange)
         CodecKnobRow(ui, onEffectiveChange, onOverrideChange)
         ChromaKnobRow(ui, onEffectiveChange, onOverrideChange)
-        AudioKnobRow(ui, onEffectiveChange, onOverrideChange)
         DisplayStrategyKnobRow(ui, onEffectiveChange, onOverrideChange)
         if (ui.capabilities.sessionModeSupported) {
             SessionModeKnobRow(ui, onEffectiveChange, onOverrideChange)
+        }
+        if (includeAudioSection) {
+            DishEyebrow(text = stringResource(id = R.string.play_action_audio_stream))
+            AudioKnobRow(ui, onEffectiveChange, onOverrideChange)
+            if (!ui.capabilities.isMoonlight) {
+                SoundStrategyKnobRow(ui, onEffectiveChange, onOverrideChange)
+            }
         }
         if (ui.isLiveSession) {
             LiveSessionScopeFooter(
                 canSaveForGame = ui.canSaveForGame && onSaveForGame != null,
                 canSaveForPc = ui.canSaveForPc && onSaveForPc != null,
+                videoOnly = !includeAudioSection,
                 onSaveForGame = onSaveForGame,
                 onSaveForPc = onSaveForPc,
             )
@@ -115,6 +133,7 @@ private fun StreamSettingsHeader(
     title: String,
     autoDisplaySummary: String,
     showResetAll: Boolean,
+    resetLabelRes: Int,
     statusNotice: String?,
     onResetAll: () -> Unit,
 ) {
@@ -124,14 +143,16 @@ private fun StreamSettingsHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            DishText(
-                text = title,
-                style = DishType.heading,
-                color = DishTheme.colors.onSurface,
-            )
+            if (title.isNotBlank()) {
+                DishText(
+                    text = title,
+                    style = DishType.heading,
+                    color = DishTheme.colors.onSurface,
+                )
+            }
             if (showResetAll) {
                 DishTextButton(
-                    text = stringResource(id = R.string.dish_reset_to_default),
+                    text = stringResource(id = resetLabelRes),
                     onClick = onResetAll,
                 )
             }
@@ -199,9 +220,12 @@ internal fun KnobLabelRow(
 private fun LiveSessionScopeFooter(
     canSaveForGame: Boolean,
     canSaveForPc: Boolean,
+    videoOnly: Boolean = false,
     onSaveForGame: (() -> Unit)?,
     onSaveForPc: (() -> Unit)?,
 ) {
+    val saveGameRes = if (videoOnly) R.string.dish_save_video_for_this_game else R.string.dish_save_for_this_game
+    val savePcRes = if (videoOnly) R.string.dish_save_video_for_this_pc else R.string.dish_save_for_this_pc
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
         modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s2),
@@ -214,13 +238,13 @@ private fun LiveSessionScopeFooter(
         DishResponsiveRow(horizontalSpacing = DishSpace.s3, modifier = Modifier.fillMaxWidth()) {
             if (canSaveForGame && onSaveForGame != null) {
                 DishTonalButton(
-                    text = stringResource(id = R.string.dish_save_for_this_game),
+                    text = stringResource(id = saveGameRes),
                     onClick = onSaveForGame,
                 )
             }
             if (canSaveForPc && onSaveForPc != null) {
                 DishSecondaryButton(
-                    text = stringResource(id = R.string.dish_save_for_this_pc),
+                    text = stringResource(id = savePcRes),
                     onClick = onSaveForPc,
                 )
             }

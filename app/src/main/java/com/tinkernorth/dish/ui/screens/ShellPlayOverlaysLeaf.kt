@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.effectiveActiveStreamCountFor
 import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.GamepadSkin
@@ -324,6 +325,7 @@ private fun ShellCastCompanionLeaf(
             boundControllerCount = row?.summary?.boundSlotIds?.size ?: 0,
             maxControllers = row?.maxSlots ?: 0,
             tvTelemetryMode = tvOverlayMode,
+            viewerCount = effectiveActiveStreamCountFor(state, viewingHere = false).coerceAtLeast(1),
             apps = appsUi,
         )
     val callbacks =

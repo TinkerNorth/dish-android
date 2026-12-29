@@ -49,7 +49,6 @@ import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbInputPreferences
-import com.tinkernorth.dish.source.system.LayoutModePreference
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
@@ -104,7 +103,6 @@ data class SettingsScreenUi(
     val versionText: String,
     val supportDishBody: String?,
     val canRequestQuickSettingsTile: Boolean = false,
-    val layoutMode: LayoutModePreference = LayoutModePreference.AUTO,
     val globalStreamSettings: StreamQuickSettings = StreamQuickSettings(),
     val autoDisplaySummary: String = "",
     val localStreamCapabilities: StreamCapabilitiesUi = StreamCapabilitiesUi(chroma444Supported = false, pyrowaveSupported = false),
@@ -120,10 +118,6 @@ sealed interface SettingsIntent {
 
     data class SetThemeMode(
         val mode: ThemeMode,
-    ) : SettingsIntent
-
-    data class SetLayoutMode(
-        val mode: LayoutModePreference,
     ) : SettingsIntent
 
     data class SetGlobalStreamSettings(
@@ -346,9 +340,7 @@ private fun LazyListScope.settingsSectionsForPlatform(
     }
     item(key = "s2_appearance", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_appearance) }
     item(key = "s2_appearance_card", contentType = "settings_chip_card") { SettingsAppearanceCard(ui.themeMode, onIntent) }
-    if (!isTv) {
-        item(key = "s2_layout_card", contentType = "settings_chip_card") { SettingsLayoutModeCard(ui.layoutMode, onIntent) }
-    }
+    item(key = "s2b_streaming", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_streaming) }
     item(key = "s2_stream_defaults_card", contentType = "settings_stream_defaults_card") {
         SettingsStreamDefaultsCard(
             settings = ui.globalStreamSettings,

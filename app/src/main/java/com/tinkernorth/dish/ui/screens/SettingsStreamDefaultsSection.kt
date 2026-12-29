@@ -26,7 +26,6 @@ import com.tinkernorth.dish.source.store.DimTimeout
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.GlobalLightBarMode
 import com.tinkernorth.dish.source.store.LeaveBehavior
-import com.tinkernorth.dish.source.system.LayoutModePreference
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishSegmentOption
@@ -41,33 +40,6 @@ import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-
-@Composable
-internal fun SettingsLayoutModeCard(
-    layoutMode: LayoutModePreference,
-    onIntent: (SettingsIntent) -> Unit,
-) {
-    val autoLabel = stringResource(id = R.string.dish_auto)
-    val phoneTabletLabel = stringResource(id = R.string.dish_layout_phone_tablet)
-    val handheldLabel = stringResource(id = R.string.dish_layout_handheld)
-    val options =
-        remember(autoLabel, phoneTabletLabel, handheldLabel) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(LayoutModePreference.AUTO, autoLabel),
-                DishSegmentOption(LayoutModePreference.PHONE_TABLET, phoneTabletLabel),
-                DishSegmentOption(LayoutModePreference.HANDHELD, handheldLabel),
-            )
-        }
-    DishCard {
-        DishText(text = stringResource(id = R.string.dish_layout_mode), style = DishType.heading)
-        Spacer(modifier = Modifier.height(DishSpace.s4))
-        DishSegmentedChoice(
-            options = options,
-            selected = layoutMode,
-            onSelect = { onIntent(SettingsIntent.SetLayoutMode(it)) },
-        )
-    }
-}
 
 @Composable
 internal fun SettingsStreamDefaultsCard(

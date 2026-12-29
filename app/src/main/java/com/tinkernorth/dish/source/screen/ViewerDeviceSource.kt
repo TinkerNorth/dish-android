@@ -5,6 +5,8 @@ package com.tinkernorth.dish.source.screen
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaCodecInfo
@@ -40,14 +42,22 @@ class ViewerDeviceSource
         private val displayManager: DisplayManager? by lazy {
             context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         }
+        private val audioManager: AudioManager? by lazy {
+            context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        }
         private val _panelState = MutableStateFlow(probePanel(display = null))
         val panelState: StateFlow<PanelFacts> = _panelState.asStateFlow()
 
+        private val _audioOutputState = MutableStateFlow(probeAudioOutput())
+        val audioOutputState: StateFlow<AudioOutputDeviceFacts> = _audioOutputState.asStateFlow()
+
         @Volatile private var preferredDisplayId: Int = Display.DEFAULT_DISPLAY
         private val displayListener = PanelDisplayListener(::onDisplayTopologyChanged)
+        private val audioDeviceCallback = AudioOutputDeviceCallback(::onAudioTopologyChanged)
 
         init {
             registerDisplayListener()
+            registerAudioDeviceCallback()
         }
 
         private fun registerDisplayListener() {
@@ -58,6 +68,20 @@ class ViewerDeviceSource
             } catch (_: RuntimeException) {
                 // Unit-test contexts without an Android Looper skip listener registration.
             }
+        }
+
+        private fun registerAudioDeviceCallback() {
+            val am = audioManager ?: return
+            try {
+                val looper = Looper.getMainLooper()
+                am.registerAudioDeviceCallback(audioDeviceCallback, looper?.let(::Handler))
+            } catch (_: RuntimeException) {
+                // Unit-test contexts without an Android Looper skip listener registration.
+            }
+        }
+
+        private fun onAudioTopologyChanged() {
+            _audioOutputState.value = probeAudioOutput()
         }
 
         private fun onDisplayTopologyChanged() {
@@ -146,25 +170,45 @@ class ViewerDeviceSource
         }
 
         fun audioMaxChannels(): Int {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return SOUND_CHANNELS
-            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return SOUND_CHANNELS
-            val outputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
-            var best = SOUND_CHANNELS
-            for (device in outputs) {
-                if (!isSurroundCapableOutput(device.type)) continue
-                best = maxOf(best, maxChannelCountIn(device.channelCounts))
-            }
-            return clampAudioChannelsForApi(Build.VERSION.SDK_INT, best)
+            val facts = probeAudioOutput()
+            _audioOutputState.value = facts
+            return facts.maxChannels
         }
 
-        private fun maxChannelCountIn(counts: IntArray): Int {
-            var best = SOUND_CHANNELS
-            for (count in counts) {
-                if (count >= SOUND_CHANNELS_71) best = SOUND_CHANNELS_71
-                if (count >= SOUND_CHANNELS_51 && best < SOUND_CHANNELS_51) best = SOUND_CHANNELS_51
-            }
-            return best
+        fun audioOutputFacts(): AudioOutputDeviceFacts {
+            val facts = probeAudioOutput()
+            _audioOutputState.value = facts
+            return facts
         }
+
+        private fun probeAudioOutput(): AudioOutputDeviceFacts {
+            val audio = audioManager ?: return AudioOutputDeviceFacts(SOUND_CHANNELS, "Speakers", AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+            val activeOutputs =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val attrs =
+                        AudioAttributes
+                            .Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    runCatching { audio.getAudioDevicesForAttributes(attrs) }.getOrNull().orEmpty()
+                } else {
+                    emptyList()
+                }
+            val allOutputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrNull().orEmpty()
+            return probeAudioOutputFacts(
+                activeDevices = activeOutputs.map(::toProbedAudioOutput),
+                allOutputDevices = allOutputs.map(::toProbedAudioOutput),
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        }
+
+        private fun toProbedAudioOutput(info: AudioDeviceInfo): ProbedAudioOutput =
+            ProbedAudioOutput(
+                type = info.type,
+                channelCounts = info.channelCounts,
+                productName = info.productName?.toString().orEmpty(),
+            )
 
         private fun findVideoDecoders(): List<Pair<MediaCodecInfo, VideoCodec>> =
             MediaCodecList(MediaCodecList.REGULAR_CODECS)
@@ -259,6 +303,62 @@ private class PanelDisplayListener(
     override fun onDisplayChanged(displayId: Int) = onChanged()
 }
 
+private class AudioOutputDeviceCallback(
+    private val onChanged: () -> Unit,
+) : AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = onChanged()
+
+    override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = onChanged()
+}
+
+/** Pure audio output device descriptor used for reactive `Auto · 7.1 on HDMI eARC` probing (AUD-6). */
+data class ProbedAudioOutput(
+    val type: Int,
+    val channelCounts: IntArray,
+    val productName: String = "",
+)
+
+/** Current active audio output route facts exposed by [ViewerDeviceSource.audioOutputState]. */
+data class AudioOutputDeviceFacts(
+    val maxChannels: Int,
+    val outputLabel: String,
+    val deviceType: Int,
+)
+
+internal fun probeAudioOutputFacts(
+    activeDevices: List<ProbedAudioOutput>,
+    allOutputDevices: List<ProbedAudioOutput>,
+    sdkInt: Int,
+): AudioOutputDeviceFacts {
+    val candidates = if (activeDevices.isNotEmpty()) activeDevices else allOutputDevices
+    var bestCh = SOUND_CHANNELS
+    var primary = candidates.firstOrNull()
+    for (device in candidates) {
+        if (!isSurroundCapableOutput(device.type, sdkInt)) continue
+        val deviceMax = maxChannelCountInCounts(device.channelCounts)
+        if (deviceMax >= bestCh) {
+            bestCh = deviceMax
+            primary = device
+        }
+    }
+    val clamped = clampAudioChannelsForApi(sdkInt, bestCh)
+    val chosenType = primary?.type ?: AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    return AudioOutputDeviceFacts(
+        maxChannels = clamped,
+        outputLabel = audioOutputLabelFor(chosenType, sdkInt),
+        deviceType = chosenType,
+    )
+}
+
+private fun maxChannelCountInCounts(counts: IntArray): Int {
+    var best = SOUND_CHANNELS
+    for (count in counts) {
+        if (count >= SOUND_CHANNELS_71) best = SOUND_CHANNELS_71
+        if (count >= SOUND_CHANNELS_51 && best < SOUND_CHANNELS_51) best = SOUND_CHANNELS_51
+    }
+    return best
+}
+
 // The system promises neither the property nor that it holds a number.
 internal fun burstFramesOf(property: String?): Int = property?.toIntOrNull()?.coerceAtLeast(0) ?: 0
 
@@ -268,12 +368,39 @@ internal fun clampAudioChannelsForApi(
     channels: Int,
 ): Int = if (sdkInt < Build.VERSION_CODES.P) SOUND_CHANNELS else channels
 
-private fun isSurroundCapableOutput(deviceType: Int): Boolean =
+// AOSP AudioDeviceInfo constants introduced after minSdk 24, kept numeric so pure JVM
+// tests can pass arbitrary sdkInt values without triggering Lint InlinedApi errors.
+private const val AUDIO_DEVICE_TYPE_USB_HEADSET = 22 // AudioDeviceInfo.TYPE_USB_HEADSET (API 26)
+private const val AUDIO_DEVICE_TYPE_BLE_HEADSET = 26 // AudioDeviceInfo.TYPE_BLE_HEADSET (API 31)
+private const val AUDIO_DEVICE_TYPE_HDMI_EARC = 29 // AudioDeviceInfo.TYPE_HDMI_EARC (API 31)
+
+internal fun isSurroundCapableOutput(
+    deviceType: Int,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): Boolean =
     deviceType == AudioDeviceInfo.TYPE_HDMI ||
         deviceType == AudioDeviceInfo.TYPE_HDMI_ARC ||
-        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && deviceType == AudioDeviceInfo.TYPE_HDMI_EARC) ||
+        deviceType == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+        (sdkInt >= Build.VERSION_CODES.S && deviceType == AUDIO_DEVICE_TYPE_HDMI_EARC) ||
         deviceType == AudioDeviceInfo.TYPE_USB_DEVICE ||
-        deviceType == AudioDeviceInfo.TYPE_USB_HEADSET
+        (sdkInt >= Build.VERSION_CODES.O && deviceType == AUDIO_DEVICE_TYPE_USB_HEADSET)
+
+internal fun audioOutputLabelFor(
+    deviceType: Int,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): String =
+    when {
+        sdkInt >= Build.VERSION_CODES.S && deviceType == AUDIO_DEVICE_TYPE_HDMI_EARC -> "HDMI eARC"
+        deviceType == AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI ARC"
+        deviceType == AudioDeviceInfo.TYPE_HDMI -> "HDMI"
+        deviceType == AudioDeviceInfo.TYPE_LINE_DIGITAL -> "Optical"
+        deviceType == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            (sdkInt >= Build.VERSION_CODES.O && deviceType == AUDIO_DEVICE_TYPE_USB_HEADSET) -> "USB audio"
+        deviceType == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            (sdkInt >= Build.VERSION_CODES.S && deviceType == AUDIO_DEVICE_TYPE_BLE_HEADSET) -> "Bluetooth"
+        deviceType == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || deviceType == AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Headphones"
+        else -> "Speakers"
+    }
 
 internal fun fallbackPanel(
     width: Int,

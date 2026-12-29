@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -25,6 +27,7 @@ import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.kit.EmptyDishHingeBounds
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishBookHingeBounds
 import com.tinkernorth.dish.ui.kit.dishSegmentTick
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -109,6 +112,13 @@ private fun DishMainShellChromeBox(
     ) -> Unit,
 ) {
     val textInputFocusState = remember { DishTextInputFocusState() }
+    val isTv = LocalIsTelevision.current
+    // NAV-AND-10: Home-first Back on Phone/Tablet — pressing Back at a non-Home tab root returns
+    // to Home instead of exiting Dish. Registered before placeContent so detail/modal BackHandlers
+    // take higher LIFO priority automatically.
+    BackHandler(enabled = !isTv && place != DishPlace.HOME && !hasOpenModal()) {
+        onIntent(ShellIntent.NavigateBack)
+    }
     CompositionLocalProvider(
         LocalDishTextInputFocusState provides textInputFocusState,
         LocalTvShellHasOpenModal provides hasOpenModal,
@@ -119,6 +129,14 @@ private fun DishMainShellChromeBox(
                     .fillMaxSize()
                     .onPreviewKeyEvent { keyEvent ->
                         handleShellPreviewKeyEvent(
+                            event = keyEvent,
+                            isTextFieldFocused = textInputFocusState.isFocused,
+                            hasOpenModal = hasOpenModal(),
+                            onIntent = onIntent,
+                            includeEscape = false,
+                        )
+                    }.onKeyEvent { keyEvent ->
+                        handleShellBottomUpEscapeKey(
                             event = keyEvent,
                             isTextFieldFocused = textInputFocusState.isFocused,
                             hasOpenModal = hasOpenModal(),
@@ -156,7 +174,11 @@ private suspend fun scrollPlaceListToTop(
 }
 
 @Composable
-internal fun EmptyDetailPane() {
+internal fun EmptyDetailPane(
+    backEnabled: Boolean = false,
+    onBack: () -> Unit = {},
+) {
+    BackHandler(enabled = backEnabled, onBack = onBack)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.fillMaxSize().padding(DishSpace.s12),
@@ -185,6 +207,8 @@ internal fun mapHomeIntent(intent: HomeIntent): ShellIntent =
         is HomeIntent.PlayFix -> ShellIntent.PlayFix(intent.connectionId)
         is HomeIntent.PlayContextMenu -> ShellIntent.PlayContextMenu(intent.connectionId, intent.actionId)
         is HomeIntent.OpenPlayDestination -> ShellIntent.OpenPlayDestination(intent.connectionId)
+        is HomeIntent.PlayLiveAction -> ShellIntent.PlayLiveAction(intent.connectionId, intent.actionId)
+        is HomeIntent.FocusPlayLane -> ShellIntent.RefreshPlayHost(intent.connectionId)
     }
 
 internal fun bookHingeBoundsFor(posture: Posture): DishHingeBounds =

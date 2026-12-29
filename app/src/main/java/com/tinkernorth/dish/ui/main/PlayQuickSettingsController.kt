@@ -4,31 +4,36 @@
 package com.tinkernorth.dish.ui.main
 
 import android.view.View
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.AudioStreamOverride
 import com.tinkernorth.dish.core.model.LiveReconfigurePath
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
-import com.tinkernorth.dish.core.model.classifyLiveReconfigurePath
+import com.tinkernorth.dish.core.model.VideoStreamOverride
+import com.tinkernorth.dish.core.model.classifyAudioReconfigurePath
+import com.tinkernorth.dish.core.model.classifyVideoReconfigurePath
+import com.tinkernorth.dish.core.model.mergeStreamDomainOverrides
 import com.tinkernorth.dish.core.model.sparseOverrideFrom
+import com.tinkernorth.dish.core.model.toAudioConfig
+import com.tinkernorth.dish.core.model.toVideoConfig
+import com.tinkernorth.dish.core.model.toVideoOverride
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.screen.formatPanelAutoSummary
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
-import com.tinkernorth.dish.source.store.PerGameSettingsKey
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.StreamSettingsRepository
-import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.ui.screens.StreamCapabilitiesUi
 import com.tinkernorth.dish.ui.screens.StreamSettingsEditorUi
@@ -52,10 +57,9 @@ internal class PlayQuickSettingsDeps(
 )
 
 /**
- * Coordinates the D-103 live mid-stream Quick Settings drawer inside [PlaySurfaceActivity]:
- * owns transient live-session overrides, routes Fast Path 1/2/3 live apply to Satellite or
- * Moonlight without interrupting playback, and handles promotion to Tier 2 (Per-PC) or Tier 3
- * (Per-Game).
+ * Coordinates the D-110 live mid-stream Video stream drawer inside [PlaySurfaceActivity] and owns
+ * strictly decoupled live Video (`VideoStreamOverride`, 9 knobs) vs live Audio (`AudioStreamOverride`,
+ * 2 knobs) session states so Save/Reset in Video NEVER mutates Audio and vice versa (DRIFT-006).
  */
 @Stable
 internal class PlayQuickSettingsController(
@@ -63,62 +67,74 @@ internal class PlayQuickSettingsController(
     private val connectionId: String,
     private val isMoonlight: Boolean,
     private val isTelevision: Boolean,
-    private val isHandheld: Boolean,
     private val deps: PlayQuickSettingsDeps,
     private val onTransientBanner: (String?) -> Unit,
     private val onLiveFormatReconfigure: (ResolvedStreamSettings) -> Unit = {},
+    private val onDismissOverlay: () -> Unit = {},
 ) {
     private val visible = MutableStateFlow(false)
-    private val liveOverride = MutableStateFlow(StreamSettingsOverride.EMPTY)
-    private val noticeText = MutableStateFlow<String?>(null)
+    private val hasParentState = MutableStateFlow(false)
+    private val liveVideoOverride = MutableStateFlow(VideoStreamOverride.EMPTY)
+    private val liveAudioOverride = MutableStateFlow(AudioStreamOverride.EMPTY)
+    private val videoNoticeText = MutableStateFlow<String?>(null)
+    private val audioNoticeText = MutableStateFlow<String?>(null)
+    private var containerView: ComposeView? = null
     private var applyJob: Job? = null
     private var installed = false
 
     val isOpen: Boolean get() = visible.value
-    val liveOverrideState: StateFlow<StreamSettingsOverride> get() = liveOverride.asStateFlow()
-    val noticeState: StateFlow<String?> get() = noticeText.asStateFlow()
+    val liveVideoOverrideState: StateFlow<VideoStreamOverride> get() = liveVideoOverride.asStateFlow()
+    val liveAudioOverrideState: StateFlow<AudioStreamOverride> get() = liveAudioOverride.asStateFlow()
+    val audioNoticeState: StateFlow<String?> get() = audioNoticeText.asStateFlow()
 
-    fun open(container: ComposeView) {
+    fun open(
+        container: ComposeView,
+        hasParent: Boolean = false,
+    ) {
+        containerView = container
+        hasParentState.value = hasParent
         if (!installed) {
             installed = true
             container.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            val dismiss: () -> Unit = { close(container) }
-            container.setContent { QuickSettingsOverlayContent(onDismiss = dismiss) }
+            container.setContent { QuickSettingsOverlayContent(onDismiss = ::handleDismissFromOverlay) }
         }
-        noticeText.value = null
+        videoNoticeText.value = null
         visible.value = true
         container.isVisible = true
+    }
+
+    private fun handleDismissFromOverlay() {
+        containerView?.let(::close)
+        onDismissOverlay()
     }
 
     @Composable
     private fun QuickSettingsOverlayContent(onDismiss: () -> Unit) {
         val isVisible by visible.collectAsStateWithLifecycle()
-        val themeMode by deps.themePreferenceStore.state.collectAsStateWithLifecycle()
-        val live by liveOverride.collectAsStateWithLifecycle()
-        val notice by noticeText.collectAsStateWithLifecycle()
+        val hasParent by hasParentState.collectAsStateWithLifecycle()
+        val liveVideo by liveVideoOverride.collectAsStateWithLifecycle()
+        val liveAudio by liveAudioOverride.collectAsStateWithLifecycle()
+        val notice by videoNoticeText.collectAsStateWithLifecycle()
         val panel by deps.streamSettings.panelState.collectAsStateWithLifecycle()
         val global by deps.streamSettings.globalState.collectAsStateWithLifecycle()
         val perPc by deps.streamSettings.perPcOverrides.collectAsStateWithLifecycle()
         val perGame by deps.streamSettings.perGameOverrides.collectAsStateWithLifecycle()
         if (!isVisible) return
-        val darkTheme =
-            when (themeMode) {
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
         val appId = currentAppId()
-        val editorUi = buildOverlayEditorUi(appId, panel, global, perPc, perGame, live, notice)
-        DishTheme(darkTheme = darkTheme) {
+        val editorUi =
+            remember(appId, panel, global, perPc, perGame, liveVideo, liveAudio, notice) {
+                buildOverlayEditorUi(appId, panel, liveVideo, liveAudio, notice)
+            }
+        DishTheme(darkTheme = true) {
             PlayQuickSettingsOverlay(
                 ui = editorUi,
                 isTelevision = isTelevision,
-                isHandheld = isHandheld,
-                onOverrideChange = ::applyLiveOverride,
-                onEffectiveChange = ::applyEffectiveChange,
-                onResetAll = ::resetLiveToDefaults,
-                onSaveForGame = ::saveForCurrentGame,
-                onSaveForPc = ::saveForCurrentPc,
+                hasParent = hasParent,
+                onOverrideChange = ::applyLiveVideoOverrideFromStream,
+                onEffectiveChange = ::applyEffectiveVideoChange,
+                onResetAll = ::resetVideoLiveToDefaults,
+                onSaveForGame = ::saveVideoForCurrentGame,
+                onSaveForPc = ::saveVideoForCurrentPc,
                 onDismiss = onDismiss,
             )
         }
@@ -127,13 +143,12 @@ internal class PlayQuickSettingsController(
     private fun buildOverlayEditorUi(
         appId: String?,
         panel: com.tinkernorth.dish.source.screen.PanelFacts,
-        global: StreamQuickSettings,
-        perPc: Map<String, StreamSettingsOverride>,
-        perGame: Map<PerGameSettingsKey, StreamSettingsOverride>,
-        live: StreamSettingsOverride,
+        liveVideo: VideoStreamOverride,
+        liveAudio: AudioStreamOverride,
         notice: String?,
     ): StreamSettingsEditorUi {
-        val resolved = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = live, panel = panel)
+        val combined = mergeStreamDomainOverrides(liveVideo, liveAudio)
+        val resolved = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = combined, panel = panel)
         val autoSummary =
             activity.getString(
                 R.string.dish_auto_resolved_s,
@@ -143,7 +158,6 @@ internal class PlayQuickSettingsController(
                     sdrLabel = activity.getString(R.string.dish_sdr),
                 ),
             )
-        val hasGameOverride = !appId.isNullOrBlank() && perGame.containsKey(PerGameSettingsKey(connectionId, appId))
         val capabilities = currentCapabilities()
         val liveNotice =
             notice
@@ -154,10 +168,10 @@ internal class PlayQuickSettingsController(
                 }
         return StreamSettingsEditorUi(
             effective = resolved.effective,
-            sparseOverride = live,
+            sparseOverride = mergeStreamDomainOverrides(liveVideo, AudioStreamOverride.EMPTY),
             autoDisplaySummary = autoSummary,
             capabilities = capabilities,
-            showResetAll = !live.isEmpty || !global.isAllAuto || perPc[connectionId] != null || hasGameOverride,
+            showResetAll = !liveVideo.isEmpty || !resolved.effective.toVideoConfig().isAllAuto,
             isLiveSession = true,
             canSaveForGame = !appId.isNullOrBlank(),
             canSaveForPc = connectionId.isNotBlank(),
@@ -179,8 +193,8 @@ internal class PlayQuickSettingsController(
         visible.value = false
     }
 
-    internal fun clearNotice() {
-        noticeText.value = null
+    internal fun clearAudioNotice() {
+        audioNoticeText.value = null
     }
 
     internal fun currentAppId(): String? =
@@ -213,26 +227,68 @@ internal class PlayQuickSettingsController(
         }
     }
 
-    internal fun applyEffectiveChange(desired: StreamQuickSettings) {
+    internal fun applyEffectiveVideoChange(desired: StreamQuickSettings) {
         val parent = deps.streamSettings.resolve(hostId = connectionId, appId = currentAppId()).effective
-        applyLiveOverride(sparseOverrideFrom(desired = desired, parent = parent))
+        applyLiveVideoOverride(sparseOverrideFrom(desired = desired, parent = parent).toVideoOverride())
     }
 
-    internal fun applyLiveOverride(nextOverride: StreamSettingsOverride) {
-        val appId = currentAppId()
-        val before = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = liveOverride.value)
-        liveOverride.value = nextOverride.normalized()
-        val after = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = liveOverride.value)
-        val path = classifyLiveReconfigurePath(before.effective, after.effective, isMoonlight)
-        if (path == LiveReconfigurePath.NONE) return
+    internal fun applyLiveVideoOverrideFromStream(nextOverride: StreamSettingsOverride) {
+        applyLiveVideoOverride(nextOverride.toVideoOverride())
+    }
 
-        // Update frame pacing immediately on the local lock-free PictureConfigMailbox.
+    internal fun applyLiveVideoOverride(nextVideo: VideoStreamOverride) {
+        val appId = currentAppId()
+        val beforeCombined = mergeStreamDomainOverrides(liveVideoOverride.value, liveAudioOverride.value)
+        val before = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = beforeCombined)
+        liveVideoOverride.value = nextVideo.normalized()
+        val afterCombined = mergeStreamDomainOverrides(liveVideoOverride.value, liveAudioOverride.value)
+        val after = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = afterCombined)
+        val path = classifyVideoReconfigurePath(before.effective.toVideoConfig(), after.effective.toVideoConfig(), isMoonlight)
+        dispatchReconfigure(path = path, after = after, combinedOverride = afterCombined)
+    }
+
+    internal fun previewAudioReconfigurePath(nextAudio: AudioStreamOverride): LiveReconfigurePath {
+        val appId = currentAppId()
+        val beforeCombined = mergeStreamDomainOverrides(liveVideoOverride.value, liveAudioOverride.value)
+        val before = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = beforeCombined)
+        val afterCombined = mergeStreamDomainOverrides(liveVideoOverride.value, nextAudio)
+        val after = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = afterCombined)
+        return classifyAudioReconfigurePath(
+            before = before.effective.toAudioConfig(),
+            after = after.effective.toAudioConfig(),
+            isMoonlight = isMoonlight,
+            liveAudioSwitchSupported = !isMoonlight,
+        )
+    }
+
+    internal fun applyLiveAudioOverride(nextAudio: AudioStreamOverride) {
+        val appId = currentAppId()
+        val beforeCombined = mergeStreamDomainOverrides(liveVideoOverride.value, liveAudioOverride.value)
+        val before = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = beforeCombined)
+        liveAudioOverride.value = nextAudio
+        val afterCombined = mergeStreamDomainOverrides(liveVideoOverride.value, liveAudioOverride.value)
+        val after = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = afterCombined)
+        val path =
+            classifyAudioReconfigurePath(
+                before = before.effective.toAudioConfig(),
+                after = after.effective.toAudioConfig(),
+                isMoonlight = isMoonlight,
+                liveAudioSwitchSupported = !isMoonlight,
+            )
+        dispatchReconfigure(path = path, after = after, combinedOverride = afterCombined)
+    }
+
+    private fun dispatchReconfigure(
+        path: LiveReconfigurePath,
+        after: ResolvedStreamSettings,
+        combinedOverride: StreamSettingsOverride,
+    ) {
+        if (path == LiveReconfigurePath.NONE) return
         if (isMoonlight) {
             deps.moonlight.setLocalPicturePacing(connectionId, after.effective.pacing)
         } else {
             deps.screenController.setLocalPicturePacing(connectionId, after.effective.pacing)
         }
-        // Moonlight has no wire RPC for frame pacing; Satellite Fast Path 1 always sends pacingMode.
         val dispatchAction =
             liveReconfigureDispatchAction(
                 path = path,
@@ -243,7 +299,6 @@ internal class PlayQuickSettingsController(
         if (path == LiveReconfigurePath.FAST_PATH_2_IN_PLACE || path == LiveReconfigurePath.FAST_PATH_3_RECONNECT) {
             onLiveFormatReconfigure(after)
         }
-
         val bannerText =
             when (dispatchAction.bannerKind) {
                 LiveReconfigureBanner.NONE -> null
@@ -258,7 +313,7 @@ internal class PlayQuickSettingsController(
                     if (isMoonlight) {
                         deps.moonlight.reconfigureLiveStream(connectionId, after, deps.deviceSource)
                     } else {
-                        deps.screenController.applyLiveQuickSettings(connectionId, after, liveOverride.value)
+                        deps.screenController.applyLiveQuickSettings(connectionId, after, combinedOverride)
                     }
                 } finally {
                     if (bannerText != null) onTransientBanner(null)
@@ -266,21 +321,48 @@ internal class PlayQuickSettingsController(
             }
     }
 
-    internal fun resetLiveToDefaults() {
-        applyLiveOverride(StreamSettingsOverride.EMPTY)
+    internal fun resetVideoLiveToDefaults() {
+        val appId = currentAppId()
+        val panel = deps.deviceSource.panelState.value
+        val combined = mergeStreamDomainOverrides(liveVideoOverride.value, liveAudioOverride.value)
+        val currentEffective = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = combined, panel = panel)
+        val nextOverride =
+            when {
+                !liveVideoOverride.value.isEmpty -> VideoStreamOverride.EMPTY
+                !currentEffective.effective.toVideoConfig().isAllAuto -> VideoStreamOverride.ALL_AUTO
+                else -> VideoStreamOverride.EMPTY
+            }
+        applyLiveVideoOverride(nextOverride)
     }
 
-    internal fun saveForCurrentGame() {
+    internal fun saveVideoForCurrentGame() {
         val appId = currentAppId() ?: return
-        deps.streamSettings.saveLiveForGame(connectionId, appId, liveOverride.value)
-        liveOverride.value = StreamSettingsOverride.EMPTY
-        noticeText.value = activity.getString(R.string.dish_saved_for_this_game)
+        deps.streamSettings.saveLiveVideoForGame(connectionId, appId, liveVideoOverride.value)
+        liveVideoOverride.value = VideoStreamOverride.EMPTY
+        videoNoticeText.value = activity.getString(R.string.dish_saved_for_this_game)
     }
 
-    internal fun saveForCurrentPc() {
-        deps.streamSettings.saveLiveForPc(connectionId, liveOverride.value)
-        liveOverride.value = StreamSettingsOverride.EMPTY
-        noticeText.value = activity.getString(R.string.dish_saved_for_this_pc)
+    internal fun saveVideoForCurrentPc() {
+        deps.streamSettings.saveLiveVideoForPc(connectionId, liveVideoOverride.value)
+        liveVideoOverride.value = VideoStreamOverride.EMPTY
+        videoNoticeText.value = activity.getString(R.string.dish_saved_for_this_pc)
+    }
+
+    internal fun resetAudioLiveToDefaults() {
+        applyLiveAudioOverride(AudioStreamOverride.EMPTY)
+    }
+
+    internal fun saveAudioForCurrentGame() {
+        val appId = currentAppId() ?: return
+        deps.streamSettings.saveLiveAudioForGame(connectionId, appId, liveAudioOverride.value)
+        liveAudioOverride.value = AudioStreamOverride.EMPTY
+        audioNoticeText.value = activity.getString(R.string.dish_saved_for_this_game)
+    }
+
+    internal fun saveAudioForCurrentPc() {
+        deps.streamSettings.saveLiveAudioForPc(connectionId, liveAudioOverride.value)
+        liveAudioOverride.value = AudioStreamOverride.EMPTY
+        audioNoticeText.value = activity.getString(R.string.dish_saved_for_this_pc)
     }
 }
 

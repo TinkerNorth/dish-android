@@ -3,26 +3,35 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.tinkernorth.dish.R
@@ -31,12 +40,16 @@ import com.tinkernorth.dish.core.model.nextCycle
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -106,7 +119,6 @@ internal fun InputPolicyPill(
  * Protocol v8 Admin Host Roster sheet for inspecting active streams, cycling guest input policies
  * (`Interactive` / `Gamepad only` / `View only`), removing viewers, and toggling Panic Mute.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StreamRosterSheet(
     ui: StreamRosterUi,
@@ -114,34 +126,21 @@ internal fun StreamRosterSheet(
     onRemoveViewer: (streamId: Long) -> Unit,
     onTogglePanicMute: (muted: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onLeaveStream: (() -> Unit)? = null,
 ) {
     if (LocalIsTelevision.current) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { DishText(text = stringResource(id = R.string.multistream_active_streams), style = DishType.heading) },
-            text = {
-                StreamRosterBody(
-                    ui = ui,
-                    onCyclePolicy = onCyclePolicy,
-                    onRemoveViewer = onRemoveViewer,
-                    onTogglePanicMute = onTogglePanicMute,
-                )
-            },
-            confirmButton = {
-                DishTextButton(text = stringResource(id = R.string.dish_done), onClick = onDismiss)
-            },
+        TvStreamRosterDrawer(
+            ui = ui,
+            onCyclePolicy = onCyclePolicy,
+            onRemoveViewer = onRemoveViewer,
+            onTogglePanicMute = onTogglePanicMute,
+            onLeaveStream = onLeaveStream,
+            onDismiss = onDismiss,
         )
         return
     }
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = ROSTER_SHEET_VALUES,
-        )
-    ModalBottomSheet(
+    DishModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
         containerColor = DishTheme.colors.surfaceFloating,
     ) {
         Column(
@@ -149,7 +148,6 @@ internal fun StreamRosterSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = DishSpace.s8, vertical = DishSpace.s4),
         ) {
             DishEyebrow(text = ui.pcName)
@@ -163,8 +161,77 @@ internal fun StreamRosterSheet(
                 onCyclePolicy = onCyclePolicy,
                 onRemoveViewer = onRemoveViewer,
                 onTogglePanicMute = onTogglePanicMute,
+                onLeaveStream = onLeaveStream,
             )
             Spacer(modifier = Modifier.height(DishSpace.s4))
+        }
+    }
+}
+
+@Composable
+private fun TvStreamRosterDrawer(
+    ui: StreamRosterUi,
+    onCyclePolicy: (streamId: Long, nextMode: InputControlMode) -> Unit,
+    onRemoveViewer: (streamId: Long) -> Unit,
+    onTogglePanicMute: (muted: Boolean) -> Unit,
+    onLeaveStream: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    LocalDishModalGuard.current()
+    BackHandler(enabled = true, onBack = onDismiss)
+    val colors = DishTheme.colors
+    val doneFocus = remember { FocusRequester() }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+    LaunchedEffect(ui.pcName) { doneFocus.requestFocusWithRetry() }
+    Box(modifier = Modifier.fillMaxSize().background(colors.scrim)) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            modifier =
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(DishLayout.tvDrawerWidth)
+                    .fillMaxHeight()
+                    .padding(TV_HALO_GUTTER)
+                    .clip(DishShape.card)
+                    .drawDishSurface(DishShape.card, colors.surfaceFloating, colors.outline)
+                    .clickable(interactionSource = panelInteraction, indication = null, onClick = ::noopRosterDrawerClick)
+                    .focusGroup()
+                    .verticalScroll(rememberScrollState())
+                    .padding(DishSpace.s6),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    DishEyebrow(text = ui.pcName)
+                    DishText(
+                        text = stringResource(id = R.string.multistream_active_streams),
+                        style = DishType.heading,
+                        color = colors.onSurface,
+                    )
+                }
+                DishTextButton(
+                    text = stringResource(id = R.string.dish_done),
+                    onClick = onDismiss,
+                    modifier = Modifier.focusRequester(doneFocus),
+                )
+            }
+            StreamRosterBody(
+                ui = ui,
+                onCyclePolicy = onCyclePolicy,
+                onRemoveViewer = onRemoveViewer,
+                onTogglePanicMute = onTogglePanicMute,
+                onLeaveStream = onLeaveStream,
+            )
         }
     }
 }
@@ -175,11 +242,14 @@ private fun StreamRosterBody(
     onCyclePolicy: (streamId: Long, nextMode: InputControlMode) -> Unit,
     onRemoveViewer: (streamId: Long) -> Unit,
     onTogglePanicMute: (muted: Boolean) -> Unit,
+    onLeaveStream: (() -> Unit)?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
         if (ui.isAdmin) {
+            val panicLabelRes =
+                if (ui.panicMuted) R.string.dish_resume_guest_input else R.string.multistream_pause_guest_input
             DishTonalButton(
-                text = stringResource(id = R.string.multistream_pause_guest_input),
+                text = stringResource(id = panicLabelRes),
                 onClick = { onTogglePanicMute(!ui.panicMuted) },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -191,6 +261,7 @@ private fun StreamRosterBody(
                     canManage = ui.isAdmin && !member.isSelf,
                     onCyclePolicy = { onCyclePolicy(member.streamId, member.inputMode.nextCycle()) },
                     onRemoveViewer = { onRemoveViewer(member.streamId) },
+                    onLeaveStream = if (member.isSelf) onLeaveStream else null,
                 )
             }
         }
@@ -203,6 +274,7 @@ private fun StreamRosterMemberCard(
     canManage: Boolean,
     onCyclePolicy: () -> Unit,
     onRemoveViewer: () -> Unit,
+    onLeaveStream: (() -> Unit)?,
 ) {
     DishCard {
         Row(
@@ -231,6 +303,14 @@ private fun StreamRosterMemberCard(
             }
             InputPolicyPill(mode = member.inputMode)
         }
+        if (onLeaveStream != null) {
+            Spacer(modifier = Modifier.height(DishSpace.s3))
+            DishSecondaryButton(
+                text = stringResource(id = R.string.dish_leave_stream),
+                onClick = onLeaveStream,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (canManage) {
             Spacer(modifier = Modifier.height(DishSpace.s3))
             Row(
@@ -252,5 +332,4 @@ private fun StreamRosterMemberCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-private val ROSTER_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
+private fun noopRosterDrawerClick() = Unit

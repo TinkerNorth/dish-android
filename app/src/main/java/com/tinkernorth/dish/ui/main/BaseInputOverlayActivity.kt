@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.SystemClock
 import android.view.View
+import androidx.activity.addCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -92,6 +94,11 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
     // False for Protocol 5 session-scoped mouse overlays that operate with 0 bound controllers.
     protected open val requiresBoundSlot: Boolean get() = true
 
+    // NAV-AND-09: standalone overlays require a second Back press within 1.5 s to prevent accidental exits.
+    protected open val usesDoubleBackGuard: Boolean get() = true
+
+    private var lastOverlayBackAtMs: Long = 0L
+
     // Physical-controller presence behind the slot; null for slots with no controller.
     protected open fun slotDeviceStates(): Flow<SlotDeviceState?> = flowOf(null)
 
@@ -118,6 +125,9 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         connectionId = intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty()
 
         installFoldAwareContent(rootView())
+        if (usesDoubleBackGuard) {
+            onBackPressedDispatcher.addCallback(this) { handleGuardedOverlayBack() }
+        }
         observeConnectionSummary()
         observeSatelliteEvents()
         startResendLoop()
@@ -339,6 +349,20 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
 
     protected fun currentRotation(): Int = ContextCompat.getDisplayOrDefault(this).rotation
 
+    private fun handleGuardedOverlayBack() {
+        val nowMs = SystemClock.uptimeMillis()
+        if (shouldExitOverlayOnBack(lastOverlayBackAtMs, nowMs)) {
+            finish()
+        } else {
+            lastOverlayBackAtMs = nowMs
+            notifications.info(
+                title = getString(R.string.overlay_back_again_to_leave),
+                glyph = R.drawable.ic_gamepad,
+                key = "overlay-double-back",
+            )
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         foregroundDiscovery.setInPlayOverlay(true)
@@ -368,7 +392,14 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         const val RESEND_INTERVAL_NS_DEFAULT = RESEND_INTERVAL_MS_DEFAULT * NS_PER_MS
 
         const val LINK_GUARD_GRACE_MS = 1500L
+        const val DOUBLE_BACK_WINDOW_MS = 1500L
         const val GUARD_AUTO_CLOSE_SEC = 8
         private const val GUARD_TICK_MS = 1000L
     }
 }
+
+internal fun shouldExitOverlayOnBack(
+    lastBackMs: Long,
+    nowMs: Long,
+    windowMs: Long = BaseInputOverlayActivity.DOUBLE_BACK_WINDOW_MS,
+): Boolean = lastBackMs > 0L && (nowMs - lastBackMs) in 0L..windowMs

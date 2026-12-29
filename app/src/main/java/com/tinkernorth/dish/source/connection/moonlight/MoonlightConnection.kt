@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Surface
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.input.WBUTTON_MIC_MUTE
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
@@ -122,6 +123,9 @@ class MoonlightConnection(
     @Volatile private var mediaViewer: NativeMoonlightViewer? = null
 
     @Volatile var activeVideo: StreamVideo? = null
+        private set
+
+    @Volatile var sessionAudioChannels: Int = SOUND_CHANNELS
         private set
 
     val isSoundEnabled: Boolean get() = pendingSoundOn
@@ -285,10 +289,12 @@ class MoonlightConnection(
     fun attachMediaViewer(
         viewer: NativeMoonlightViewer,
         video: StreamVideo? = null,
+        audioChannels: Int = SOUND_CHANNELS,
     ) {
         mediaViewer?.let { old -> bestEffort(old::close) }
         mediaViewer = viewer
         activeVideo = video
+        sessionAudioChannels = audioChannels.takeIf { it > 0 } ?: SOUND_CHANNELS
         onVideoActiveChanged?.invoke()
         viewer.setSound(pendingSoundOn)
         viewer.setPicturePacing(pendingPacingCode)
@@ -303,6 +309,7 @@ class MoonlightConnection(
     fun stopMediaViewer() {
         pendingSurface = null
         activeVideo = null
+        sessionAudioChannels = SOUND_CHANNELS
         onVideoActiveChanged?.invoke()
         val viewer = mediaViewer
         mediaViewer = null
@@ -723,6 +730,7 @@ class MoonlightConnection(
         pinger?.close()
         pinger = null
         activeVideo = null
+        sessionAudioChannels = SOUND_CHANNELS
         onVideoActiveChanged?.invoke()
         mediaViewer?.let { v -> bestEffort(v::close) }
         mediaViewer = null

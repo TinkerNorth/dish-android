@@ -327,9 +327,19 @@ class D84BluetoothAndChromeContractTest {
         assertTrue(stepTwo.contains("LazyColumn("))
         assertTrue(stepTwo.contains("dishIsolateSheetScroll("))
 
+        val dishModalSheet =
+            File(mainDir, "java/com/tinkernorth/dish/ui/kit/DishModalBottomSheet.kt").readText()
+        assertTrue(
+            "DishModalBottomSheet must centralize vertical scroll isolation",
+            dishModalSheet.contains("dishIsolateSheetScroll("),
+        )
+
         for (sheetFile in listOf("BluetoothHostSheet.kt", "AddByAddressSheet.kt", "PairingSheet.kt")) {
             val source = File(mainDir, "java/com/tinkernorth/dish/ui/screens/$sheetFile").readText()
-            assertTrue("$sheetFile must isolate vertical scroll overflow", source.contains("dishIsolateSheetScroll("))
+            assertTrue(
+                "$sheetFile must isolate vertical scroll overflow directly or via DishModalBottomSheet",
+                source.contains("dishIsolateSheetScroll(") || source.contains("DishModalBottomSheet("),
+            )
         }
     }
 

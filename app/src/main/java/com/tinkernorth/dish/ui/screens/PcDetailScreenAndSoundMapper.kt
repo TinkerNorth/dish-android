@@ -40,7 +40,7 @@ internal fun PcDetailUi.withScreenAndSound(
         (leavingTvNoteFor(LeavingPcAct.FORGET, video) as? LeavingTvNote.AlsoStopsOn)?.let {
             context.getString(R.string.dish_also_stops_the_screen_on_s, it.tvName)
         }
-    val built = buildPcScreenAndSoundUi(context, input)
+    val built = buildPcScreenAndSoundUi(context, input).copy(streamQualitySummary = streamQualitySummary)
     return copy(
         screenAndSound = built,
         disconnectTvStaysNote = disconnectTvNote,
@@ -106,7 +106,9 @@ internal fun buildPcScreenAndSoundUi(
         hostPipelineSummary = hostPipeline?.summary,
         hostPipelineSoftwareEncodingNote = hostPipeline?.softwareEncodingNote,
         pictureFigures = figures,
-        activeRosterCount = state?.roster?.size ?: 0,
+        activeRosterCount =
+            com.tinkernorth.dish.composer
+                .effectiveActiveStreamCountFor(state, viewingHere = pictureHere),
         isRosterAdmin = state?.multiStream?.isAdmin == true,
         selfInputMode = state?.roster?.firstOrNull { it.isSelf }?.inputMode,
     )

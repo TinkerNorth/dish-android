@@ -9,28 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +44,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSegmentOption
@@ -68,12 +54,11 @@ import com.tinkernorth.dish.ui.kit.DishSpinner
 import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
-import com.tinkernorth.dish.ui.kit.dishBoundedSheetHeight
 import com.tinkernorth.dish.ui.kit.dishConfirm
-import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishReject
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.drawDishSurface
@@ -93,7 +78,6 @@ import kotlinx.coroutines.Job
  * submission, `@Stable` field holder isolating keystroke recomposition, inline probing indicator,
  * and error retention until connection succeeds or enters PIN pairing.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddByAddressModalSheet(
     initialKind: AddHostTargetKind = AddHostTargetKind.SATELLITE,
@@ -120,16 +104,8 @@ fun AddByAddressModalSheet(
         )
         return
     }
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = MODAL_SHEET_ENABLED_VALUES,
-        )
-    ModalBottomSheet(
+    DishModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         containerColor = DishTheme.colors.surface,
     ) {
         AddByAddressForm(
@@ -163,6 +139,7 @@ private fun TvAddByAddressDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        LocalDishModalGuard.current()
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.padding(horizontal = TV_SAFE_HORIZONTAL, vertical = TV_SAFE_VERTICAL),
@@ -360,40 +337,27 @@ private fun AddByAddressFormBody(
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val sheetInsets =
-        WindowInsets.statusBars
-            .only(WindowInsetsSides.Horizontal)
-            .union(WindowInsets.navigationBars)
-            .union(WindowInsets.displayCutout)
-            .union(WindowInsets.ime)
-    val scrollState = rememberScrollState()
-    Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(sheetInsets)) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .dishBoundedSheetHeight()
-                    .dishIsolateSheetScroll(
-                        enabled = { scrollState.canScrollForward || scrollState.canScrollBackward },
-                    ).verticalScroll(scrollState)
-                    .padding(horizontal = DishSpace.s8, vertical = DishSpace.s5),
-        ) {
-            DishText(
-                text = stringResource(id = titleRes),
-                style = DishType.heading,
-                color = DishTheme.colors.onSurface,
-            )
-            HostAddressSection(holder = holder, onSubmit = onSubmit)
-            AdvancedProtocolAndUdpSection(holder = holder, lockKind = lockKind, onSubmit = onSubmit)
-            AddByAddressStatusAndButtons(
-                holder = holder,
-                submitLabelRes = submitLabelRes,
-                onCancel = onCancel,
-                onSubmit = onSubmit,
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s2))
-        }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = DishSpace.s8, vertical = DishSpace.s5),
+    ) {
+        DishText(
+            text = stringResource(id = titleRes),
+            style = DishType.heading,
+            color = DishTheme.colors.onSurface,
+        )
+        HostAddressSection(holder = holder, onSubmit = onSubmit)
+        AdvancedProtocolAndUdpSection(holder = holder, lockKind = lockKind, onSubmit = onSubmit)
+        AddByAddressStatusAndButtons(
+            holder = holder,
+            submitLabelRes = submitLabelRes,
+            onCancel = onCancel,
+            onSubmit = onSubmit,
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s2))
     }
 }
 
@@ -550,8 +514,6 @@ private fun AddByAddressProbingRow() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-private val MODAL_SHEET_ENABLED_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
 private val FORM_HOLDER_SAVER: Saver<AddByAddressFormHolder, List<Any?>> = AddByAddressFormHolderSaver()
 private val PROBE_SPINNER_STROKE = 2.dp
 private const val IDX_KIND = 0

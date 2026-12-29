@@ -32,7 +32,6 @@
     <string name="connections_get_satellite">Get Satellite</string>
     <string name="connections_looking_for_network">Looking for connections on your network…</string>
     <string name="connections_searching">Searching…</string>
-    <string name="connections_title">Connections</string>
     <string name="controller_deadzone_left">Left stick dead zone</string>
     <string name="controller_deadzone_right">Right stick dead zone</string>
     <string name="controller_off_in_settings">Off in Settings</string>

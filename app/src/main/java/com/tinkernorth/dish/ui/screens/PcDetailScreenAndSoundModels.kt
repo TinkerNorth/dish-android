@@ -106,6 +106,7 @@ data class PcScreenAndSoundUi(
     val activeRosterCount: Int = 0,
     val isRosterAdmin: Boolean = false,
     val selfInputMode: InputControlMode? = null,
+    val streamQualitySummary: String? = null,
 )
 
 internal data class HostPipelineDisplay(

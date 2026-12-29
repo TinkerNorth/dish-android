@@ -146,7 +146,7 @@ internal fun LazyListScope.pcDetailOptionalSections(
             PcScreenAndSoundCard(ui = screenAndSound, onIntent = onIntent)
         }
     }
-    if (ui.canConfigureStreamQuality || ui.canOpenLibrary) {
+    if (screenAndSound == null && (ui.canConfigureStreamQuality || ui.canOpenLibrary)) {
         item(key = "stream_quality_and_library", contentType = "pc_stream_quality_card") {
             PcStreamQualityAndLibraryCard(
                 canConfigureStreamQuality = ui.canConfigureStreamQuality,

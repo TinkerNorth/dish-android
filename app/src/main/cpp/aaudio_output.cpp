@@ -4,9 +4,11 @@
 #include "aaudio_output.h"
 
 #include <aaudio/AAudio.h>
+#include <algorithm>
 #include <chrono>
 #include <dlfcn.h>
 
+#include "aaudio_sizing.h"
 #include "log_port.h"
 #include "sound_callbacks.h"
 #include "tracked_mutex.h"
@@ -38,6 +40,8 @@ struct AAudio {
     int32_t (*getXRunCount)(AAudioStream*) = nullptr;
     int32_t (*getBufferSizeInFrames)(AAudioStream*) = nullptr;
     int32_t (*getBufferCapacityInFrames)(AAudioStream*) = nullptr;
+    aaudio_performance_mode_t (*getPerformanceMode)(AAudioStream*) = nullptr;
+    void (*setBufferCapacityInFrames)(AAudioStreamBuilder*, int32_t) = nullptr;
     void (*setChannelMask)(AAudioStreamBuilder*, uint32_t) = nullptr;
     bool isWhole = true;
 };
@@ -74,6 +78,9 @@ AAudio load() {
     findOptional(library, "AAudioStream_getXRunCount", a.getXRunCount);
     findOptional(library, "AAudioStream_getBufferSizeInFrames", a.getBufferSizeInFrames);
     findOptional(library, "AAudioStream_getBufferCapacityInFrames", a.getBufferCapacityInFrames);
+    findOptional(library, "AAudioStream_getPerformanceMode", a.getPerformanceMode);
+    findOptional(library, "AAudioStreamBuilder_setBufferCapacityInFrames",
+                 a.setBufferCapacityInFrames);
     findOptional(library, "AAudioStreamBuilder_setChannelMask", a.setChannelMask);
     return a;
 }
@@ -85,7 +92,7 @@ const AAudio& aaudio() {
 
 constexpr int64_t STOP_WAIT_NS = 200'000'000;
 constexpr int32_t DEVICE_BURSTS = 2;
-constexpr int32_t MAX_DEVICE_BURSTS = 4;
+constexpr int32_t MAX_DEVICE_BURSTS = 6;
 constexpr auto XRUN_POLL_INTERVAL = std::chrono::milliseconds(100);
 // API 32 AAudio channel masks for 5.1 (FL|FR|FC|LFE|BL|BR) and 7.1 (5.1|SL|SR).
 constexpr uint32_t AAUDIO_MASK_5POINT1 = 0x0000003FU;
@@ -118,8 +125,14 @@ class AAudioOutput final : public SoundOutput {
     }
 
     bool start(PlaybackBuffer& buffer, dish_hot::WorkerWake& onLost) override {
+        // Hard invariant guard: never leave an older AAudioStream open (Shield maxOpenCount = 1).
+        if (stream_ != nullptr) stop();
         const AAudio& a = aaudio();
+        const size_t desiredCh = buffer.channels();
+        channels_ = desiredCh == 6 || desiredCh == 8 ? static_cast<uint32_t>(desiredCh)
+                                                     : static_cast<uint32_t>(SOUND_CHANNELS);
         activeChannels_ = channels_;
+        openedLowLatency_ = false;
         callbacks_.attach(buffer, onLost, false);
         aaudio_result_t lastError = AAUDIO_OK;
         bool opened = openAAudioWithFallback([this, &a, &lastError](const AAudioMode mode) {
@@ -143,11 +156,19 @@ class AAudioOutput final : public SoundOutput {
             return false;
         }
         const int32_t burst = a.getFramesPerBurst(stream_);
+        const int32_t cap =
+            a.getBufferCapacityInFrames != nullptr ? a.getBufferCapacityInFrames(stream_) : 0;
+        const AAudioBufferPlan plan =
+            planAAudioBuffer(burst, cap, activeChannels_, openedLowLatency_);
         burstFrames_ = burst > 0 ? static_cast<uint32_t>(burst) : 0;
-        currentBursts_ = DEVICE_BURSTS;
+        currentBursts_ = plan.initialBursts;
+        maxBursts_ = plan.maxBursts;
         lastXRuns_ = a.getXRunCount != nullptr ? a.getXRunCount(stream_) : 0;
+        lastTimesDry_ = buffer.timesDry();
         lastXRunCheck_ = std::chrono::steady_clock::now();
-        if (burst > 0) a.setBufferSizeInFrames(stream_, burst * DEVICE_BURSTS);
+        if (plan.initialBufferFrames > 0) {
+            a.setBufferSizeInFrames(stream_, plan.initialBufferFrames);
+        }
         if (a.requestStart(stream_) == AAUDIO_OK) return true;
         stop();
         return false;
@@ -159,6 +180,11 @@ class AAudioOutput final : public SoundOutput {
         AAudioStreamBuilder* builder = nullptr;
         lastError = a.createStreamBuilder(&builder);
         if (lastError != AAUDIO_OK) return false;
+        const bool isLowLatency = mode.performance == AAudioPerformance::LowLatency;
+        const AAudioBufferPlan prePlan = planAAudioBuffer(0, 0, ch, isLowLatency);
+        if (prePlan.requestedCapacityFrames > 0 && a.setBufferCapacityInFrames != nullptr) {
+            a.setBufferCapacityInFrames(builder, prePlan.requestedCapacityFrames);
+        }
         a.setFormat(builder, AAUDIO_FORMAT_PCM_I16);
         if (a.setChannelMask != nullptr && (ch == 6U || ch == 8U)) {
             a.setChannelMask(builder, ch == 8U ? AAUDIO_MASK_7POINT1 : AAUDIO_MASK_5POINT1);
@@ -173,7 +199,15 @@ class AAudioOutput final : public SoundOutput {
         a.setErrorCallback(builder, &onError, &callbacks_);
         lastError = a.openStream(builder, &stream_);
         a.deleteBuilder(builder);
-        if (lastError == AAUDIO_OK) return true;
+        if (lastError == AAUDIO_OK) {
+            const bool hasQuery = a.getPerformanceMode != nullptr;
+            const int32_t grantedMode = hasQuery
+                                            ? static_cast<int32_t>(a.getPerformanceMode(stream_))
+                                            : static_cast<int32_t>(AAUDIO_PERFORMANCE_MODE_NONE);
+            openedLowLatency_ = resolveGrantedAAudioLowLatency(
+                grantedMode, static_cast<int32_t>(AAUDIO_PERFORMANCE_MODE_LOW_LATENCY), hasQuery);
+            return true;
+        }
         stream_ = nullptr;
         return false;
     }
@@ -192,28 +226,33 @@ class AAudioOutput final : public SoundOutput {
         callbacks_.detach();
     }
 
-    // Tunes AAudio's internal buffer up by one burst (capped at 4 bursts) if hardware xruns occur,
-    // throttled to 10 Hz off the RT audio callback thread.
-    void tuneBufferForXRuns() noexcept {
+    // Tunes AAudio's internal buffer up by one burst (capped at maxBursts_) if hardware xruns or
+    // PlaybackBuffer dry underruns occur, throttled to 10 Hz off the RT audio callback thread.
+    void tuneBufferForXRuns(const uint32_t bufferTimesDry) noexcept {
         if (stream_ == nullptr || burstFrames_ == 0) return;
         const AAudio& a = aaudio();
-        if (a.getXRunCount == nullptr || currentBursts_ >= MAX_DEVICE_BURSTS) return;
+        if (currentBursts_ >= maxBursts_) return;
         const auto now = std::chrono::steady_clock::now();
         if (now - lastXRunCheck_ < XRUN_POLL_INTERVAL) return;
         lastXRunCheck_ = now;
-        const int32_t xruns = a.getXRunCount(stream_);
-        if (xruns > lastXRuns_) {
-            lastXRuns_ = xruns;
+        const int32_t xruns = a.getXRunCount != nullptr ? a.getXRunCount(stream_) : lastXRuns_;
+        const bool hadXRun = xruns > lastXRuns_;
+        const bool hadDry = bufferTimesDry > lastTimesDry_;
+        if (hadXRun || hadDry) {
+            if (hadXRun) lastXRuns_ = xruns;
+            if (hadDry) lastTimesDry_ = bufferTimesDry;
             ++currentBursts_;
             const int32_t target = static_cast<int32_t>(burstFrames_) * currentBursts_;
             const int32_t cap = a.getBufferCapacityInFrames != nullptr
                                     ? a.getBufferCapacityInFrames(stream_)
                                     : target;
-            a.setBufferSizeInFrames(stream_, target < cap ? target : cap);
+            a.setBufferSizeInFrames(stream_, std::min(target, cap));
         }
     }
 
-    void tuneForXRuns() noexcept override { tuneBufferForXRuns(); }
+    void tuneForXRuns(const uint32_t bufferTimesDry) noexcept override {
+        tuneBufferForXRuns(bufferTimesDry);
+    }
 
     bool isLost() const override { return callbacks_.isLost(); }
     uint32_t burstFrames() const override { return burstFrames_; }
@@ -236,11 +275,14 @@ class AAudioOutput final : public SoundOutput {
 
     uint32_t channels_ = SOUND_CHANNELS;
     uint32_t activeChannels_ = SOUND_CHANNELS;
+    bool openedLowLatency_ = false;
     SoundCallbacks& callbacks_ = callbackPool().borrow();
     AAudioStream* stream_ = nullptr;
     uint32_t burstFrames_ = 0;
     int32_t currentBursts_ = DEVICE_BURSTS;
+    int32_t maxBursts_ = MAX_DEVICE_BURSTS;
     int32_t lastXRuns_ = 0;
+    uint32_t lastTimesDry_ = 0;
     std::chrono::steady_clock::time_point lastXRunCheck_{};
 };
 

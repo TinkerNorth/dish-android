@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,32 +105,17 @@ internal fun isTvShellDetailOpen(
 
 internal fun isTvShellDetailOpen(chrome: ShellNavigationState): Boolean =
     chrome.selectedLibraryConnectionId != null ||
+        chrome.editingBindingSlotId != null ||
+        chrome.showingRemapForSlotId != null ||
         (chrome.place == DishPlace.CONNECTIONS && chrome.selectedConnectionId != null) ||
-        (
-            chrome.place == DishPlace.CONTROLLERS &&
-                (
-                    chrome.selectedSlotId != null ||
-                        chrome.editingBindingSlotId != null ||
-                        chrome.showingRemapForSlotId != null
-                )
-        )
+        (chrome.place == DishPlace.CONTROLLERS && chrome.selectedSlotId != null)
 
 internal enum class TvDrawerBackAction {
     OPEN_DRAWER,
     CLOSE_DRAWER,
+    RETURN_TO_HOME,
     PASS_THROUGH,
 }
-
-internal fun tvDrawerBackActionFor(
-    drawerExpanded: Boolean,
-    hasOpenDetail: Boolean,
-    hasOpenModal: Boolean,
-): TvDrawerBackAction =
-    when {
-        drawerExpanded && hasOpenDetail -> TvDrawerBackAction.CLOSE_DRAWER
-        !drawerExpanded && !hasOpenDetail && !hasOpenModal -> TvDrawerBackAction.OPEN_DRAWER
-        else -> TvDrawerBackAction.PASS_THROUGH
-    }
 
 /**
  * TV 3-place modal navigation drawer built directly on Compose Foundation primitives (D-92):
@@ -175,12 +159,10 @@ internal fun DishTvDrawerShell(
     val openDrawer = remember { { drawerExpanded = true } }
     val closeDrawerToContent = remember { { drawerExpanded = false } }
 
-    // Back from top-level content opens the drawer; Back over PC Detail while the drawer is open
-    // closes only the drawer without popping PC Detail underneath; Back in the drawer at top-level
-    // falls through so Android exits Dish cleanly.
-    val backAction = tvDrawerBackActionFor(drawerExpanded, hasOpenDetail, modalOpen)
-    BackHandler(enabled = backAction != TvDrawerBackAction.PASS_THROUGH) {
-        drawerExpanded = backAction == TvDrawerBackAction.OPEN_DRAWER
+    // Lower-priority BackHandler (before content): opens drawer only at a top-level place root
+    // when no child detail or modal intercepts Back first.
+    BackHandler(enabled = !drawerExpanded && !hasOpenDetail && !modalOpen) {
+        drawerExpanded = true
     }
 
     val contentKeyHandler =
@@ -203,6 +185,7 @@ internal fun DishTvDrawerShell(
 
     TvDrawerShellLayout(
         visualState = TvDrawerVisualState(activePlace, drawerExpanded, drawerClosedToken),
+        hasOpenDetail = hasOpenDetail,
         drawerRequesters = drawerRequesters,
         contentKeyHandler = contentKeyHandler,
         snackbarHostState = snackbarHostState,
@@ -256,6 +239,7 @@ private data class TvDrawerVisualState(
 @Composable
 private fun TvDrawerShellLayout(
     visualState: TvDrawerVisualState,
+    hasOpenDetail: Boolean,
     drawerRequesters: TvDrawerFocusRequesters,
     contentKeyHandler: TvContentLeftEdgeHandler,
     snackbarHostState: SnackbarHostState,
@@ -294,13 +278,11 @@ private fun TvDrawerShellLayout(
             }
         }
         if (visualState.drawerExpanded) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .focusProperties { canFocus = false }
-                        .background(DishTheme.colors.scrim)
-                        .clickable(interactionSource = null, indication = null, onClick = onCloseDrawerToContent),
+            TvDrawerExpandedScrimAndBack(
+                activePlace = visualState.activePlace,
+                hasOpenDetail = hasOpenDetail,
+                onCloseDrawerToContent = onCloseDrawerToContent,
+                onSelectPlace = onSelectPlace,
             )
         }
         TvDrawerColumn(

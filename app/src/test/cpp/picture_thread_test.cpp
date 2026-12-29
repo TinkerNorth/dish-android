@@ -138,8 +138,8 @@ class FakePort : public PictureDecoder {
             fake_.lastHdrStaticInfo.fill(0);
             return changed && fake_.hdr10;
         }
-        const bool same = fake_.hasHdrStaticInfo &&
-                          std::memcmp(fake_.lastHdrStaticInfo.data(), data, HDR_STATIC_INFO_BYTES) == 0;
+        const bool same = fake_.hasHdrStaticInfo && std::memcmp(fake_.lastHdrStaticInfo.data(),
+                                                                data, HDR_STATIC_INFO_BYTES) == 0;
         std::memcpy(fake_.lastHdrStaticInfo.data(), data, HDR_STATIC_INFO_BYTES);
         fake_.hasHdrStaticInfo = true;
         return !same && fake_.hdr10;
@@ -361,9 +361,8 @@ TEST_P(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
         fake.holdReleaseOutput = 0;
     }
     outputs({0});
-    ASSERT_TRUE(eventually([&] {
-        return fake.read<bool>([](const FakeDecoder& d) { return d.releaseHeld; });
-    }));
+    ASSERT_TRUE(eventually(
+        [&] { return fake.read<bool>([](const FakeDecoder& d) { return d.releaseHeld; }); }));
     outputs({1, 2, 3});
     if (GetParam() == MediaPath::Waits) {
         ASSERT_TRUE(eventually(
@@ -860,7 +859,8 @@ TEST(PictureThreadConfigAndFormat, LiveHdrOverrideRevertsToSdrAndPropagatesForma
     EXPECT_EQ(counters.outputHeight.load(), 2160U);
     EXPECT_TRUE(counters.hdr10Active.load());
 
-    // Live HdrOverrideMode::ForceHdr10 + metadata restarts decoder with HDR10, then ForceSdr reverts cleanly.
+    // Live HdrOverrideMode::ForceHdr10 + metadata restarts decoder with HDR10, then ForceSdr
+    // reverts cleanly.
     PictureConfig hdrCfg{};
     hdrCfg.pacing = PacingMode::Balanced;
     hdrCfg.hdrOverride = HdrOverrideMode::ForceHdr10;
@@ -876,7 +876,8 @@ TEST(PictureThreadConfigAndFormat, LiveHdrOverrideRevertsToSdrAndPropagatesForma
         std::this_thread::sleep_for(2ms);
     }
     EXPECT_EQ(fake.startCount(), 2);
-    EXPECT_TRUE(fake.read<bool>([](const FakeDecoder& d) { return d.hdr10 && d.hasHdrStaticInfo; }));
+    EXPECT_TRUE(
+        fake.read<bool>([](const FakeDecoder& d) { return d.hdr10 && d.hasHdrStaticInfo; }));
     EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 120);
 
     // ForceHdr10 without static metadata must clear stale hdrStaticInfo and preserve 120 fps.
@@ -909,8 +910,10 @@ TEST(PictureThreadConfigAndFormat, LiveHdrOverrideRevertsToSdrAndPropagatesForma
     EXPECT_FALSE(counters.hdr10Active.load());
     EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 120);
 
-    // Mid-session FPS change applies ANativeWindow_setFrameRate live WITHOUT restarting decoder (AND-P1-2).
-    const int beforeApplies = fake.read<int>([](const FakeDecoder& d) { return d.windowFrameRateApplies; });
+    // Mid-session FPS change applies ANativeWindow_setFrameRate live WITHOUT restarting decoder
+    // (AND-P1-2).
+    const int beforeApplies =
+        fake.read<int>([](const FakeDecoder& d) { return d.windowFrameRateApplies; });
     PictureConfig fpsOnlyCfg{};
     fpsOnlyCfg.pacing = PacingMode::LowestLatency;
     fpsOnlyCfg.hdrOverride = HdrOverrideMode::ForceSdr;
@@ -927,5 +930,61 @@ TEST(PictureThreadConfigAndFormat, LiveHdrOverrideRevertsToSdrAndPropagatesForma
     EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 90);
     EXPECT_EQ(fake.read<int>([](const FakeDecoder& d) { return d.windowFrameRateApplies; }),
               beforeApplies + 1);
+    thread->stop();
+}
+
+TEST(PictureThreadBurstDrain, BalancedPacingDropsCompressedBurstIntermediateFrames) {
+    DecoderLink link;
+    ViewerCounters counters;
+    StreamClock clock;
+    WindowMailbox windows([](ANativeWindow*) {});
+    FakeDecoder fake;
+    DecoderLadder ladder;
+    PictureConfigMailbox config;
+    PictureConfig balanced{};
+    balanced.pacing = PacingMode::Balanced;
+    balanced.targetFps = 60;
+    config.publish(balanced);
+    auto thread = std::make_unique<PictureThread>(
+        link, counters, clock, windows, std::make_unique<FakePort>(fake), ladder, 60, &config);
+    thread->start(nullptr, [](void*) {});
+    const uint32_t ticket = windows.post(windowAt(1));
+    thread->wake();
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (!windows.isServed(ticket) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_TRUE(windows.isServed(ticket));
+    while (fake.startCount() < 1 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    // Show frame 0 cleanly (sets lastShowUs_).
+    {
+        const std::lock_guard<std::mutex> lock(fake.mutex);
+        fake.holdReleaseOutput = 0;
+        fake.events->outputs.tryPush(DecoderOutput{0, 0, true});
+        fake.events->wake.notify();
+    }
+    while (!fake.read<bool>([](const FakeDecoder& d) { return d.releaseHeld; }) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    // Immediately push 2 back-to-back burst outputs (< 9.1 ms after frame 0). Frame 1 must be
+    // dropped (show = false) and only the freshest frame 2 presented (show = true) (LIVE-AND-4).
+    {
+        const std::lock_guard<std::mutex> lock(fake.mutex);
+        fake.events->outputs.tryPush(DecoderOutput{1, 1, true});
+        fake.events->outputs.tryPush(DecoderOutput{2, 2, true});
+        fake.events->wake.notify();
+    }
+    fake.openReleaseGate();
+    while (fake.releases().size() < 3 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    const auto rel = fake.releases();
+    ASSERT_EQ(rel.size(), 3u);
+    EXPECT_EQ(rel[0], (std::pair<int32_t, bool>{0, true}));
+    EXPECT_EQ(rel[1], (std::pair<int32_t, bool>{1, false}));
+    EXPECT_EQ(rel[2], (std::pair<int32_t, bool>{2, true}));
     thread->stop();
 }

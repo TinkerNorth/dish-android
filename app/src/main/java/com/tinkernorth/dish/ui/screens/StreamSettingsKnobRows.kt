@@ -17,7 +17,6 @@ import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.STREAM_BITRATE_AUTO_MBPS
 import com.tinkernorth.dish.core.model.STREAM_REFRESH_AUTO_HZ
-import com.tinkernorth.dish.core.model.StreamAudioChannelsPreference
 import com.tinkernorth.dish.core.model.StreamChromaPreference
 import com.tinkernorth.dish.core.model.StreamCodecPreference
 import com.tinkernorth.dish.core.model.StreamDisplayStrategyPreference
@@ -272,35 +271,6 @@ internal fun ChromaKnobRow(
                 applyStreamKnobEdit(ui, onEffectiveChange, onOverrideChange, { copy(chroma = it) }, { copy(chroma = it) })
             },
             enabled = supported,
-        )
-    }
-}
-
-@Composable
-internal fun AudioKnobRow(
-    ui: StreamSettingsEditorUi,
-    onEffectiveChange: (StreamQuickSettings) -> Unit,
-    onOverrideChange: ((StreamSettingsOverride) -> Unit)?,
-) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val stereo = stringResource(id = R.string.dish_stereo)
-    val options =
-        remember(auto, stereo) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamAudioChannelsPreference.AUTO, auto),
-                DishSegmentOption(StreamAudioChannelsPreference.STEREO, stereo),
-                DishSegmentOption(StreamAudioChannelsPreference.SURROUND_51, "5.1"),
-                DishSegmentOption(StreamAudioChannelsPreference.SURROUND_71, "7.1"),
-            )
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        KnobLabelRow(stringResource(id = R.string.dish_sound_format), StreamSettingKnob.AUDIO_CHANNELS, ui, onOverrideChange)
-        DishSegmentedChoice(
-            options = options,
-            selected = ui.effective.audioChannels,
-            onSelect = {
-                applyStreamKnobEdit(ui, onEffectiveChange, onOverrideChange, { copy(audioChannels = it) }, { copy(audioChannels = it) })
-            },
         )
     }
 }

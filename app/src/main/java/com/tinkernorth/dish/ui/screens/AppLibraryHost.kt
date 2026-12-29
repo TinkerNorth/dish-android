@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,11 +37,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 internal fun MainShellController.openAppLibrary(connectionId: String) {
-    navViewModel.update { it.copy(selectedLibraryConnectionId = connectionId) }
+    dispatchBackStack(
+        com.tinkernorth.dish.composer.ShellNavEvent
+            .PushDetail(
+                com.tinkernorth.dish.composer.ShellEntry
+                    .AppLibrary(connectionId),
+            ),
+    )
+    screenController?.refreshAsync(connectionId)
 }
 
 internal fun MainShellController.closeAppLibrary() {
-    navViewModel.update { it.copy(selectedLibraryConnectionId = null) }
+    if (state.value.toShellNavState().topEntry is com.tinkernorth.dish.composer.ShellEntry.AppLibrary) {
+        dispatchBackStack(com.tinkernorth.dish.composer.ShellNavEvent.PopDetail)
+    } else {
+        navViewModel.update { it.copy(selectedLibraryConnectionId = null) }
+    }
 }
 
 @Composable
@@ -124,8 +134,22 @@ private fun AppLibraryPlaceHostContent(
     val scope = rememberCoroutineScope()
     val connUi by sources.viewModels.connections.ui
         .collectAsStateWithLifecycle()
+    val screensFlow =
+        remember(sources) {
+            sources.controller.screenController
+                ?.screens
+                ?.state
+        }
+    val pcScreens = screensFlow?.collectAsStateWithLifecycle()?.value.orEmpty()
     val hostFeatures by sources.hostFeatures.state.collectAsStateWithLifecycle()
     val moonlightFacts by streamDeps.moonlightHostFacts.state.collectAsStateWithLifecycle()
+    val activeViewerCount =
+        remember(pcScreens, connectionId) {
+            val screen = pcScreens[connectionId]
+            com.tinkernorth.dish.composer
+                .effectiveActiveStreamCountFor(screen?.state, viewingHere = screen?.viewing?.picture != null)
+                .coerceAtLeast(1)
+        }
     val pcName =
         remember(connUi, connectionId, sources.controller) {
             sources.controller.deps.hub
@@ -145,24 +169,23 @@ private fun AppLibraryPlaceHostContent(
             capabilitiesForHost(connectionId, isMoonlight, streamDeps, hostFeatures[connectionId], moonlightFacts[connectionId], vendor)
         }
     val autoSummary = remember(context, snapshot.panel) { formatAutoDisplaySummary(context, snapshot.panel) }
-    CompositionLocalProvider(LocalHandheldLibraryContext provides true) {
-        RichAppLibraryScreen(
-            hostId = connectionId,
-            pcName = pcName,
-            items = items,
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
-            onBack = { onIntent(ShellIntent.CloseAppLibrary) },
-            onLaunchApp = { launchLibraryApp(connectionId, it, isMoonlight, snapshot, sources, streamDeps, scope, onIntent) },
-            onCloseApp = { appId, force -> closeLibraryApp(connectionId, appId, force, isMoonlight, sources, scope) },
-            resolveGameEditorUi = { buildGameEditorUi(connectionId, it, snapshot, autoSummary, capabilities, streamDeps) },
-            onGameOverrideChange = { appId, ov -> streamDeps.streamSettings.perGameStore.update(connectionId, appId, ov) },
-            onGameEffectiveChange = { appId, desired ->
-                updateGameEffectiveOverride(connectionId, appId, desired, snapshot.panel, streamDeps)
-            },
-            onResetGameOverride = { streamDeps.streamSettings.perGameStore.reset(connectionId, it) },
-        )
-    }
+    RichAppLibraryScreen(
+        hostId = connectionId,
+        pcName = pcName,
+        items = items,
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        onBack = { onIntent(ShellIntent.CloseAppLibrary) },
+        onLaunchApp = { launchLibraryApp(connectionId, it, isMoonlight, snapshot, sources, streamDeps, scope, onIntent) },
+        onCloseApp = { appId, force -> closeLibraryApp(connectionId, appId, force, isMoonlight, sources, scope) },
+        resolveGameEditorUi = { buildGameEditorUi(connectionId, it, snapshot, autoSummary, capabilities, streamDeps) },
+        onGameOverrideChange = { appId, ov -> streamDeps.streamSettings.perGameStore.update(connectionId, appId, ov) },
+        onGameEffectiveChange = { appId, desired ->
+            updateGameEffectiveOverride(connectionId, appId, desired, snapshot.panel, streamDeps)
+        },
+        onResetGameOverride = { streamDeps.streamSettings.perGameStore.reset(connectionId, it) },
+        viewerCount = activeViewerCount,
+    )
 }
 
 private suspend fun fetchLibraryAppsForHost(

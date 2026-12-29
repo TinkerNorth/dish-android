@@ -31,7 +31,6 @@ import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPlayCardUi
-import com.tinkernorth.dish.ui.kit.DishPlayDestinationPillUi
 import com.tinkernorth.dish.ui.kit.DishPlaySoundActionUi
 import com.tinkernorth.dish.ui.kit.DishPlayTileUi
 import com.tinkernorth.dish.ui.kit.toDishList
@@ -113,25 +112,18 @@ internal fun playCardUiFor(
     val pcName = row.summary.label
     val kindLabel = context.getString(R.string.dish_satellite)
     val address = row.summary.detail.takeIf { it.isNotBlank() }
-    val statusUi = playStatusUiFor(context, facts.status)
+    val baseStatusUi = playStatusUiFor(context, facts.status, pcName = pcName)
+    val liveOverlay = resolvePlayCardLiveOverlay(context, screen, input.linkState, baseStatusUi, isTelevision)
+    val statusUi = liveOverlay.statusUi
     val tailMuted = if (facts.tailSoundOff) context.getString(R.string.dish_sound_off) else null
     val spokenStatus = if (tailMuted != null) "${statusUi.label}, $tailMuted" else statusUi.label
     val where = if (address != null) "$kindLabel, $address" else kindLabel
     val disabledStatusWords = if (facts.tilesEnabled) null else statusUi.label
     val bar = buildPlayCardBarUi(context, pcName, facts, disabledStatusWords)
     val noAppsLine = facts.noAppsLine?.let { resolveNoAppsLineText(context, it, row) }
-    val appsById =
-        buildMap {
-            for (app in rememberedApps) put(app.id, app)
-            screen?.state?.apps?.forEach { put(it.id, it) }
-        }
-
-    val destinationPill =
-        if (!isTelevision && screen?.grant?.granted == true && input.linkState == PlayCardLinkState.ONLINE) {
-            playDestinationPillFor(context, screen.state?.video)
-        } else {
-            null
-        }
+    val appsById = indexPlayCardApps(rememberedApps, screen?.state?.apps)
+    val onTvStatus = if (liveOverlay.active) null else facts.status as? PlayCardStatus.OnTv
+    val showLegacyBar = liveOverlay.liveActions.isEmpty()
 
     return DishPlayCardUi(
         id = row.summary.id,
@@ -140,8 +132,8 @@ internal fun playCardUiFor(
         glyphRes = if (offlineGlyph) R.drawable.ic_satellite_off else R.drawable.ic_satellite,
         address = address,
         status = statusUi,
-        statusPrefix = if (facts.status is PlayCardStatus.OnTv) onTvPrefixFor(context) else null,
-        statusDeviceName = (facts.status as? PlayCardStatus.OnTv)?.tvName,
+        statusPrefix = if (onTvStatus != null) onTvPrefixFor(context) else null,
+        statusDeviceName = onTvStatus?.tvName,
         statusTailMuted = tailMuted,
         spokenCardLabel = "${context.getString(R.string.dish_play)}, $pcName, $where, $spokenStatus",
         tiles =
@@ -158,36 +150,24 @@ internal fun playCardUiFor(
                     )
                 }.toDishList(),
         knownTileNames = knownTileNamesFor(context),
-        soundAction = bar.soundAction,
-        stopAction = bar.stopAction,
-        stopSpokenDescription = bar.stopDescription,
+        soundAction = bar.soundAction.takeIf { showLegacyBar },
+        stopAction = bar.stopAction.takeIf { showLegacyBar },
+        stopSpokenDescription = bar.stopDescription.takeIf { showLegacyBar },
         fixAction = bar.fixAction,
         fixSpokenDescription = bar.fixDescription,
+        liveActions = liveOverlay.liveActions,
         noAppsLine = noAppsLine,
-        destinationPill = destinationPill,
+        destinationPill = liveOverlay.destinationPill,
     )
 }
 
-private fun playDestinationPillFor(
-    context: Context,
-    video: com.tinkernorth.dish.core.model.ScreenPlace?,
-): DishPlayDestinationPillUi =
-    when (video) {
-        is com.tinkernorth.dish.core.model.ScreenPlace.Cast ->
-            DishPlayDestinationPillUi(
-                label = context.getString(R.string.cast_play_on_value, video.name),
-                isCasting = true,
-            )
-        com.tinkernorth.dish.core.model.ScreenPlace.AnotherDevice ->
-            DishPlayDestinationPillUi(
-                label = context.getString(R.string.cast_play_on_value, context.getString(R.string.dish_on_another_device)),
-                isCasting = false,
-            )
-        else ->
-            DishPlayDestinationPillUi(
-                label = context.getString(R.string.cast_play_on_value, context.getString(R.string.dish_this_phone)),
-                isCasting = false,
-            )
+private fun indexPlayCardApps(
+    rememberedApps: List<ScreenApp>,
+    liveApps: List<ScreenApp>?,
+): Map<String, ScreenApp> =
+    buildMap {
+        for (app in rememberedApps) put(app.id, app)
+        liveApps?.forEach { put(it.id, it) }
     }
 
 private fun resolveNoAppsLineText(

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,6 +65,7 @@ fun DishPlayCard(
     onStopClick: () -> Unit,
     onFixClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLiveActionClick: (String) -> Unit = {},
     onDestinationClick: () -> Unit = {},
     hasContextMenu: Boolean = false,
     onResolveMenuItems: (() -> DishList<DishCardMenuItem>)? = null,
@@ -107,6 +107,7 @@ fun DishPlayCard(
             onSoundToggle = onSoundToggle,
             onStopClick = onStopClick,
             onFixClick = onFixClick,
+            onLiveActionClick = onLiveActionClick,
         )
         val menuItems = openMenuItems
         if (menuItems != null) {
@@ -316,59 +317,35 @@ private fun PlayCardActionBar(
     onSoundToggle: () -> Unit,
     onStopClick: () -> Unit,
     onFixClick: () -> Unit,
+    onLiveActionClick: (String) -> Unit,
 ) {
     val fix = ui.fixAction
-    if (fix != null) {
-        DishActionButton(
-            action = fix,
-            onClick = onFixClick,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = DishSpace.s4)
-                    .semantics {
-                        ui.fixSpokenDescription?.let { stateDescription = it }
-                        traversalIndex = CARD_TRAVERSAL_PRIMARY
-                    },
-        )
-        return
-    }
-    val sound = ui.soundAction
-    val stop = ui.stopAction
     when {
-        sound == null && stop == null -> Spacer(modifier = Modifier.height(DishSpace.s2))
-        sound != null && stop != null ->
-            PlaySoundAndStopBar(
-                sound = sound,
-                stop = stop,
-                stopSpokenDescription = ui.stopSpokenDescription,
-                onSoundToggle = onSoundToggle,
-                onStopClick = onStopClick,
-                modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s4),
-            )
-        sound != null ->
-            DishPlaySoundToggleButton(
-                action = sound,
-                onClick = onSoundToggle,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = DishSpace.s4)
-                        .semantics { traversalIndex = CARD_TRAVERSAL_PRIMARY },
-            )
-        stop != null ->
+        fix != null ->
             DishActionButton(
-                action = stop,
-                onClick = onStopClick,
+                action = fix,
+                onClick = onFixClick,
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(top = DishSpace.s4)
                         .semantics {
-                            ui.stopSpokenDescription?.let { stateDescription = it }
+                            ui.fixSpokenDescription?.let { stateDescription = it }
                             traversalIndex = CARD_TRAVERSAL_PRIMARY
                         },
             )
+        ui.liveActions.isNotEmpty() -> PlayCardLiveActionsRow(ui.liveActions, onLiveActionClick)
+        else ->
+            PlayCardLegacyActionBar(ui, onSoundToggle, onStopClick) { sound, stop ->
+                PlaySoundAndStopBar(
+                    sound = sound,
+                    stop = stop,
+                    stopSpokenDescription = ui.stopSpokenDescription,
+                    onSoundToggle = onSoundToggle,
+                    onStopClick = onStopClick,
+                    modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s4),
+                )
+            }
     }
 }
 
@@ -435,7 +412,7 @@ private object PlaySoundStopBarPolicy : MeasurePolicy {
 }
 
 @Composable
-private fun DishPlaySoundToggleButton(
+internal fun DishPlaySoundToggleButton(
     action: DishPlaySoundActionUi,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

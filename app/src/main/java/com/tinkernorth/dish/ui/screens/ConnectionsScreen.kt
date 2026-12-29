@@ -32,21 +32,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishBlockerCard
-import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishEyebrow
-import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishLinearIndeterminateBar
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPinnedPageTitle
-import com.tinkernorth.dish.ui.kit.DishPrimaryButton
-import com.tinkernorth.dish.ui.kit.DishSecondaryButton
-import com.tinkernorth.dish.ui.kit.DishText
-import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
-import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.DishTwoPaneListDetailScaffold
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
@@ -55,13 +48,10 @@ import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
-import com.tinkernorth.dish.ui.kit.dishCompactUpdateFits
 import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
-import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
-import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 /**
@@ -227,45 +217,69 @@ private fun ConnectionsListPane(
     val isTv = LocalIsTelevision.current
     val metrics = currentDishWindowMetrics()
     val compact = metrics.isCompactHeight
-    val shortLabel = ui.hasAnyCards || compact
-    val label = if (shortLabel) R.string.connections_searching else R.string.connections_looking_for_network
-    val scanLabel = if (connectionsScanActive(ui)) stringResource(id = label) else null
-    val inlineScan = compact && showTitle && scanLabel != null
-    val title = stringResource(id = R.string.nav_connections)
-    val pinUpdate = showTitle && !inlineScan && headerAccessory != null && dishCompactUpdateFits(title, DishType.heading)
-    val titlePadding =
-        if (isTv) {
-            Modifier.padding(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL)
-        } else {
-            Modifier.padding(horizontal = metrics.listPanePageInset)
-        }
+    val scanLabelRes = if (ui.hasAnyCards || compact) R.string.connections_searching else R.string.connections_looking_for_network
+    val scanLabel = if (connectionsScanActive(ui)) stringResource(id = scanLabelRes) else null
+    val plan =
+        resolveConnectionsPaneHeaderPlan(
+            title = stringResource(id = R.string.nav_connections),
+            scanLabel = scanLabel,
+            isTv = isTv,
+            compact = compact,
+            showTitle = showTitle,
+            headerAccessory = headerAccessory,
+        )
     Column(modifier = modifier.fillMaxSize()) {
-        if (showTitle) {
-            DishPinnedPageTitle(
-                title = title,
-                compactHeight = compact,
-                compactStyle = DishType.heading,
-                wrapTrailingLabel = inlineScan,
-                modifier = titlePadding,
-            ) {
-                if (inlineScan) {
-                    DishLinearIndeterminateBar(label = scanLabel)
-                } else if (pinUpdate) {
-                    headerAccessory()
-                }
-            }
+        if (showTitle && !plan.foldTitleIntoList) {
+            ConnectionsPinnedHeader(
+                title = plan.title,
+                compact = compact,
+                inlineScan = plan.inlineScan,
+                scanLabel = plan.scanLabel,
+                updateAccessory = plan.pinnedUpdateAccessory,
+                modifier = Modifier.connectionsTitleModifier(isTv, metrics.listPanePageInset),
+            )
         }
         CompositionLocalProvider(LocalConnectionsStandaloneHost provides !showTitle) {
             ConnectionsListContent(
                 ui = ui,
-                scanLabel = scanLabel,
+                scanLabel = plan.scanLabel,
                 listState = listState,
                 compactHeight = compact,
-                showScanBelowTitle = !inlineScan,
-                headerAccessory = if (pinUpdate) null else headerAccessory,
+                showScanBelowTitle = !plan.inlineScan,
+                headerAccessory = plan.listHeaderAccessory,
                 extraBottomPadding = extraBottomPadding,
                 callbacks = callbacks,
+                foldedTitleSpec = plan.foldedSpec,
             )
+        }
+    }
+}
+
+private fun Modifier.connectionsTitleModifier(
+    isTv: Boolean,
+    inset: Dp,
+): Modifier = if (isTv) padding(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL) else padding(horizontal = inset)
+
+@Composable
+private fun ConnectionsPinnedHeader(
+    title: String,
+    compact: Boolean,
+    inlineScan: Boolean,
+    scanLabel: String?,
+    updateAccessory: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    DishPinnedPageTitle(
+        title = title,
+        compactHeight = compact,
+        compactStyle = DishType.heading,
+        wrapTrailingLabel = inlineScan,
+        modifier = modifier,
+    ) {
+        if (inlineScan && scanLabel != null) {
+            DishLinearIndeterminateBar(label = scanLabel)
+        } else if (updateAccessory != null) {
+            updateAccessory()
         }
     }
 }
@@ -280,6 +294,7 @@ private fun ConnectionsListContent(
     headerAccessory: (@Composable () -> Unit)?,
     extraBottomPadding: Dp,
     callbacks: ConnectionsListCallbacks,
+    foldedTitleSpec: ConnectionsFoldedTitleSpec? = null,
 ) {
     val isTv = LocalIsTelevision.current
     val reduceMotion = LocalDishReduceMotion.current
@@ -289,7 +304,7 @@ private fun ConnectionsListContent(
     val canRefresh = !isTv && connectionsCanPullToRefresh(ui)
     val refreshing = !isTv && connectionsPullRefreshIndicatorActive(ui)
     val pullState = rememberPullToRefreshState()
-    if (showScanBelowTitle && scanLabel != null) {
+    if (showScanBelowTitle && scanLabel != null && foldedTitleSpec == null) {
         DishLinearIndeterminateBar(label = scanLabel, modifier = Modifier.connectionsScanBarPadding(isTv, standaloneHost, inset))
     }
     Box(
@@ -301,6 +316,7 @@ private fun ConnectionsListContent(
             verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
             modifier = Modifier.fillMaxSize(),
         ) {
+            connectionsFoldedTitleItem(foldedTitleSpec = foldedTitleSpec, scanLabel = scanLabel)
             item(key = "hdr", contentType = "connections_header") {
                 ConnectionsHeaderBar(
                     showInlineAccessory = headerAccessory != null,
@@ -333,7 +349,7 @@ private fun ConnectionsListContent(
 }
 
 @Stable
-private data class ConnectionsListCallbacks(
+internal data class ConnectionsListCallbacks(
     val onScan: () -> Unit,
     val onAddByAddress: () -> Unit,
     val onAddBluetooth: () -> Unit,
@@ -428,120 +444,6 @@ internal fun ConnectionsCardRow(
         sessionTelemetry = callbacks.sessionTelemetry?.let { leaf -> { leaf(displayCard) } },
         modifier = modifier,
     )
-}
-
-@Composable
-private fun ConnectionsLocalNetworkPrimerCard(
-    localNetworkDenied: Boolean,
-    callbacks: ConnectionsListCallbacks,
-) {
-    val bodyRes = if (localNetworkDenied) R.string.local_network_denied_body else R.string.local_network_primer_body
-    val primaryLabelRes = if (localNetworkDenied) R.string.local_network_open_settings else R.string.action_continue
-    val primaryClick = if (localNetworkDenied) callbacks.onOpenLocalNetworkSettings else callbacks.onGrantLocalNetwork
-    DishCard(bandTone = DishTone.WARNING, modifier = Modifier.tvLeftEdgeOpensDrawer()) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DishIcon(
-                iconRes = R.drawable.ic_satellite,
-                tint = DishTheme.colors.warning,
-                size = DishSize.glyphLg,
-            )
-            DishText(
-                text = stringResource(id = R.string.local_network_primer_title),
-                style = DishType.heading,
-                color = DishTheme.colors.onSurface,
-            )
-            DishText(
-                text = stringResource(id = bodyRes),
-                style = DishType.detail,
-                color = DishTheme.colors.muted,
-            )
-            DishWrapRow(
-                horizontalSpacing = DishSpace.s3,
-                verticalSpacing = DishSpace.s3,
-            ) {
-                DishPrimaryButton(
-                    text = stringResource(id = primaryLabelRes),
-                    onClick = primaryClick,
-                )
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.dish_custom_connection),
-                    onClick = callbacks.onAddByAddress,
-                    iconRes = R.drawable.ic_add,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConnectionsEmptyDiscoveryCanvas(
-    scanning: Boolean,
-    supportsBluetoothHost: Boolean,
-    onGetSatellite: () -> Unit,
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-        modifier = Modifier.fillMaxWidth().tvLeftEdgeOpensDrawer().padding(vertical = DishSpace.s6),
-    ) {
-        DishIcon(
-            iconRes = R.drawable.ic_satellite,
-            tint = DishTheme.colors.muted,
-            size = DishSize.glyphLg,
-        )
-        if (!scanning) {
-            DishText(
-                text = stringResource(id = R.string.connections_no_connections_found_yet),
-                style = DishType.heading,
-                color = DishTheme.colors.onSurface,
-            )
-        }
-        val isTv = LocalIsTelevision.current
-        DishText(
-            text =
-                stringResource(
-                    id =
-                        when {
-                            isTv -> R.string.connections_empty_hint_tv
-                            supportsBluetoothHost -> R.string.connections_discovery_helper
-                            else -> R.string.connections_discovery_helper_no_bt
-                        },
-                ),
-            style = DishType.detail,
-            color = DishTheme.colors.muted,
-        )
-        DishTextButton(
-            text = stringResource(id = R.string.connections_get_satellite),
-            onClick = onGetSatellite,
-        )
-    }
-}
-
-@Composable
-private fun ConnectionsSearchingSectionHeader(
-    activeScan: Boolean,
-    hasResults: Boolean,
-    onGetSatellite: () -> Unit,
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
-        modifier = Modifier.fillMaxWidth().tvLeftEdgeOpensDrawer().padding(top = DishSpace.s2),
-    ) {
-        DishEyebrow(text = stringResource(id = R.string.connections_found_on_network))
-        if (!activeScan && !hasResults) {
-            DishText(
-                text = stringResource(id = R.string.connections_no_new_connections_found),
-                style = DishType.detail,
-                color = DishTheme.colors.muted,
-            )
-            DishTextButton(
-                text = stringResource(id = R.string.connections_get_satellite),
-                onClick = onGetSatellite,
-            )
-        }
-    }
 }
 
 @Composable

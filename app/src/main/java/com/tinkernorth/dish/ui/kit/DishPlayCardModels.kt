@@ -58,6 +58,14 @@ data class DishPlayDestinationPillUi(
 )
 
 @Immutable
+data class DishPlayLiveActionUi(
+    val id: String,
+    val label: String,
+    val filled: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+@Immutable
 data class DishPlayCardUi(
     val id: String,
     val name: String,
@@ -76,6 +84,7 @@ data class DishPlayCardUi(
     val stopSpokenDescription: String? = null,
     val fixAction: DishActionUi? = null,
     val fixSpokenDescription: String? = null,
+    val liveActions: DishList<DishPlayLiveActionUi> = emptyDishList(),
     val noAppsLine: String? = null,
     val destinationPill: DishPlayDestinationPillUi? = null,
 )

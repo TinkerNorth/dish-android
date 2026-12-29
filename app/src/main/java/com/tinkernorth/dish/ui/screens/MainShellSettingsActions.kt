@@ -18,7 +18,7 @@ private class MainShellSettingsCallbacks(
 ) : SettingsNavigationCallbacks {
     override fun openUpdateDownload() = controller.openUpdateDownload()
 
-    override fun openSetupWizard() = controller.deps.nav.toSetupInput()
+    override fun openSetupWizard() = controller.deps.nav.toSetupInput(fromSettings = true)
 
     override fun openHelp() = controller.deps.nav.toHelp()
 

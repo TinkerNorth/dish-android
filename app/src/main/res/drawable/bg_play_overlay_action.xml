@@ -2,22 +2,22 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/dish_primary_fill" />
+            <solid android:color="@color/dish_pad_overlay_active_fill" />
             <stroke
                 android:width="@dimen/tv_focus_ring_width"
-                android:color="@color/dish_primary" />
+                android:color="@color/dish_touch_cursor_reticle" />
             <corners android:radius="@dimen/dish_radius_control" />
         </shape>
     </item>
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/dish_press_wash" />
+            <solid android:color="@color/dish_pad_overlay_active_fill" />
             <corners android:radius="@dimen/dish_radius_control" />
         </shape>
     </item>
     <item android:state_hovered="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/dish_hover_wash" />
+            <solid android:color="@color/dish_play_pill_key_surface" />
             <corners android:radius="@dimen/dish_radius_control" />
         </shape>
     </item>

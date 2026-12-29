@@ -146,6 +146,7 @@ class LaneReceiver {
     bool behind_ = false;
     bool pathLate_ = false;
     bool ended_ = false;
+    uint8_t lastAudioChannels_ = 0;
 
     uint32_t received_ = 0;
     uint64_t totalReceived_ = 0;

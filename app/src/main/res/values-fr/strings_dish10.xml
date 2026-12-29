@@ -32,7 +32,6 @@
     <string name="connections_get_satellite">Obtenir Satellite</string>
     <string name="connections_looking_for_network">Recherche de connexions sur votre réseau…</string>
     <string name="connections_searching">Recherche…</string>
-    <string name="connections_title">Connexions</string>
     <string name="controller_deadzone_left">Zone morte du stick gauche</string>
     <string name="controller_deadzone_right">Zone morte du stick droit</string>
     <string name="controller_off_in_settings">Désactivé dans Paramètres</string>

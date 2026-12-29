@@ -4,6 +4,8 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.lifecycle.SavedStateHandle
+import com.tinkernorth.dish.composer.ShellEntry
+import com.tinkernorth.dish.composer.ShellPlace
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import io.mockk.spyk
@@ -77,5 +79,25 @@ class MainShellNavigationViewModelTest {
         assertEquals(1, remainingPairingSeconds(expiresAtElapsedMs = 10_001L, nowElapsedMs = 10_000L))
         assertEquals(0, remainingPairingSeconds(expiresAtElapsedMs = 10_000L, nowElapsedMs = 10_000L))
         assertEquals(0, remainingPairingSeconds(expiresAtElapsedMs = null, nowElapsedMs = 10_000L))
+    }
+
+    @Test
+    fun `ordered ShellBackStack survives SavedStateHandle recreation and projects detail slots cleanly (B6)`() {
+        val savedState = SavedStateHandle()
+        val first = MainShellNavigationViewModel(savedState)
+        val stack =
+            listOf(
+                ShellEntry.Tab(ShellPlace.HOME),
+                ShellEntry.PcDetail("sat:1", scrollToScreenAndSound = true),
+                ShellEntry.AppLibrary("sat:1"),
+            )
+        first.update { it.projectBackStack(stack) }
+
+        val recreated = MainShellNavigationViewModel(savedState)
+        val restored = recreated.state.value
+        assertEquals(stack, restored.backStack)
+        assertEquals(DishPlace.CONNECTIONS, restored.place)
+        assertEquals("sat:1", restored.selectedConnectionId)
+        assertEquals("sat:1", restored.selectedLibraryConnectionId)
     }
 }

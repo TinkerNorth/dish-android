@@ -5,6 +5,7 @@ package com.tinkernorth.dish.screenshots
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,15 +32,12 @@ import com.tinkernorth.dish.source.sensor.BatteryValidator
 import com.tinkernorth.dish.source.store.BatteryStatusStore
 import com.tinkernorth.dish.source.store.ControllerTypeStore
 import com.tinkernorth.dish.source.store.SlotBindingStore
-import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.main.BatteryUi
-import com.tinkernorth.dish.ui.main.ConfigureBindingsActivity
 import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MainTelemetrySources
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.TouchpadOverlayActivity
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import com.tinkernorth.dish.ui.setup.EXTRA_INPUT_TYPE
 import com.tinkernorth.dish.ui.setup.EXTRA_SLOT_ID
 import com.tinkernorth.dish.ui.setup.INPUT_ONSCREEN
@@ -267,7 +265,11 @@ class DishScreenshots {
     @Test
     fun shot04_connections() {
         seedMixedConnections()
-        ActivityScenario.launch(ConnectionsActivity::class.java).use {
+        val intent =
+            Intent(targetContext, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://connections"))
+        ActivityScenario.launch<MainActivity>(intent).use {
             waitForScanToFinish()
             pushFlow(satellite, "_discoveredServers", emptyList<DiscoveredServer>())
             settle(800)
@@ -279,9 +281,10 @@ class DishScreenshots {
     fun shot05_slot_detail() {
         seedBasicHero()
         val intent =
-            Intent(targetContext, ConfigureBindingsActivity::class.java)
-                .putExtra(ConfigureBindingsActivity.EXTRA_SLOT_ID, WIRED_SLOT)
-        ActivityScenario.launch<ConfigureBindingsActivity>(intent).use {
+            Intent(targetContext, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://bindings/$WIRED_SLOT"))
+        ActivityScenario.launch<MainActivity>(intent).use {
             waitForScanToFinish()
             assertTrue("The wired binding editor should show Gaming PC", await(condition = ::isWiredEditorReady))
             settle()
@@ -299,7 +302,11 @@ class DishScreenshots {
     @Test
     fun shot06_settings() {
         seedBasicHero()
-        ActivityScenario.launch(SettingsActivity::class.java).use {
+        val intent =
+            Intent(targetContext, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://settings"))
+        ActivityScenario.launch<MainActivity>(intent).use {
             settle(1200)
             shoot("06_settings")
         }

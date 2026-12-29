@@ -4,8 +4,10 @@
 package com.tinkernorth.dish.ui.kit
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.IntState
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -17,12 +19,14 @@ import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 
 /**
@@ -39,6 +43,39 @@ class DishBottomChromeClearance(
 
 private val ZeroClearanceState: IntState = mutableIntStateOf(0)
 val ZeroDishBottomChromeClearance: DishBottomChromeClearance = DishBottomChromeClearance(ZeroClearanceState)
+
+/**
+ * Stable layout-phase holder for the measured post-rail, post-cutout inner content canvas width
+ * (LH-AND-09) so `BottomChromeClearanceProvider` never reads the [IntState] during composition.
+ */
+@Stable
+class DishCanvasWidth(
+    private val widthPxState: IntState,
+) {
+    val widthPx: Int get() = widthPxState.intValue
+}
+
+private val UnmeasuredCanvasWidthState: IntState = mutableIntStateOf(0)
+val UnmeasuredDishCanvasWidth: DishCanvasWidth = DishCanvasWidth(UnmeasuredCanvasWidthState)
+
+@Composable
+internal fun rememberInitialCanvasWidthPxState(
+    contentWindowInsets: WindowInsets,
+    railWidth: Dp,
+): MutableIntState {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val metrics = currentDishWindowMetrics()
+    val initialWidthPx =
+        with(density) {
+            val rail = if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) railWidth else 0.dp
+            val insetsPx =
+                contentWindowInsets.getLeft(density, layoutDirection) +
+                    contentWindowInsets.getRight(density, layoutDirection)
+            ((metrics.width - rail).roundToPx() - insetsPx).coerceAtLeast(0)
+        }
+    return remember { mutableIntStateOf(initialWidthPx) }
+}
 
 /**
  * Layout-phase [PaddingValues] that adds [DishBottomChromeClearance.heightPx] to [baseBottom]

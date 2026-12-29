@@ -3,14 +3,16 @@
 
 package com.tinkernorth.dish.integration
 
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.source.store.LeaveBehavior
-import com.tinkernorth.dish.ui.settings.SettingsActivity
+import com.tinkernorth.dish.ui.main.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
@@ -35,9 +37,14 @@ class LeaveSettingIntegrationTest {
 
     private fun canFloat(): Boolean = context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
+    private fun settingsIntent(): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("dish://settings"))
+
     @Test
     fun choosingBackgroundWithNotificationsOffAsksNothing() {
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
             AppSingletons.leaveBehavior.setBehavior(LeaveBehavior.PAUSE)
             AppSingletons.leaveBehavior.setBehavior(LeaveBehavior.BACKGROUND)
 
@@ -51,7 +58,7 @@ class LeaveSettingIntegrationTest {
     @Test
     fun choosingTheTileWithNotificationsOffAsksNothing() {
         assumeTrue("this device has no picture-in-picture", canFloat())
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
             AppSingletons.leaveBehavior.setBehavior(LeaveBehavior.TILE)
 
             Thread.sleep(QUIET_MS)

@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -34,12 +35,9 @@ import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.integration.AppSingletons
 import com.tinkernorth.dish.integration.await
 import com.tinkernorth.dish.integration.shell
-import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
-import com.tinkernorth.dish.ui.main.ConfigureBindingsActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.onboarding.HelpActivity
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -139,11 +137,18 @@ class ScreenAccessibilityAndScalingTest {
     private fun primaryScreens(): List<Pair<String, Intent>> =
         listOf(
             "MainActivity" to Intent(context, MainActivity::class.java),
-            "ConnectionsActivity" to Intent(context, ConnectionsActivity::class.java),
-            "SettingsActivity" to Intent(context, SettingsActivity::class.java),
-            "ConfigureBindingsActivity" to
-                Intent(context, ConfigureBindingsActivity::class.java)
-                    .putExtra(ConfigureBindingsActivity.EXTRA_SLOT_ID, VIRTUAL_SLOT_ID),
+            "ConnectionsRoute" to
+                Intent(context, MainActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse("dish://connections")),
+            "SettingsRoute" to
+                Intent(context, MainActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse("dish://settings")),
+            "EditBindingRoute" to
+                Intent(context, MainActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse("dish://bindings/$VIRTUAL_SLOT_ID")),
             "HelpActivity" to Intent(context, HelpActivity::class.java),
             "DiagnosticsActivity" to Intent(context, DiagnosticsActivity::class.java),
         )

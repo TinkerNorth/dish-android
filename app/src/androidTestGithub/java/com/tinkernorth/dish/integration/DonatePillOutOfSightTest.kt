@@ -4,12 +4,15 @@
 package com.tinkernorth.dish.integration
 
 import android.app.Activity
+import android.content.Intent
 import android.view.View
+import androidx.core.net.toUri
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.common.DRIFT_STEP_MS
-import com.tinkernorth.dish.ui.settings.SettingsActivity
+import com.tinkernorth.dish.ui.main.MainActivity
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +29,10 @@ class DonatePillOutOfSightTest : DirectPadDeviceTest() {
     @Test
     fun settingsDimsCleanlyWithNoFloatingDonatePillAndWakesOnTap() {
         aDirectPadBoundToASatellite()
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        val intent =
+            Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
+                .setData("dish://settings".toUri())
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             assertTrue("the pad should play", await(condition = ::padPlays))
             assertTrue("the screen should dim", scenario.dims())
             assertTrue("the dim should take the status bar away", await { !scenario.showsTheStatusBar() })

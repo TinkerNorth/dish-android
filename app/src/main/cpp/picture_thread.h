@@ -58,6 +58,8 @@ class DecoderEvents {
     std::atomic<bool> formatColorKnown{false};
     std::atomic<bool> formatHdr10{false};
     std::atomic<uint32_t> formatSeq{0};
+    // Immutable per codec run; published before AMediaCodec_start() for race-free PTS recovery.
+    std::atomic<uint32_t> ptsStepUs{16'667U};
     std::atomic<bool> hasFailed{false};
     dish_hot::WorkerWake wake;
 
@@ -194,6 +196,8 @@ class PictureThread {
     uint64_t startAtUs_ = 0;
     uint64_t pauseUs_ = 0;
     std::array<FrameStamp, FED_STAMPS> fedStamps_{};
+    uint32_t targetFps_ = 60;
+    uint64_t lastShowUs_ = 0;
     int64_t targetFrameNs_ = 16'666'667;
     AdpfHintSession adpf_{};
     uint32_t lastConfigSeq_ = 0;

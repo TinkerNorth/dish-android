@@ -10,16 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
@@ -27,6 +25,7 @@ import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
@@ -34,7 +33,6 @@ import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.emptyDishList
-import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -50,6 +48,7 @@ internal data class CastCompanionUi(
     val boundControllerCount: Int,
     val maxControllers: Int,
     val tvTelemetryMode: CastOverlayMode = CastOverlayMode.INTRO,
+    val viewerCount: Int = 1,
     val apps: DishList<PcDetailAppRowUi> = emptyDishList(),
 )
 
@@ -71,21 +70,14 @@ internal data class CastCompanionCallbacks(
  * without pulling video, TV receiver telemetry mode (`POST /api/screen/overlay`), game switching,
  * Pull here, Stop casting, and Close app.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CastCompanionSheet(
     ui: CastCompanionUi,
     callbacks: CastCompanionCallbacks,
 ) {
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = COMPANION_SHEET_VALUES,
-        )
-    ModalBottomSheet(
+    var pendingCloseAppId by remember { mutableStateOf<String?>(null) }
+    DishModalBottomSheet(
         onDismissRequest = callbacks.onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
         containerColor = DishTheme.colors.surfaceFloating,
     ) {
         Column(
@@ -93,7 +85,6 @@ internal fun CastCompanionSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = DishSpace.s8, vertical = DishSpace.s4),
         ) {
             DishEyebrow(text = "${ui.tvName} · ${ui.pcName}")
@@ -113,11 +104,31 @@ internal fun CastCompanionSheet(
                 appId = ui.appId,
                 onPullHere = { closeAndInvoke(callbacks.onDismiss, callbacks.onPullHere) },
                 onStopCasting = { closeAndInvoke(callbacks.onDismiss, callbacks.onStopCasting) },
-                onCloseApp = { id -> closeAndInvoke(callbacks.onDismiss) { callbacks.onCloseApp(id) } },
+                onCloseApp = { id -> pendingCloseAppId = id },
             )
             Spacer(modifier = Modifier.height(DishSpace.s4))
         }
     }
+    val closeId = pendingCloseAppId
+    if (closeId != null) {
+        ConfirmCloseAppDialog(
+            appName = ui.appName,
+            stopsPictureEverywhere = true,
+            viewerCount = ui.viewerCount,
+            onDismiss = { pendingCloseAppId = null },
+            onConfirm = { confirmCastCloseApp(closeId, callbacks) { pendingCloseAppId = null } },
+        )
+    }
+}
+
+private fun confirmCastCloseApp(
+    closeId: String,
+    callbacks: CastCompanionCallbacks,
+    clearPending: () -> Unit,
+) {
+    clearPending()
+    callbacks.onDismiss()
+    callbacks.onCloseApp(closeId)
 }
 
 @Composable
@@ -274,6 +285,3 @@ private fun CastCompanionFooterActions(
 }
 
 private const val MAX_COMPANION_APPS = 6
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val COMPANION_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)

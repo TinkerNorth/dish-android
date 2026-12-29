@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.screen
 
+import android.os.Build
 import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.core.jni.ControllerRepository
@@ -13,6 +14,8 @@ import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS_71
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenTelemetrySnapshot
@@ -93,6 +96,7 @@ internal class PcScreenLinks(
         val salt = held.viewer.saltForThePc() ?: return null
         val panel = device.panel()
         val decoders = device.decoders(panel).filterNot { it.codec in held.spent }
+        val maxAudioCaps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) SOUND_CHANNELS_71 else SOUND_CHANNELS
         return viewerDescriptor(
             port = held.viewer.port,
             salt = salt,
@@ -100,7 +104,8 @@ internal class PcScreenLinks(
             decoders = decoders,
             link = device.link(),
             hasHardwareAes = viewers.hasHardwareAes,
-            audioMaxChannels = device.audioMaxChannels(),
+            audioMaxChannels = maxAudioCaps,
+            audioPreferredChannels = device.audioMaxChannels(),
         )
     }
 
@@ -115,6 +120,10 @@ internal class PcScreenLinks(
         val decoder = device.decoders(panel).firstOrNull { it.codec == codec }
         if (codec != null && decoder == null) return null
         val allowHdr10 = panel.hdr10 && decoder?.hdr10 == true
+        val adaptiveMaxWidth =
+            if (decoder != null) minOf(decoder.maxWidth, maxOf(ADAPTIVE_CEILING_WIDTH, panel.width)) else 0
+        val adaptiveMaxHeight =
+            if (decoder != null) minOf(decoder.maxHeight, maxOf(ADAPTIVE_CEILING_HEIGHT, panel.height)) else 0
         return ViewerOffer(
             hostIp = peer.server.ip,
             pairingKey = peer.pairingKey,
@@ -122,6 +131,8 @@ internal class PcScreenLinks(
             decoderName = decoder?.name.orEmpty(),
             soundBurstFrames = device.soundBurstFrames(),
             allowHdr10 = allowHdr10,
+            maxDecoderWidth = adaptiveMaxWidth,
+            maxDecoderHeight = adaptiveMaxHeight,
         )
     }
 
@@ -302,6 +313,11 @@ class ScreenController
             displayId: String,
         ): ScreenResult = onSession(id) { it.switchStreamDisplay(displayId) }
 
+        suspend fun setStreamAudioRoute(
+            id: String,
+            route: StreamAudioRouteV8,
+        ): ScreenResult = onSession(id) { it.setStreamAudioRoute(route) }
+
         suspend fun setStreamInputPolicy(
             id: String,
             streamId: Long,
@@ -319,6 +335,22 @@ class ScreenController
         ): ScreenResult = onSession(id) { it.setRosterPanicMute(muted) }
 
         suspend fun fetchDisplays(id: String): ScreenAnswer<DisplaysCatalog> = api.displays(id)
+
+        suspend fun refreshDisplays(id: String): ScreenAnswer<DisplaysCatalog> = api.displays(id)
+
+        suspend fun refreshRoster(id: String): ScreenResult = onSession(id, PcScreenSession::refreshRoster)
+
+        fun refreshAllConnected() {
+            for (id in sessions.keys) {
+                scope.launch { refresh(id) }
+            }
+        }
+
+        fun refreshAsync(id: String) {
+            if (sessions.containsKey(id)) {
+                scope.launch { refresh(id) }
+            }
+        }
 
         suspend fun setCastOverlay(
             id: String,
@@ -523,3 +555,6 @@ class ScreenController
             private const val MAX_REMEMBERED_LIBRARY_APPS = 500
         }
     }
+
+private const val ADAPTIVE_CEILING_WIDTH = 3840
+private const val ADAPTIVE_CEILING_HEIGHT = 2160

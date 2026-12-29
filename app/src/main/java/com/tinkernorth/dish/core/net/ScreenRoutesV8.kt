@@ -6,15 +6,21 @@ package com.tinkernorth.dish.core.net
 import com.tinkernorth.dish.core.model.CastOverlayRequestDto
 import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.DisplaysCatalogDto
+import com.tinkernorth.dish.core.model.MultiStreamMetaDto
 import com.tinkernorth.dish.core.model.RosterPanicMuteRequestDto
 import com.tinkernorth.dish.core.model.StreamCreateOffer
 import com.tinkernorth.dish.core.model.StreamCreateReplyDto
 import com.tinkernorth.dish.core.model.StreamCreateRequestDto
 import com.tinkernorth.dish.core.model.StreamInputPolicyRequestDto
 import com.tinkernorth.dish.core.model.StreamMutationOkDto
+import com.tinkernorth.dish.core.model.StreamPatchReplyDto
 import com.tinkernorth.dish.core.model.StreamPatchRequestDto
+import com.tinkernorth.dish.core.model.StreamPatchResult
+import com.tinkernorth.dish.core.model.StreamsRoster
 import com.tinkernorth.dish.core.model.displaysCatalogOf
 import com.tinkernorth.dish.core.model.streamCreateOfferOf
+import com.tinkernorth.dish.core.model.streamPatchResultOf
+import com.tinkernorth.dish.core.model.streamsRosterOf
 import kotlinx.serialization.json.Json
 
 internal fun streamCreateBody(req: StreamCreateRequestDto): String =
@@ -35,6 +41,16 @@ internal fun displaysCatalogAnswer(
     reply: HttpReply,
 ): ScreenAnswer<DisplaysCatalog> = screenAnswerOf(json, reply, DisplaysCatalogDto.serializer(), ::displaysCatalogOf)
 
+internal fun streamsRosterAnswer(
+    json: Json,
+    reply: HttpReply,
+    selfDeviceId: String? = null,
+    selfStreamId: Long? = null,
+): ScreenAnswer<StreamsRoster> =
+    screenAnswerOf(json, reply, MultiStreamMetaDto.serializer()) {
+        streamsRosterOf(it, selfDeviceId = selfDeviceId, selfStreamId = selfStreamId)
+    }
+
 internal fun streamCreateAnswer(
     json: Json,
     reply: HttpReply,
@@ -45,6 +61,18 @@ internal fun streamCreateAnswer(
         body = StreamCreateReplyDto.serializer(),
         acceptCreated = true,
         read = ::streamCreateOfferOf,
+    )
+
+internal fun streamPatchAnswer(
+    json: Json,
+    reply: HttpReply,
+): ScreenAnswer<StreamPatchResult> =
+    screenAnswerWithStatus(
+        json = json,
+        reply = reply,
+        body = StreamPatchReplyDto.serializer(),
+        acceptCreated = false,
+        read = ::streamPatchResultOf,
     )
 
 internal fun mutationOkAnswer(

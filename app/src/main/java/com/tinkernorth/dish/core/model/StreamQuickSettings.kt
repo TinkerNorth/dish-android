@@ -413,18 +413,20 @@ private fun <T> pickKnob(
         else -> globalVal to StreamSettingTier.GLOBAL
     }
 
-/** Classifies which D-103 live reconfiguration path applies between [before] and [after]. */
+/** Classifies which D-103/D-110 live reconfiguration path applies between [before] and [after]. */
 fun classifyLiveReconfigurePath(
     before: StreamQuickSettings,
     after: StreamQuickSettings,
     isMoonlight: Boolean,
+    liveAudioSwitchSupported: Boolean = false,
 ): LiveReconfigurePath {
     val a = before.normalized()
     val b = after.normalized()
     if (a == b) return LiveReconfigurePath.NONE
     val pacingOnly = a.copy(pacing = b.pacing, soundStrategy = b.soundStrategy) == b
     val fastPath1 = a.copy(bitrateMbps = b.bitrateMbps, pacing = b.pacing, soundStrategy = b.soundStrategy) == b
-    val fastPath3KnobsChanged = a.codec != b.codec || a.chroma != b.chroma || a.audioChannels != b.audioChannels
+    val audioRequiresReconnect = a.audioChannels != b.audioChannels && !liveAudioSwitchSupported
+    val fastPath3KnobsChanged = a.codec != b.codec || a.chroma != b.chroma || audioRequiresReconnect
     return when {
         isMoonlight && a.copy(soundStrategy = b.soundStrategy) == b -> LiveReconfigurePath.NONE
         isMoonlight && pacingOnly -> LiveReconfigurePath.FAST_PATH_1_ATOMIC

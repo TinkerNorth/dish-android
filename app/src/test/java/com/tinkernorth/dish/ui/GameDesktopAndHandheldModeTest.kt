@@ -15,17 +15,10 @@ import com.tinkernorth.dish.composer.defaultDesktopTouchStyle
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.SessionMode
-import com.tinkernorth.dish.source.system.GamepadGlyphBrand
-import com.tinkernorth.dish.source.system.LayoutModePreference
-import com.tinkernorth.dish.source.system.glyphBrandForControllerName
 import com.tinkernorth.dish.source.system.isKnownAndroidHandheldHardware
-import com.tinkernorth.dish.source.system.resolveHandheldMode
 import com.tinkernorth.dish.ui.screens.AppLibraryFilter
-import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.appLibraryColumnsFor
 import com.tinkernorth.dish.ui.screens.filterAppLibraryTiles
-import com.tinkernorth.dish.ui.screens.handheldPromptGlyphs
-import com.tinkernorth.dish.ui.screens.stepHandheldPlace
 import com.tinkernorth.dish.ui.setup.FastTrackCompletionAction
 import com.tinkernorth.dish.ui.setup.resolveFastTrackPlan
 import com.tinkernorth.dish.ui.tv.PlayChordEvent
@@ -84,57 +77,12 @@ class GameDesktopAndHandheldModeTest {
     }
 
     @Test
-    fun `HandheldFormFactor detects gaming handhelds, switches prompt glyphs, and steps LB-RB tabs`() {
+    fun `isKnownAndroidHandheldHardware identifies handheld hardware strictly for host telemetry`() {
         assertTrue(isKnownAndroidHandheldHardware("AYN", "Odin2", "odin2"))
         assertTrue(isKnownAndroidHandheldHardware("Retroid", "Pocket 5", "rp5"))
         assertTrue(isKnownAndroidHandheldHardware("Razer", "Razer Edge WiFi", "edge"))
         assertTrue(isKnownAndroidHandheldHardware("Logitech", "GR0006", "gcloud"))
         assertFalse(isKnownAndroidHandheldHardware("Google", "Pixel 9", "tokay"))
-
-        assertTrue(
-            resolveHandheldMode(
-                LayoutModePreference.AUTO,
-                isTelevision = false,
-                isKnownHandheld = true,
-                isLandscapePhoneWithController = false,
-            ),
-        )
-        assertFalse(
-            resolveHandheldMode(
-                LayoutModePreference.AUTO,
-                isTelevision = true,
-                isKnownHandheld = true,
-                isLandscapePhoneWithController = true,
-            ),
-        )
-        assertFalse(
-            resolveHandheldMode(
-                LayoutModePreference.PHONE_TABLET,
-                isTelevision = false,
-                isKnownHandheld = true,
-                isLandscapePhoneWithController = true,
-            ),
-        )
-        assertTrue(
-            resolveHandheldMode(
-                LayoutModePreference.HANDHELD,
-                isTelevision = false,
-                isKnownHandheld = false,
-                isLandscapePhoneWithController = false,
-            ),
-        )
-
-        assertEquals(GamepadGlyphBrand.PLAYSTATION, glyphBrandForControllerName("Sony DualSense Wireless Controller"))
-        assertEquals(GamepadGlyphBrand.NINTENDO, glyphBrandForControllerName("Nintendo Switch Pro Controller"))
-        assertEquals(GamepadGlyphBrand.XBOX, glyphBrandForControllerName("Xbox Wireless Controller"))
-
-        val psPrompts = handheldPromptGlyphs(GamepadGlyphBrand.PLAYSTATION, "Select", "Back", "Details", "Scan")
-        assertEquals("\u00D7", psPrompts[0].glyph)
-        assertEquals("\u25CB", psPrompts[1].glyph)
-
-        assertEquals(DishPlace.CONTROLLERS, stepHandheldPlace(DishPlace.HOME, +1))
-        assertEquals(DishPlace.HOME, stepHandheldPlace(DishPlace.HOME, -1))
-        assertEquals(DishPlace.SETTINGS, stepHandheldPlace(DishPlace.SETTINGS, +1))
     }
 
     @Test
@@ -148,9 +96,9 @@ class GameDesktopAndHandheldModeTest {
         assertEquals(3, filterAppLibraryTiles(apps, AppLibraryFilter.RECENT).size)
         assertEquals(listOf("desktop", "steam"), filterAppLibraryTiles(apps, AppLibraryFilter.LAUNCHERS).map { it.id })
         assertEquals(listOf("hades"), filterAppLibraryTiles(apps, AppLibraryFilter.GAMES).map { it.id })
-        assertEquals(5, appLibraryColumnsFor(isTelevision = true, isHandheld = false, isTablet = false))
-        assertEquals(4, appLibraryColumnsFor(isTelevision = false, isHandheld = true, isTablet = false))
-        assertEquals(2, appLibraryColumnsFor(isTelevision = false, isHandheld = false, isTablet = false))
+        assertEquals(5, appLibraryColumnsFor(isTelevision = true, isTablet = false))
+        assertEquals(4, appLibraryColumnsFor(isTelevision = false, isTablet = true))
+        assertEquals(2, appLibraryColumnsFor(isTelevision = false, isTablet = false))
 
         val fastWithPad = resolveFastTrackPlan(pcSupportsPlay = true, detectedPadName = "DualSense")
         assertEquals(FastTrackCompletionAction.BIND_PAD_AND_START_PLAYING, fastWithPad.primaryAction)

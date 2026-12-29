@@ -62,6 +62,7 @@ fun DishTvPlayLane(
     onStopClick: () -> Unit,
     onFixClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLiveActionClick: (String) -> Unit = {},
     headerFocusRequester: FocusRequester? = null,
     tileFocusRequesterFor: ((index: Int, tileId: String) -> FocusRequester?)? = null,
     actionFocusRequester: FocusRequester? = null,
@@ -70,7 +71,7 @@ fun DishTvPlayLane(
     onActionFocused: (() -> Unit)? = null,
 ) {
     val colors = DishTheme.colors
-    val hasBar = ui.fixAction != null || ui.stopAction != null
+    val hasBar = ui.fixAction != null || ui.stopAction != null || ui.liveActions.isNotEmpty()
     val bottomPadding = if (hasBar) TV_LANE_BOTTOM_WITH_BAR else TV_LANE_INSET
 
     Column(
@@ -120,6 +121,7 @@ fun DishTvPlayLane(
             ui = ui,
             onStopClick = onStopClick,
             onFixClick = onFixClick,
+            onLiveActionClick = onLiveActionClick,
             focusRequester = actionFocusRequester,
             onFocused = onActionFocused,
         )
@@ -306,9 +308,35 @@ private fun TvLaneActionBar(
     ui: DishPlayCardUi,
     onStopClick: () -> Unit,
     onFixClick: () -> Unit,
+    onLiveActionClick: (String) -> Unit,
     focusRequester: FocusRequester?,
     onFocused: (() -> Unit)?,
 ) {
+    if (ui.fixAction == null && ui.liveActions.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(TV_BAR_TOP_GAP))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = TV_BAR_TARGET_HEIGHT),
+        ) {
+            ui.liveActions.forEachIndexed { index, liveAction ->
+                val focusMod =
+                    if (index == 0) {
+                        Modifier
+                            .maybeFocusRequester(focusRequester)
+                            .onFocusChanged { notifyFocused(it, onFocused) }
+                    } else {
+                        Modifier
+                    }
+                DishActionButton(
+                    action = DishActionUi(liveAction.label, filled = liveAction.filled, enabled = liveAction.enabled),
+                    onClick = { onLiveActionClick(liveAction.id) },
+                    modifier = focusMod,
+                )
+            }
+        }
+        return
+    }
     val action = ui.fixAction ?: ui.stopAction ?: return
     val isFix = ui.fixAction != null
     val spokenDesc = if (isFix) ui.fixSpokenDescription else ui.stopSpokenDescription

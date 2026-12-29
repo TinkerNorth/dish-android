@@ -131,7 +131,7 @@ class DishDeepLinkTest {
     }
 
     @Test
-    fun `takeDishDeepLink blocks Recents and recreation replays and clears URI after read`() {
+    fun `takeDishDeepLink blocks Recents and recreation replays and marks consumed without clearing URI`() {
         val uri =
             mockk<Uri> {
                 every { isHierarchical } returns true
@@ -141,28 +141,40 @@ class DishDeepLinkTest {
                 every { queryParameterNames } returns emptySet()
             }
 
+        var freshConsumed = false
         val freshIntent =
             mockk<Intent>(relaxed = true) {
                 every { data } returns uri
                 every { flags } returns 0
+                every { getBooleanExtra(EXTRA_DEEP_LINK_CONSUMED, false) } answers { freshConsumed }
+                every { putExtra(EXTRA_DEEP_LINK_CONSUMED, true) } answers {
+                    freshConsumed = true
+                    this@mockk
+                }
             }
         assertEquals(DishDeepLink.Connections, takeDishDeepLink(freshIntent, isRecreated = false))
-        verify(exactly = 1) { freshIntent.data = null }
+        verify(exactly = 1) { freshIntent.putExtra(EXTRA_DEEP_LINK_CONSUMED, true) }
+        verify(exactly = 0) { freshIntent.data = null }
+        assertNull(takeDishDeepLink(freshIntent, isRecreated = false))
 
         val recreatedIntent =
             mockk<Intent>(relaxed = true) {
                 every { data } returns uri
                 every { flags } returns 0
+                every { getBooleanExtra(EXTRA_DEEP_LINK_CONSUMED, false) } returns false
             }
         assertNull(takeDishDeepLink(recreatedIntent, isRecreated = true))
-        verify(exactly = 1) { recreatedIntent.data = null }
+        verify(exactly = 1) { recreatedIntent.putExtra(EXTRA_DEEP_LINK_CONSUMED, true) }
+        verify(exactly = 0) { recreatedIntent.data = null }
 
         val recentsIntent =
             mockk<Intent>(relaxed = true) {
                 every { data } returns uri
                 every { flags } returns Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY
+                every { getBooleanExtra(EXTRA_DEEP_LINK_CONSUMED, false) } returns false
             }
         assertNull(takeDishDeepLink(recentsIntent, isRecreated = false))
-        verify(exactly = 1) { recentsIntent.data = null }
+        verify(exactly = 1) { recentsIntent.putExtra(EXTRA_DEEP_LINK_CONSUMED, true) }
+        verify(exactly = 0) { recentsIntent.data = null }
     }
 }
