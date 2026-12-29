@@ -341,6 +341,10 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_re
         info.firmware.valid ? static_cast<jint>(info.firmware.featureVersion) : -1,
     };
     env->SetIntArrayRegion(intsOut4, 0, 4, ints);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
     const char* const texts[3] = {
         info.modelName.c_str(),
         info.parserName.c_str(),
@@ -354,10 +358,10 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_re
         }
         env->SetObjectArrayElement(stringsOut3, i, s);
         env->DeleteLocalRef(s);
-    }
-    if (env->ExceptionCheck() != JNI_FALSE) {
-        env->ExceptionClear();
-        return JNI_FALSE;
+        if (env->ExceptionCheck() != JNI_FALSE) {
+            env->ExceptionClear();
+            return JNI_FALSE;
+        }
     }
     return JNI_TRUE;
 }
@@ -397,30 +401,38 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readCa
         usbhost::readCapturedReports(static_cast<int32_t>(deviceId), reports, limit, nowMs);
     if (n == 0) return 0;
     jlong ages[dish_usb::CAPTURE_REPORTS];
-    for (size_t i = 0; i < n; ++i) {
-        ages[i] = static_cast<jlong>(nowMs - reports[i].atMs);
-        const auto len = static_cast<jsize>(reports[i].len);
+    size_t written = 0;
+    for (; written < n; ++written) {
+        ages[written] = static_cast<jlong>(nowMs - reports[written].atMs);
+        const auto len = static_cast<jsize>(reports[written].len);
         jbyteArray arr = env->NewByteArray(len);
         if (arr == nullptr) {
             if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
-            return static_cast<jint>(i);
+            break;
         }
         if (len > 0) {
-            env->SetByteArrayRegion(arr, 0, len, reinterpret_cast<const jbyte*>(reports[i].bytes));
+            env->SetByteArrayRegion(arr, 0, len,
+                                    reinterpret_cast<const jbyte*>(reports[written].bytes));
+            if (env->ExceptionCheck() != JNI_FALSE) {
+                env->DeleteLocalRef(arr);
+                env->ExceptionClear();
+                break;
+            }
         }
-        env->SetObjectArrayElement(reportsOut, static_cast<jsize>(i), arr);
+        env->SetObjectArrayElement(reportsOut, static_cast<jsize>(written), arr);
         env->DeleteLocalRef(arr);
         if (env->ExceptionCheck() != JNI_FALSE) {
             env->ExceptionClear();
-            return static_cast<jint>(i);
+            break;
         }
     }
-    env->SetLongArrayRegion(agesOut, 0, static_cast<jsize>(n), ages);
+    if (written == 0) return 0;
+    env->SetLongArrayRegion(agesOut, 0, static_cast<jsize>(written), ages);
     if (env->ExceptionCheck() != JNI_FALSE) {
         env->ExceptionClear();
         return 0;
     }
-    return static_cast<jint>(n);
+    return static_cast<jint>(written);
 }
 
 JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readDeviceLatency(

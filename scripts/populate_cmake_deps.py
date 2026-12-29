@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import check_source_urls as sources
 
@@ -85,11 +85,18 @@ def _strip_leading_dot_slash(raw_name):
     return raw_name
 
 
+def _reject_absolute_path(raw_name):
+    if raw_name.startswith("/") or PurePosixPath(raw_name).is_absolute() or Path(raw_name).is_absolute():
+        raise ValueError(f"absolute path in archive: {raw_name!r}")
+
+
 def safe_extract_tar_bytes(data, dest_dir):
     """Safely extract tar.gz bytes into dest_dir using PEP 706 data_filter, stripping a single common root dir."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
         members = tf.getmembers()
+        for m in members:
+            _reject_absolute_path(m.name)
         normalized = [
             (m, parts)
             for m in members
@@ -101,6 +108,7 @@ def safe_extract_tar_bytes(data, dest_dir):
         prefix = f"{top}/"
 
         def strip_and_filter(member, dest_path):
+            _reject_absolute_path(member.name)
             try:
                 filtered = tarfile.data_filter(member, dest_path)
             except tarfile.FilterError as exc:
@@ -108,7 +116,8 @@ def safe_extract_tar_bytes(data, dest_dir):
             if filtered is None or not strip_top:
                 return filtered
             cleaned = _strip_leading_dot_slash(filtered.name)
-            if not cleaned or cleaned == top:
+            cleaned_no_slash = cleaned.rstrip("/")
+            if not cleaned_no_slash or cleaned_no_slash == top:
                 return None
             if cleaned.startswith(prefix):
                 filtered = filtered.replace(name=cleaned[len(prefix):])

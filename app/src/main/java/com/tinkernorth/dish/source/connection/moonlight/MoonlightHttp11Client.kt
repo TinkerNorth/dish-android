@@ -16,6 +16,7 @@ import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
+import java.util.Locale
 
 /**
  * A minimal blocking HTTP/1.1 GET spoken over a raw [Socket], one socket per
@@ -277,7 +278,7 @@ internal class MoonlightHttp11Client(
                 if (colon <= 0) {
                     null
                 } else {
-                    line.substring(0, colon).trim().lowercase() to line.substring(colon + 1).trim()
+                    line.substring(0, colon).trim().lowercase(Locale.ROOT) to line.substring(colon + 1).trim()
                 }
             }.toMap()
 
@@ -332,15 +333,18 @@ internal class MoonlightHttp11Client(
         sizeLine
             ?.substringBefore(';')
             ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }
             ?.toLongOrNull(HEX)
-            ?.takeIf { it >= 0L }
 
     private fun drainChunkTrailers(input: InputStream): Boolean {
-        while (true) {
+        var totalBytes = 0
+        repeat(MAX_TRAILER_LINES + 1) {
             val trailer = readLine(input) ?: return false
             if (trailer.isEmpty()) return true
+            totalBytes += trailer.length + 2
+            if (totalBytes > MAX_HEAD_BYTES) return false
         }
+        return false
     }
 
     private fun readLine(input: InputStream): String? {
@@ -410,6 +414,7 @@ internal class MoonlightHttp11Client(
         const val STATUS_LOG_LEN = 64
         const val MAX_HEAD_BYTES = 16 * 1024
         const val MAX_LINE_BYTES = 1024
+        const val MAX_TRAILER_LINES = 64
         const val MAX_BODY_BYTES = 1024 * 1024
         const val MAX_BINARY_BODY_BYTES = 4 * 1024 * 1024
         const val COPY_BUFFER = 16 * 1024

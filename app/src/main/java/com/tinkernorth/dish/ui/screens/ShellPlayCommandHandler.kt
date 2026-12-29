@@ -261,7 +261,12 @@ internal class ShellPlayCommandHandler(
         connectionsUi: ConnectionsUiState,
     ) {
         val mac = viewModels.connections.rememberedMacFor(connectionId) ?: return
-        val ip = knownSatelliteRowForPlay(connectionId, connectionsUi)?.summary?.detail?.let { parseHostPortInput(it)?.host }
+        val ip =
+            knownSatelliteRowForPlay(connectionId, connectionsUi)
+                ?.summary
+                ?.detail
+                ?.substringBefore(" • ")
+                ?.let { parseHostPortInput(it)?.host }
         playSheets?.wakePc(connectionId, mac, ip)
     }
 

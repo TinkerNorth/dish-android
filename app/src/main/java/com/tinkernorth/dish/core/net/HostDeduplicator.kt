@@ -167,7 +167,7 @@ fun parseAuthorityHostPort(raw: String?): AuthorityParseResult {
         isIpv6Literal(trimmed) -> AuthorityParseResult.Accepted(ParsedHostInput(trimmed, explicitPort = null, isIpv6 = true))
         trimmed.count { it == ':' } > 1 -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
         ':' in trimmed -> parseHostColonPortAuthority(trimmed)
-        else -> AuthorityParseResult.Accepted(ParsedHostInput(trimmed, explicitPort = null, isIpv6 = false))
+        else -> validateWithUri(trimmed, trimmed, port = null, isIpv6 = false)
     }
 }
 
@@ -203,12 +203,17 @@ private fun parseHostColonPortAuthority(trimmed: String): AuthorityParseResult {
 private fun validateWithUri(
     authority: String,
     host: String,
-    port: Int,
+    port: Int?,
     isIpv6: Boolean,
 ): AuthorityParseResult {
     val uri = runCatching { URI("http://$authority") }.getOrNull()
-    val uriOk = uri != null && !uri.host.isNullOrEmpty() && uri.port == port
-    return if (uriOk) {
+    val expectedHost = if (isIpv6) "[$host]" else host
+    val cleanComponents =
+        uri != null &&
+            uri.rawPath.isNullOrEmpty() &&
+            listOf(uri.rawUserInfo, uri.rawQuery, uri.rawFragment).all { it == null }
+    val matchesAuthority = uri?.host == expectedHost && uri.port == (port ?: -1)
+    return if (cleanComponents && matchesAuthority) {
         AuthorityParseResult.Accepted(ParsedHostInput(host, explicitPort = port, isIpv6 = isIpv6))
     } else {
         AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)

@@ -15,9 +15,11 @@ import com.tinkernorth.dish.core.net.SatelliteHttpClient
 import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.di.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
@@ -37,6 +39,7 @@ import javax.inject.Singleton
 private const val MAX_BEACON_BYTES = 2048
 private const val DISCOVERY_POLL_MS = 100
 private const val NS_PER_MS = 1_000_000L
+private const val MAX_UDP_PORT = 65_535
 private const val DEFAULT_UDP_PORT = 9876
 private const val DEFAULT_HTTPS_PORT = 9443
 
@@ -86,13 +89,19 @@ internal class UdpSatelliteBroadcastDiscovery(
         port: Int,
         timeoutMs: Int,
     ): List<DiscoveredServer> {
+        if (port !in 0..MAX_UDP_PORT || timeoutMs <= 0) return emptyList()
         val socket = openDiscoverySocket(port) ?: return emptyList()
         onSocketBound?.invoke(socket.localPort)
-        val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { closeQuietly(socket) }
+        // A child Job completes immediately on caller cancellation (unlike parent invokeOnCompletion),
+        // closing the socket from the cancelling thread so blocking socket.receive() unblocks at once.
+        val cancelWatch = Job(currentCoroutineContext().job)
+        cancelWatch.invokeOnCompletion { cause -> if (cause != null) closeQuietly(socket) }
         try {
-            return receiveBeacons(socket, timeoutMs)
+            val results = receiveBeacons(socket, timeoutMs)
+            currentCoroutineContext().ensureActive()
+            return results
         } finally {
-            cancelHandle.dispose()
+            cancelWatch.complete()
             closeQuietly(socket)
         }
     }
@@ -117,7 +126,7 @@ internal class UdpSatelliteBroadcastDiscovery(
         val packet = DatagramPacket(buf, buf.size)
         val seenIps = LinkedHashSet<String>()
         val results = mutableListOf<DiscoveredServer>()
-        while (currentCoroutineContext().isActive && System.nanoTime() < deadlineNs) {
+        while (currentCoroutineContext().isActive && deadlineNs - System.nanoTime() > 0L) {
             packet.length = buf.size
             val received = receivePacket(socket, packet)
             if (received == ReceiveResult.CLOSED) break

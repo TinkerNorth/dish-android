@@ -260,6 +260,25 @@ class DiscoveryGatewayTest {
             assertEquals("127.0.0.1", found.single().ip)
         }
 
+    @Test
+    fun udpBroadcastDiscoveryReturnsEmptyOnInvalidPortAndCancelsPromptlyWhileBlocked() =
+        runBlocking(Dispatchers.IO) {
+            val boundLatch = CountDownLatch(1)
+            val discovery = UdpSatelliteBroadcastDiscovery { boundLatch.countDown() }
+            assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = -1, timeoutMs = 100))
+            assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = 70_000, timeoutMs = 100))
+            assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = 0, timeoutMs = 0))
+
+            val startNs = System.nanoTime()
+            val scanJob = launch { discovery.discover(port = 0, timeoutMs = 5_000) }
+            assertTrue("UDP discovery socket should bind", boundLatch.await(2, TimeUnit.SECONDS))
+            scanJob.cancel()
+            scanJob.join()
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            assertTrue(scanJob.isCancelled)
+            assertTrue("Cancellation should close socket promptly, took ${elapsedMs}ms", elapsedMs < 1_000L)
+        }
+
     private class FakeSatelliteBroadcastDiscovery(
         private val entered: CompletableDeferred<Unit>? = null,
         private val cancelled: AtomicBoolean = AtomicBoolean(false),

@@ -13024,8 +13024,6 @@ HSPLcom/tinkernorth/dish/composer/HostInputs;->getFeatures()Ljava/util/Map;
 HSPLcom/tinkernorth/dish/composer/HostInputs;->getMotionBackend()Ljava/util/Map;
 Lcom/tinkernorth/dish/composer/HostTelemetryStore;
 HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;-><clinit>()V
-HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;-><init>(Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/core/jni/ControllerRepository;Lkotlinx/serialization/json/Json;Lkotlinx/coroutines/CoroutineScope;)V
-HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;-><init>(Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/core/jni/ControllerRepository;Lkotlinx/serialization/json/Json;Lkotlinx/coroutines/CoroutineScope;Lkotlinx/coroutines/CoroutineDispatcher;J)V
 HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;->buildTelemetryFlow$app(Lkotlinx/coroutines/CoroutineDispatcher;)Lkotlinx/coroutines/flow/Flow;
 Lcom/tinkernorth/dish/composer/HostTelemetryStore$Companion;
 HSPLcom/tinkernorth/dish/composer/HostTelemetryStore$Companion;-><init>()V
@@ -13987,7 +13985,6 @@ HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;-><init>(Lcom/tinkernorth/dis
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->access$getBroadcastDiscovery$p(Lcom/tinkernorth/dish/core/net/DiscoveryGateway;)Lcom/tinkernorth/dish/core/net/SatelliteBroadcastDiscovery;
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->access$getDiscoveryMutex$p(Lcom/tinkernorth/dish/core/net/DiscoveryGateway;)Lkotlinx/coroutines/sync/Mutex;
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->access$getMdns$p(Lcom/tinkernorth/dish/core/net/DiscoveryGateway;)Lcom/tinkernorth/dish/source/connection/MdnsDiscovery;
-HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->discoverServers(IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 Lcom/tinkernorth/dish/core/net/DiscoveryGateway$Companion;
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway$Companion;-><init>()V
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -14025,15 +14022,6 @@ Lcom/tinkernorth/dish/core/net/DishProtocolCompat;
 HSPLcom/tinkernorth/dish/core/net/DishProtocolCompat;->$values()[Lcom/tinkernorth/dish/core/net/DishProtocolCompat;
 HSPLcom/tinkernorth/dish/core/net/DishProtocolCompat;-><clinit>()V
 HSPLcom/tinkernorth/dish/core/net/DishProtocolCompat;-><init>(Ljava/lang/String;I)V
-Lcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;
-HSPLcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;-><init>()V
-HSPLcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;->discover(II)Ljava/lang/String;
-HSPLcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;->resetCancellation()V
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt;-><clinit>()V
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt;->json$lambda$0(Lkotlinx/serialization/json/JsonBuilder;)Lkotlin/Unit;
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt;->parseServers(Ljava/lang/String;)Ljava/util/List;
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt$$ExternalSyntheticLambda0;-><init>()V
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt$$ExternalSyntheticLambda0;->invoke(Ljava/lang/Object;)Ljava/lang/Object;
 Lcom/tinkernorth/dish/core/net/PinPolicy;
 Lcom/tinkernorth/dish/core/net/PinPolicy$Standard;
 HSPLcom/tinkernorth/dish/core/net/PinPolicy$Standard;-><clinit>()V
@@ -14969,7 +14957,6 @@ HSPLcom/tinkernorth/dish/source/connection/HeartbeatCount;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/connection/HeartbeatCount;-><init>(IJJ)V
 Lcom/tinkernorth/dish/source/connection/HeartbeatReader;
 HSPLcom/tinkernorth/dish/source/connection/HeartbeatReader;-><clinit>()V
-HSPLcom/tinkernorth/dish/source/connection/HeartbeatReader;-><init>(Lcom/tinkernorth/dish/composer/ConnectionCoordinator;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/core/jni/ControllerRepository;Lkotlinx/serialization/json/Json;)V
 HSPLcom/tinkernorth/dish/source/connection/HeartbeatReader;->countsFor(Ljava/util/Set;)Ljava/util/Map;
 Lcom/tinkernorth/dish/source/connection/MdnsDiscovery;
 HSPLcom/tinkernorth/dish/source/connection/MdnsDiscovery;-><clinit>()V
