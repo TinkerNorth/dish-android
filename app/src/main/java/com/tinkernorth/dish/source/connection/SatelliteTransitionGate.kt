@@ -266,7 +266,10 @@ internal class SatelliteTransitionGate {
         synchronized(lock) {
             if (id in _closedByThePerson.value || id in _staleSatelliteIds.value) return false
             val diag = _diagnostics.value[id]
-            if (diag?.identityChanged == true || diag?.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED) return false
+            val nonRetriableClose =
+                diag?.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED ||
+                    diag?.closeReason == SatelliteConnection.CLOSE_REASON_KICKED
+            if (diag?.identityChanged == true || nonRetriableClose) return false
             val jobs = pendingRetries.remove(id)
             if (jobs.isNullOrEmpty()) return false
             jobs.forEach { it.cancel() }

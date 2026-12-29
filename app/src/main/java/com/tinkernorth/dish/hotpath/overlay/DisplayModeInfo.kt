@@ -53,7 +53,14 @@ internal fun preferredDisplayModeIdForFps(
         return preferredSameResolutionModeId(modes, current, targetFps, currentPreferredModeId)
     }
     if (modes.isEmpty()) return 0
-    val pool = resolutionPoolFor(modes, current, maxOf(requestedWidth, requestedHeight), minOf(requestedWidth, requestedHeight))
+    val pool =
+        resolutionPoolFor(
+            modes = modes,
+            current = current,
+            wideTargetW = maxOf(requestedWidth, requestedHeight),
+            wideTargetH = minOf(requestedWidth, requestedHeight),
+            targetFps = targetFps,
+        )
     val hdrPool = filterByHdrPreference(pool, preferHdr10)
     val chosen = chooseModeForFps(hdrPool, current, targetFps) ?: return 0
     return resolveModeIdKeepingPreference(chosen.modeId, current.modeId, currentPreferredModeId)
@@ -67,17 +74,8 @@ private fun preferredSameResolutionModeId(
 ): Int {
     if (targetFps == null || targetFps <= 0) return highestRefreshRateModeId(modes, current, currentPreferredModeId)
     val sameRes = modes.filter { it.width == current.width && it.height == current.height }
-    val matched =
-        sameRes
-            .minByOrNull { abs(it.refreshRate - targetFps.toFloat()) }
-            ?.takeIf { abs(it.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ }
-    if (matched != null) {
-        if (abs(current.refreshRate - matched.refreshRate) <= REFRESH_RATE_EPSILON_HZ) {
-            return resolveModeIdKeepingPreference(current.modeId, current.modeId, currentPreferredModeId)
-        }
-        return matched.modeId
-    }
-    return highestRefreshRateModeId(modes, current, currentPreferredModeId)
+    val chosen = chooseModeForFps(sameRes, current, targetFps) ?: return 0
+    return resolveModeIdKeepingPreference(chosen.modeId, current.modeId, currentPreferredModeId)
 }
 
 private fun resolveModeIdKeepingPreference(
@@ -94,10 +92,23 @@ private fun resolutionPoolFor(
     current: DisplayModeInfo,
     wideTargetW: Int,
     wideTargetH: Int,
+    targetFps: Int?,
 ): List<DisplayModeInfo> {
-    val exact = modes.filter { it.wideWidth == wideTargetW && it.wideHeight == wideTargetH }
-    if (exact.isNotEmpty()) return exact
     val targetArea = wideTargetW.toLong() * wideTargetH.toLong()
+    val sameRes = modes.filter { it.width == current.width && it.height == current.height }
+    val exact = modes.filter { it.wideWidth == wideTargetW && it.wideHeight == wideTargetH }
+    // Never downgrade a higher-resolution display (e.g. 4K60 TV) to 1080p for a 1080p60 stream:
+    // hardware upscaling avoids HDMI modeset blackouts and AAudio disconnects (RES-9). Only step
+    // down when the stream asks for a higher refresh rate than the current resolution supports.
+    if (current.pixelArea > targetArea && sameRes.isNotEmpty()) {
+        val sameResMaxFps = sameRes.maxOf(DisplayModeInfo::refreshRate)
+        val needsLowerResForHigherFps =
+            targetFps != null &&
+                targetFps > sameResMaxFps + REFRESH_RATE_EPSILON_HZ &&
+                exact.any { it.refreshRate >= targetFps.toFloat() - REFRESH_RATE_EPSILON_HZ }
+        if (!needsLowerResForHigherFps) return sameRes
+    }
+    if (exact.isNotEmpty()) return exact
     val canUpscale = targetArea > current.pixelArea
     if (canUpscale) {
         val larger = modes.filter { it.wideWidth >= wideTargetW && it.wideHeight >= wideTargetH }
@@ -105,7 +116,6 @@ private fun resolutionPoolFor(
         val bestArea = targetPool.maxOf(DisplayModeInfo::pixelArea)
         return targetPool.filter { it.pixelArea == bestArea }
     }
-    val sameRes = modes.filter { it.width == current.width && it.height == current.height }
     return sameRes.ifEmpty { modes }
 }
 
@@ -124,17 +134,21 @@ private fun chooseModeForFps(
 ): DisplayModeInfo? {
     if (pool.isEmpty()) return null
     val currentInPool = pool.firstOrNull { it.modeId == current.modeId }
-    // Avoid forcing an HDMI display-mode renegotiation between fractional and integer rates
-    // (e.g. 59.94 Hz vs 60.00 Hz) when the current mode already matches resolution, HDR, and
-    // is within REFRESH_RATE_EPSILON_HZ of the target rate.
     val matchedTarget =
         if (targetFps != null && targetFps > 0) {
-            if (currentInPool != null && abs(currentInPool.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ) {
-                currentInPool
-            } else {
+            val targetHz = targetFps.toFloat()
+            val exactInteger =
                 pool
-                    .minByOrNull { abs(it.refreshRate - targetFps.toFloat()) }
-                    ?.takeIf { abs(it.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ }
+                    .minByOrNull { abs(it.refreshRate - targetHz) }
+                    ?.takeIf { abs(it.refreshRate - targetHz) <= EXACT_REFRESH_RATE_EPSILON_HZ }
+            when {
+                currentInPool != null && abs(currentInPool.refreshRate - targetHz) <= EXACT_REFRESH_RATE_EPSILON_HZ -> currentInPool
+                exactInteger != null -> exactInteger
+                currentInPool != null && abs(currentInPool.refreshRate - targetHz) <= REFRESH_RATE_EPSILON_HZ -> currentInPool
+                else ->
+                    pool
+                        .minByOrNull { abs(it.refreshRate - targetHz) }
+                        ?.takeIf { abs(it.refreshRate - targetHz) <= REFRESH_RATE_EPSILON_HZ }
             }
         } else {
             null
@@ -150,3 +164,7 @@ private fun chooseModeForFps(
 
 // Panels report rates as floats (59.96, 60.0); require a clear gap so float noise can't trigger a switch.
 private const val REFRESH_RATE_EPSILON_HZ = 1f
+
+// Exact integer match tolerance (e.g. 60.000004 Hz vs fractional 59.94006 Hz) so 60.00 Hz streams
+// eliminate 1-frame-per-16.7s judder beats on Android TV / Shield (LIVE-AND-4).
+private const val EXACT_REFRESH_RATE_EPSILON_HZ = 0.025f

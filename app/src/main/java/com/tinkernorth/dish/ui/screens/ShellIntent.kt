@@ -175,6 +175,11 @@ sealed interface ShellIntent {
         val connectionId: String,
     ) : ShellIntent
 
+    data class PlayLiveAction(
+        val connectionId: String,
+        val actionId: String,
+    ) : ShellIntent
+
     data class OpenAppLibrary(
         val connectionId: String,
     ) : ShellIntent

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.core.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /** Canonical Protocol v8 input control policy (Errata §1.5.B). */
 enum class InputControlMode(
@@ -24,7 +25,7 @@ fun InputControlMode.nextCycle(): InputControlMode =
         InputControlMode.VIEW_ONLY -> InputControlMode.INTERACTIVE
     }
 
-/** Canonical Protocol v8 per-stream audio route (Errata §1.5.B). */
+/** Canonical Protocol v8 per-stream audio route (100-reconciled §1.1). */
 enum class StreamAudioRouteV8(
     val wire: String,
 ) {
@@ -44,6 +45,43 @@ fun soundRouteToV8AudioRoute(route: SoundRoute): StreamAudioRouteV8 =
         SoundRoute.ONE_DEVICE -> StreamAudioRouteV8.DEVICE_ONLY
         SoundRoute.OFF -> StreamAudioRouteV8.OFF
     }
+
+/** Canonical snake_case reasons why a separate screen cannot be opened (100-reconciled §1.1). */
+enum class SeparateScreenReason(
+    val wire: String,
+) {
+    DRIVER_NOT_INSTALLED("driver_not_installed"),
+    DRIVER_OUTDATED("driver_outdated"),
+    DRIVER_UNHEALTHY("driver_unhealthy"),
+    LIMIT_REACHED("limit_reached"),
+    OS_UNSUPPORTED("os_unsupported"),
+    SINGLE_DISPLAY_ONLY("single_display_only"),
+}
+
+fun separateScreenReasonOf(wire: String?): SeparateScreenReason? {
+    val clean = wire?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    return SeparateScreenReason.entries.firstOrNull { it.wire.equals(clean, ignoreCase = true) }
+}
+
+/** 6-state virtual display driver version state (100-reconciled §1.1: both CURRENT & NEWER are ready). */
+enum class DriverVersionState(
+    val wire: String,
+) {
+    CURRENT("current"),
+    OUTDATED("outdated"),
+    NEWER("newer"),
+    NOT_INSTALLED("notInstalled"),
+    UNHEALTHY("unhealthy"),
+    UNKNOWN("unknown"),
+    ;
+
+    val isReady: Boolean get() = this == CURRENT || this == NEWER
+}
+
+fun driverVersionStateOf(wire: String?): DriverVersionState {
+    val clean = wire?.trim()?.takeIf(String::isNotEmpty) ?: return DriverVersionState.UNKNOWN
+    return DriverVersionState.entries.firstOrNull { it.wire.equals(clean, ignoreCase = true) } ?: DriverVersionState.UNKNOWN
+}
 
 /** Canonical Protocol v8 Cast receiver telemetry overlay mode (`POST /api/screen/overlay`). */
 enum class CastOverlayMode(
@@ -88,20 +126,45 @@ data class DisplaySourceInfo(
     val refreshHz: Int = 0,
     val hdr10: Boolean = false,
     val active: Boolean = false,
+    val attachCount: Int = 0,
 )
 
 data class VirtualDisplayDriverInfo(
     val available: Boolean = false,
     val driverName: String? = null,
+    val version: String? = null,
+    val bundledVersion: String? = null,
+    val versionState: DriverVersionState = DriverVersionState.UNKNOWN,
     val maxVirtualDisplays: Int = 0,
     val activeVirtualDisplays: Int = 0,
+    val maxDisplays: Int = 0,
 ) {
-    val canCreateVirtual: Boolean get() = available && activeVirtualDisplays < maxVirtualDisplays
+    val effectiveMaxDisplays: Int get() = maxOf(maxVirtualDisplays, maxDisplays)
+    val isVersionReady: Boolean
+        get() = versionState.isReady || (versionState == DriverVersionState.UNKNOWN && available)
+    val canCreateVirtual: Boolean
+        get() = available && isVersionReady && activeVirtualDisplays < effectiveMaxDisplays
 }
 
 data class DisplaysCatalog(
     val displays: List<DisplaySourceInfo> = emptyList(),
     val virtualDisplayDriver: VirtualDisplayDriverInfo = VirtualDisplayDriverInfo(),
+    val canStartSeparateScreen: Boolean = virtualDisplayDriver.canCreateVirtual,
+    val unavailableReason: SeparateScreenReason? = null,
+)
+
+data class SessionSummaryInfo(
+    val displayId: String,
+    val displayLabel: String,
+    val displayKind: String = "physical",
+    val activeAppId: String? = null,
+    val activeAppName: String? = null,
+    val viewerCount: Int = 0,
+    val joinable: Boolean = true,
+    val isOwn: Boolean = false,
+    val hasAudio: Boolean = false,
+    val includesCast: Boolean = false,
+    val castTargetName: String? = null,
 )
 
 data class MultiStreamMeta(
@@ -109,6 +172,11 @@ data class MultiStreamMeta(
     val callerRole: String = "guest",
     val panicMuted: Boolean = false,
     val virtualDisplayDriver: VirtualDisplayDriverInfo = VirtualDisplayDriverInfo(),
+    val canStartSeparateScreen: Boolean = false,
+    val separateScreenReason: SeparateScreenReason? = null,
+    val capturedAudioChannels: Int? = null,
+    val activeStreamCount: Int = 0,
+    val otherActiveVideoStreams: Int = 0,
 ) {
     val isAdmin: Boolean get() = callerRole.equals("admin", ignoreCase = true)
 }
@@ -131,6 +199,9 @@ data class ActiveStreamInfo(
     val inputMode: InputControlMode = InputControlMode.VIEW_ONLY,
     val isSelf: Boolean = false,
     val videoSummary: String = "",
+    val hasVideo: Boolean = true,
+    val hasAudio: Boolean = false,
+    val audioChannels: Int = SOUND_CHANNELS,
 )
 
 data class RosterMemberInfo(
@@ -145,12 +216,23 @@ data class RosterMemberInfo(
     val videoSummary: String = "",
 )
 
+data class StreamsRoster(
+    val epoch: Long = 0,
+    val meta: MultiStreamMeta = MultiStreamMeta(),
+    val capacity: StreamCapacity = StreamCapacity(),
+    val displays: List<DisplaySourceInfo> = emptyList(),
+    val streams: List<ActiveStreamInfo> = emptyList(),
+    val roster: List<RosterMemberInfo> = emptyList(),
+    val sessions: List<SessionSummaryInfo> = emptyList(),
+)
+
 internal data class MultiStreamParsed(
     val meta: MultiStreamMeta,
     val capacity: StreamCapacity,
     val displays: List<DisplaySourceInfo>,
     val streams: List<ActiveStreamInfo>,
     val roster: List<RosterMemberInfo>,
+    val sessions: List<SessionSummaryInfo>,
 )
 
 data class StreamCreateOffer(
@@ -162,9 +244,13 @@ data class StreamCreateOffer(
     val video: StreamVideo? = null,
     val hasSound: Boolean = false,
     val audioChannels: Int = SOUND_CHANNELS,
+    val capturedChannels: Int? = null,
     val soundStrategy: HostSoundStrategy? = null,
     val reportEveryFrames: Int? = null,
     val maxFrameBytes: Int? = null,
+    val fastPath: Int = 2,
+    val displayId: String? = null,
+    val inputPolicy: InputControlMode? = null,
 ) {
     fun toScreenStream(viewer: ViewerDto): ScreenStream? {
         val cipher =
@@ -184,6 +270,7 @@ data class StreamCreateOffer(
             video = video,
             hasSound = hasSound,
             audioChannels = audioChannels.takeIf { it == SOUND_CHANNELS_51 || it == SOUND_CHANNELS_71 } ?: SOUND_CHANNELS,
+            capturedChannels = capturedChannels?.takeIf { it > 0 },
             reportEveryFrames = reportEvery,
             maxFrameBytes = maxBytes,
             soundStrategy = soundStrategy,
@@ -198,6 +285,20 @@ data class StreamCreateOffer(
         const val U32_MAX = 0xFFFF_FFFFL
     }
 }
+
+/** Parsed response of `PATCH /api/screen/streams/:id` (100-reconciled §1.1: `fastPath` 1|2|3 + optional rotated stream). */
+data class StreamPatchResult(
+    val fastPath: Int = 1,
+    val streamId: Long = 0,
+    val video: StreamVideo? = null,
+    val hasSound: Boolean = false,
+    val audioChannels: Int = SOUND_CHANNELS,
+    val capturedChannels: Int? = null,
+    val soundStrategy: HostSoundStrategy? = null,
+    val displayId: String? = null,
+    val inputPolicy: InputControlMode? = null,
+    val rotatedOffer: StreamCreateOffer? = null,
+)
 
 private fun isValidStreamHex(
     length: Int,
@@ -235,6 +336,7 @@ data class VirtualDisplayDriverDto(
     val versionState: String? = null,
     val inDriverEncode: Boolean = false,
     val maxRefreshHz: Int = 0,
+    val maxDisplays: Int = 0,
 )
 
 @Serializable
@@ -242,8 +344,33 @@ data class DisplaysCatalogDto(
     val epoch: Long = 0,
     val maxVirtualDisplays: Int = 0,
     val activeVirtualDisplays: Int = 0,
+    val canCreateSeparateScreen: Boolean? = null,
+    val canStartSeparateScreen: Boolean? = null,
+    val virtualDisplayUnavailableReason: String? = null,
+    val separateScreenReason: String? = null,
     val displays: List<DisplaySourceDto> = emptyList(),
     val virtualDisplayDriver: VirtualDisplayDriverDto = VirtualDisplayDriverDto(),
+)
+
+@Serializable
+data class SessionActiveAppDto(
+    val id: String = "",
+    val name: String = "",
+    val state: String = "",
+)
+
+@Serializable
+data class SessionSummaryDto(
+    val displayId: String = "",
+    val displayLabel: String = "",
+    val displayKind: String = "physical",
+    val activeApp: SessionActiveAppDto? = null,
+    val viewerCount: Int = 0,
+    val joinable: Boolean = true,
+    val isOwn: Boolean = false,
+    val hasAudio: Boolean = false,
+    val includesCast: Boolean = false,
+    val castTargetName: String? = null,
 )
 
 @Serializable
@@ -270,13 +397,29 @@ data class ActiveStreamInfoDto(
 
 @Serializable
 data class MultiStreamMetaDto(
+    val epoch: Long = 0,
+    val supported: Boolean = true,
+    val callerRole: String? = null,
     val maxStreams: Int = 1,
     val maxCastLanes: Int = 0,
     val maxVirtualDisplays: Int = 0,
     val activeVirtualDisplays: Int = 0,
+    val activeStreamCount: Int? = null,
+    val activeViewerCount: Int? = null,
+    val activeVideoStreams: Int? = null,
+    val otherActiveVideoStreams: Int? = null,
+    val canJoinActiveStream: Boolean? = null,
+    val canCreateSeparateScreen: Boolean? = null,
+    val canStartSeparateScreen: Boolean? = null,
+    val canCreateVirtualDisplay: Boolean? = null,
+    val hasUnusedPhysicalDisplay: Boolean? = null,
+    val separateScreenReason: String? = null,
+    val virtualDisplayUnavailableReason: String? = null,
+    val capturedAudioChannels: Int? = null,
     val panicMutedGuests: Boolean = false,
     val streams: List<ActiveStreamInfoDto> = emptyList(),
     val displays: List<DisplaySourceDto> = emptyList(),
+    val sessions: List<SessionSummaryDto> = emptyList(),
 )
 
 @Serializable
@@ -286,6 +429,28 @@ data class StreamCreateReplyDto(
     val port: Int = 0,
     val salt: String = "",
     val viewerTag: String = "",
+    val aead: String? = null,
+    val reportEveryFrames: Int? = null,
+    val maxFrameBytes: Int? = null,
+    val audioChannels: Int? = null,
+    val capturedChannels: Int? = null,
+    val fastPath: JsonElement? = null,
+    val displayId: String? = null,
+    val inputPolicy: String? = null,
+)
+
+@Serializable
+data class StreamPatchReplyDto(
+    val ok: Boolean = false,
+    val fastPath: JsonElement? = null,
+    val stream: ActiveStreamInfoDto? = null,
+    val audioChannels: Int? = null,
+    val capturedChannels: Int? = null,
+    val displayId: String? = null,
+    val inputPolicy: String? = null,
+    val port: Int? = null,
+    val salt: String? = null,
+    val viewerTag: String? = null,
     val aead: String? = null,
     val reportEveryFrames: Int? = null,
     val maxFrameBytes: Int? = null,

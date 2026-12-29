@@ -25,6 +25,8 @@ class WaitingCodec {
     virtual const std::string& name() const = 0;
     virtual uint32_t steps() const = 0;
     virtual bool start(uint32_t step, ANativeWindow* window) = 0;
+    // Optional sink for out-of-band output-format changes (API 24-27 Adaptive Playback).
+    virtual void attachEvents(DecoderEvents* /*events*/) noexcept {}
     // Until an input is free. NONE once the codec has failed or was halted, and from then on.
     virtual int32_t waitForInput() = 0;
     // Until an output is ready. Its index is NONE where waitForInput would be.

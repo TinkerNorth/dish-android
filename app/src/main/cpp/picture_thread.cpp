@@ -35,6 +35,7 @@ PictureThread::PictureThread(DecoderLink& link, ViewerCounters& counters, const 
                              PictureConfigMailbox* const config)
     : link_(link), counters_(counters), clock_(clock), windows_(windows),
       decoder_(std::move(decoder)), ladder_(ladder), config_(config),
+      targetFps_(std::max<uint32_t>(targetFps, 1U)),
       targetFrameNs_(NS_PER_SECOND / static_cast<int64_t>(std::max(targetFps, MIN_ADPF_FPS))) {}
 
 PictureThread::~PictureThread() { stop(); }
@@ -113,6 +114,7 @@ void PictureThread::applyConfig() noexcept {
     pacingMode_ = cfg.pacing;
     hdrOverride_ = cfg.hdrOverride;
     if (cfg.targetFps > 0U) {
+        targetFps_ = cfg.targetFps;
         decoder_->setFrameRate(static_cast<int32_t>(cfg.targetFps));
         targetFrameNs_ =
             NS_PER_SECOND / static_cast<int64_t>(std::max<uint32_t>(cfg.targetFps, MIN_ADPF_FPS));
@@ -184,19 +186,25 @@ void PictureThread::showNewest() noexcept {
     bool isLast = false;
     bool isNews = false;
     // In Balanced / Smooth pacing modes, allow a single extra frame to present cleanly when only
-    // 2 outputs are queued together, while dropping any deeper backlog to keep latency bounded.
+    // 2 outputs are queued together AND the previous presentation was not too recent (< 55% of a
+    // frame period), preventing BufferQueue latch back-pressure stalls on compressed Wi-Fi bursts.
     const size_t pacedKeepTail =
         pacingMode_ == PacingMode::Smooth ? 2U : (pacingMode_ == PacingMode::Balanced ? 1U : 0U);
+    const uint64_t framePeriodUs = 1'000'000ULL / std::max<uint32_t>(targetFps_, 60U);
+    const uint64_t minPacedGapUs = (framePeriodUs * 55ULL) / 100ULL;
     while (!isLast) {
         DecoderOutput next;
         isLast = !events_.outputs.tryPop(next);
-        const bool show =
-            output.isPicture &&
-            (isLast || (pacedKeepTail > 0U && events_.outputs.depth() < pacedKeepTail));
         const uint64_t beforeReleaseUs = output.isPicture ? clock_.nowUs() : 0U;
+        const bool burstCompressed = lastShowUs_ != 0U && beforeReleaseUs >= lastShowUs_ &&
+                                     beforeReleaseUs - lastShowUs_ < minPacedGapUs;
+        const bool allowPacedIntermediate =
+            pacedKeepTail > 0U && events_.outputs.depth() < pacedKeepTail && !burstCompressed;
+        const bool show = output.isPicture && (isLast || allowPacedIntermediate);
         isFine = decoder_->release(output.index, show) && isFine;
         if (output.isPicture) {
             const uint64_t now = clock_.nowUs();
+            if (show) lastShowUs_ = now;
             const FrameStamp& stamp = fedStamps_[output.frame % FED_STAMPS];
             const uint32_t decodeUs = stamp.frame == output.frame && beforeReleaseUs >= stamp.fedUs
                                           ? static_cast<uint32_t>(std::min<uint64_t>(
@@ -345,6 +353,7 @@ void PictureThread::startDecoder() noexcept {
 void PictureThread::stopDecoder() noexcept {
     decoder_->stop();
     running_ = false;
+    lastShowUs_ = 0;
     counters_.decoderRunning.store(false, std::memory_order_relaxed);
     lastJudgedReady_ = 0;
     load_.startOver();

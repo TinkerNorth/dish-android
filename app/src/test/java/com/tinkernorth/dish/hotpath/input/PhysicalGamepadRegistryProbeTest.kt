@@ -302,6 +302,81 @@ class PhysicalGamepadRegistryProbeTest {
         assertFalse(replaced.getValue(11).transitioning)
     }
 
+    private fun sampleGamepadFacts(): InputDeviceClassificationFacts =
+        InputDeviceClassificationFacts(
+            id = 12,
+            name = "Xbox Wireless Controller",
+            sources = InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK,
+            isVirtual = false,
+            isExternal = true,
+            vendorId = 0x045E,
+            productId = 0x0B13,
+            hasJoystickMotionRange = true,
+            hasTvOrFunctionKeys = false,
+            hasStartOrShoulderKeys = true,
+            isTelevision = true,
+        )
+
+    @Test
+    fun `isPhysicalGamepadDevice preserves real pads handhelds and retro D-pad controllers`() {
+        val base = sampleGamepadFacts()
+        assertTrue(isPhysicalGamepadDevice(base))
+        assertTrue(isPhysicalGamepadDevice(base.copy(name = "Odin Controller", isExternal = false, isTelevision = false)))
+        assertTrue(
+            isPhysicalGamepadDevice(
+                base.copy(
+                    name = "8BitDo Zero 2 gamepad",
+                    sources = InputDevice.SOURCE_GAMEPAD,
+                    hasJoystickMotionRange = false,
+                    hasStartOrShoulderKeys = true,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `isPhysicalGamepadDevice rejects Shield virtual remotes and 0-axis TV remotes`() {
+        val base = sampleGamepadFacts()
+        assertFalse(isPhysicalGamepadDevice(base.copy(isVirtual = true)))
+        assertFalse(isPhysicalGamepadDevice(base.copy(id = -1)))
+        assertFalse(isPhysicalGamepadDevice(base.copy(vendorId = 0x18D1, productId = 0x0100)))
+        assertFalse(isPhysicalGamepadDevice(base.copy(name = "virtual-search")))
+        assertFalse(isPhysicalGamepadDevice(base.copy(name = "shield-ask-remote")))
+        assertFalse(isPhysicalGamepadDevice(base.copy(name = "virtual-remote")))
+        assertFalse(isPhysicalGamepadDevice(base.copy(name = "CEC Input")))
+        assertFalse(isPhysicalGamepadDevice(base.copy(name = "HDMI-CEC Bridge")))
+        assertFalse(
+            isPhysicalGamepadDevice(
+                base.copy(
+                    name = "SHIELD Remote",
+                    sources = InputDevice.SOURCE_GAMEPAD,
+                    isExternal = false,
+                    hasJoystickMotionRange = false,
+                ),
+            ),
+        )
+        assertFalse(
+            isPhysicalGamepadDevice(
+                base.copy(
+                    name = "Living Room Remote",
+                    sources = InputDevice.SOURCE_GAMEPAD,
+                    hasJoystickMotionRange = false,
+                    hasTvOrFunctionKeys = true,
+                ),
+            ),
+        )
+        assertFalse(
+            isPhysicalGamepadDevice(
+                base.copy(
+                    name = "Media Remote",
+                    sources = InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_KEYBOARD,
+                    hasJoystickMotionRange = false,
+                    hasStartOrShoulderKeys = false,
+                ),
+            ),
+        )
+    }
+
     private companion object {
         const val PAD_ID = 7
         const val SURFACE_ID = 31

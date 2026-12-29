@@ -32,7 +32,6 @@
     <string name="connections_get_satellite">Satellite holen</string>
     <string name="connections_looking_for_network">Suche nach Verbindungen in deinem Netzwerk…</string>
     <string name="connections_searching">Suche läuft…</string>
-    <string name="connections_title">Verbindungen</string>
     <string name="controller_deadzone_left">Totzone linker Stick</string>
     <string name="controller_deadzone_right">Totzone rechter Stick</string>
     <string name="controller_off_in_settings">In Einstellungen aus</string>

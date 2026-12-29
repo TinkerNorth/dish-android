@@ -270,10 +270,17 @@ class GamepadActivityHost(
         return consume
     }
 
-    fun onWindowFocusChanged(hasFocus: Boolean) {
-        padTouchpad.onWindowFocusChanged(hasFocus)
+    fun onWindowFocusChanged(
+        hasFocus: Boolean,
+        preserveWindowFedPads: Boolean = false,
+    ) {
+        if (hasFocus || !preserveWindowFedPads) {
+            padTouchpad.onWindowFocusChanged(hasFocus)
+        }
         if (!hasFocus) {
-            releaseWindowFedPads()
+            if (!preserveWindowFedPads) {
+                releaseWindowFedPads()
+            }
             return
         }
         if (performanceHintsApplied) return

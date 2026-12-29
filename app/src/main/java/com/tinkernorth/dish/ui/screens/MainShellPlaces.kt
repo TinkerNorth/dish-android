@@ -4,14 +4,21 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
@@ -27,6 +34,9 @@ import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.resolveCurrentSlotId
+import com.tinkernorth.dish.ui.theme.DishTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun SessionBarLeaf(
@@ -34,6 +44,11 @@ internal fun SessionBarLeaf(
     compact: Boolean,
     onIntent: (ShellIntent) -> Unit,
 ) {
+    val controller = sources.controller
+    val isEditingBinding by remember(controller) {
+        controller.state.map { it.editingBindingSlotId != null }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    if (isEditingBinding) return
     val context = LocalContext.current
     val playState by sources.play.state.collectAsStateWithLifecycle()
     val micState by sources.micIndicator.state.collectAsStateWithLifecycle()
@@ -80,124 +95,55 @@ internal fun ShellPlaceRouter(
     sources: MainShellComposeSources,
     onIntent: (ShellIntent) -> Unit,
 ) {
-    if (navState.editingBindingSlotId != null) {
-        EditBindingPlaceHost(
-            sources = sources,
-            navState = navState,
-            onIntent = onIntent,
-        )
-        return
-    }
+    val isEditingBinding = navState.editingBindingSlotId != null
     val libraryConnectionId = navState.selectedLibraryConnectionId
-    if (libraryConnectionId != null) {
-        AppLibraryPlaceHost(
-            connectionId = libraryConnectionId,
-            sources = sources,
-            onIntent = onIntent,
-        )
-        return
-    }
-    DishRetainedTabHost(activePlace = place) { targetPlace ->
-        val listState = listStateFor(targetPlace)
-        when (targetPlace) {
-            DishPlace.HOME ->
-                HomePlaceHost(
-                    sources = sources,
-                    listState = listState,
-                    compactUpdateSlot = compactUpdateSlot,
-                    onIntent = onIntent,
-                )
-            DishPlace.CONTROLLERS ->
-                ControllersPlaceHost(
-                    sources = sources,
+    val hasFullScreenOverlay = isEditingBinding || libraryConnectionId != null
+    Box(modifier = Modifier.fillMaxSize()) {
+        val baseModifier =
+            if (hasFullScreenOverlay) {
+                Modifier.fillMaxSize().focusProperties { canFocus = false }.semantics { hideFromAccessibility() }
+            } else {
+                Modifier.fillMaxSize()
+            }
+        Box(modifier = baseModifier) {
+            DishRetainedTabHost(activePlace = place) { targetPlace ->
+                RetainedTabPlaceHost(
+                    targetPlace = targetPlace,
+                    listState = listStateFor(targetPlace),
                     navState = navState,
-                    listState = listState,
-                    compactUpdateSlot = compactUpdateSlot,
-                    onIntent = onIntent,
-                )
-            DishPlace.CONNECTIONS ->
-                ConnectionsPlaceHost(
                     sources = sources,
-                    selectedConnectionId = navState.selectedConnectionId,
-                    listState = listState,
                     compactUpdateSlot = compactUpdateSlot,
                     onIntent = onIntent,
                 )
-            DishPlace.SETTINGS ->
-                SettingsPlaceHost(
-                    settingsViewModel = sources.viewModels.settings,
-                    listState = listState,
-                    compactUpdateSlot = compactUpdateSlot,
-                    onIntent = onIntent,
-                )
+            }
+        }
+        if (isEditingBinding) {
+            Box(modifier = Modifier.fillMaxSize().background(DishTheme.colors.background)) {
+                EditBindingPlaceHost(sources = sources, navState = navState, onIntent = onIntent)
+            }
+        } else if (libraryConnectionId != null) {
+            Box(modifier = Modifier.fillMaxSize().background(DishTheme.colors.background)) {
+                AppLibraryPlaceHost(connectionId = libraryConnectionId, sources = sources, onIntent = onIntent)
+            }
         }
     }
 }
 
 @Composable
-private fun HomePlaceHost(
-    sources: MainShellComposeSources,
+private fun RetainedTabPlaceHost(
+    targetPlace: DishPlace,
     listState: LazyListState,
+    navState: ShellNavigationState,
+    sources: MainShellComposeSources,
     compactUpdateSlot: (@Composable () -> Unit)?,
     onIntent: (ShellIntent) -> Unit,
 ) {
-    val context = LocalContext.current
-    val mainVm = sources.viewModels.main
-    val connVm = sources.viewModels.connections
-    val mainUi by mainVm.structuralUiState.collectAsStateWithLifecycle()
-    val connUi by connVm.ui.collectAsStateWithLifecycle()
-    val hostFeatures by sources.hostFeatures.state.collectAsStateWithLifecycle()
-    val micPermissionGranted by sources.viewModels.detail.micPermissionGranted
-        .collectAsStateWithLifecycle()
-    val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
-    val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
-    val networkBlocked by sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()
-    val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
-    val rowsById = remember(rows) { rows.associateBy { it.slot.id } }
-    val playCards = rememberHomePlayCards(context, sources, connUi, hostFeatures)
-    val bindingCards =
-        remember(context, rows, hostFeatures, micPermissionGranted) {
-            rows
-                .mapNotNull { row ->
-                    val features = row.slot.boundConnectionId?.let { hostFeatures[it] }
-                    bindingCardUiFrom(context, row, hostFeatures = features, micPermissionGranted = micPermissionGranted)
-                }.toDishList()
-        }
-    val availableControllers =
-        remember(context, rows) {
-            availableControllerRows(rows).map { controllerCardUiFrom(context, it) }.toDishList()
-        }
-    val availableConnections = remember(context, connUi, rowsById) { availableConnectionCards(context, connUi, rowsById) }
-    val homeUi =
-        homeScreenUiFor(
-            playCards,
-            bindingCards,
-            availableControllers,
-            availableConnections,
-            connUi,
-            needsLocalNetwork,
-            deniedLocalNetwork,
-            networkBlocked,
-        )
-    val resolveBindingMenu =
-        remember(context, mainVm, sources.hostFeatures) {
-            { slotId: String -> resolveBindingMenuForSlot(context, mainVm, sources.hostFeatures, slotId) }
-        }
-    HomeScreen(
-        ui = homeUi,
-        listState = listState,
-        onIntent = { onIntent(mapHomeIntent(it)) },
-        headerAccessory = compactUpdateSlot,
-        cards =
-            HomeCardCallbacks(
-                controllerCardActions(mainVm, rowsById, onIntent),
-                connectionCardActions(connVm, onIntent),
-                resolveBindingMenu,
-                rememberResolvePlayMenu(context, sources),
-                { id -> ControllerBatteryLeaf(id, rowsById[id], mainVm) },
-                { id -> BindingRateLeaf(id, rowsById[id], mainVm) },
-            ),
-    )
+    when (targetPlace) {
+        DishPlace.HOME -> HomePlaceHost(sources, listState, compactUpdateSlot, onIntent)
+        DishPlace.CONTROLLERS -> ControllersPlaceHost(sources, navState, listState, compactUpdateSlot, onIntent)
+        DishPlace.CONNECTIONS -> ConnectionsPlaceHost(sources, navState.selectedConnectionId, listState, compactUpdateSlot, onIntent)
+        DishPlace.SETTINGS -> SettingsPlaceHost(sources.viewModels.settings, listState, compactUpdateSlot, onIntent)
+    }
 }
 
 @Composable
@@ -413,7 +359,7 @@ private fun SettingsPlaceHost(
     )
 }
 
-private fun resolveBindingMenuForSlot(
+internal fun resolveBindingMenuForSlot(
     context: Context,
     mainVm: MainViewModel,
     hostFeatures: SatelliteHostFeaturesStore,

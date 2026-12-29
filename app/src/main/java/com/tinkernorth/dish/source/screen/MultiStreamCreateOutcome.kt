@@ -3,10 +3,10 @@
 
 package com.tinkernorth.dish.source.screen
 
+import com.tinkernorth.dish.composer.reconcileV8ScreenStateCore
 import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
-import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
@@ -23,6 +23,8 @@ data class MultiStreamCreateOutcome(
     val result: ScreenResult,
     val maxVirtualDisplays: Int = 0,
     val fallbackDisplayId: String? = null,
+    val installedVersion: String? = null,
+    val bundledVersion: String? = null,
 )
 
 internal fun buildStreamCreateRequest(
@@ -67,32 +69,15 @@ internal fun screenResultForFailure(answer: ScreenAnswer<*>): ScreenResult =
         ScreenAnswer.NothingPlayable -> ScreenResult.NOTHING_PLAYABLE
         ScreenAnswer.Unreachable -> ScreenResult.UNREACHABLE
         is ScreenAnswer.VirtualDisplayLimitReached -> ScreenResult.VIRTUAL_DISPLAY_LIMIT_REACHED
+        is ScreenAnswer.SessionStartedByOther -> ScreenResult.SESSION_STARTED_BY_OTHER
+        is ScreenAnswer.VirtualDisplayDriverOutdated -> ScreenResult.VIRTUAL_DISPLAY_DRIVER_OUTDATED
+        ScreenAnswer.TakeoverRequiresAdmin -> ScreenResult.TAKEOVER_REQUIRES_ADMIN
+        ScreenAnswer.Forbidden -> ScreenResult.FORBIDDEN
         ScreenAnswer.EncoderCapacityExhausted -> ScreenResult.ENCODER_CAPACITY_EXHAUSTED
         is ScreenAnswer.Refused -> ScreenResult.REFUSED
     }
 
-/**
- * Reconciles `GET /api/screen` state against a live Protocol v8 stream opened via
- * `POST /api/screen/streams` (whose `port`/`salt`/`viewerTag` offer lives only in the `201` reply
- * while `GET /api/screen` lists the stream under `multiStream.streams` with top-level `stream=null`).
- */
 internal fun reconcileV8ScreenState(
     state: ScreenState,
     activeV8Stream: ScreenStream?,
-): Pair<ScreenState, ScreenStream?> {
-    if (activeV8Stream == null) return state to null
-    if (state.stream != null) return state to null
-    val stillLive = state.streams.any { it.id == activeV8Stream.id }
-    if (!stillLive) return state to null
-    val markedStreams = state.streams.map { if (it.id == activeV8Stream.id) it.copy(isSelf = true) else it }
-    val markedRoster = state.roster.map { if (it.streamId == activeV8Stream.id) it.copy(isSelf = true) else it }
-    val effectiveVideo = if (activeV8Stream.video != null) ScreenPlace.Here else state.video
-    val merged =
-        state.copy(
-            video = effectiveVideo,
-            stream = activeV8Stream,
-            streams = markedStreams,
-            roster = markedRoster,
-        )
-    return merged to activeV8Stream
-}
+): Pair<ScreenState, ScreenStream?> = reconcileV8ScreenStateCore(state, activeV8Stream)

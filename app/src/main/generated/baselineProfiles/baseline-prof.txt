@@ -25579,7 +25579,6 @@ PLcom/tinkernorth/dish/ui/connections/ConnectionBlockerDescriptor;->getId()Ljava
 PLcom/tinkernorth/dish/ui/connections/ConnectionBlockerDescriptor;->getTitleArg()Ljava/lang/String;
 PLcom/tinkernorth/dish/ui/connections/ConnectionBlockerDescriptor;->getTitleRes()I
 PLcom/tinkernorth/dish/ui/connections/ConnectionBlockerDescriptor;->getTone()Lcom/tinkernorth/dish/ui/kit/DishTone;
-Lcom/tinkernorth/dish/ui/connections/ConnectionsActivity_GeneratedInjector;
 Lcom/tinkernorth/dish/ui/connections/ConnectionsBlockerFeed;
 HSPLcom/tinkernorth/dish/ui/connections/ConnectionsBlockerFeed;-><clinit>()V
 HSPLcom/tinkernorth/dish/ui/connections/ConnectionsBlockerFeed;-><init>(Landroid/content/Context;Lcom/tinkernorth/dish/source/system/NetworkStateObserver;Lcom/tinkernorth/dish/source/system/BluetoothAdapterStateObserver;Lcom/tinkernorth/dish/source/system/BluetoothPermissionStateObserver;Lcom/tinkernorth/dish/source/store/BluetoothPermissionBannerStore;Lcom/tinkernorth/dish/source/bluetooth/BluetoothGamepadRegistry;Lcom/tinkernorth/dish/repository/ConnectionStore;Lkotlinx/coroutines/CoroutineScope;)V
@@ -27255,7 +27254,6 @@ PLcom/tinkernorth/dish/ui/main/ConfigUiState;->getTypeOptions()Ljava/util/List;
 PLcom/tinkernorth/dish/ui/main/ConfigUiState;->isBluetoothHost()Z
 PLcom/tinkernorth/dish/ui/main/ConfigUiState;->isDirty()Z
 PLcom/tinkernorth/dish/ui/main/ConfigUiState;->isMoonlightHost()Z
-Lcom/tinkernorth/dish/ui/main/ConfigureBindingsActivity_GeneratedInjector;
 Lcom/tinkernorth/dish/ui/main/ConfigureBindingsApplier;
 HSPLcom/tinkernorth/dish/ui/main/ConfigureBindingsApplier;-><clinit>()V
 HSPLcom/tinkernorth/dish/ui/main/ConfigureBindingsApplier;-><init>(Landroid/content/Context;Lkotlinx/coroutines/CoroutineScope;Lcom/tinkernorth/dish/composer/ConnectionCoordinator;Lcom/tinkernorth/dish/source/usb/PhysicalPadSources;Lcom/tinkernorth/dish/source/store/SlotToggleStores;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;)V
@@ -28599,10 +28597,8 @@ PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsCardRow$lambd
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsCardRow$lambda$3$0(Lcom/tinkernorth/dish/ui/screens/ConnectionCardCallbacks;Lcom/tinkernorth/dish/ui/kit/DishPcCardUi;)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsCardRow$lambda$7(Lcom/tinkernorth/dish/ui/kit/DishPcCardUi;ZLcom/tinkernorth/dish/ui/screens/ConnectionCardCallbacks;Landroidx/compose/ui/Modifier;IILandroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsCardRow(Lcom/tinkernorth/dish/ui/kit/DishPcCardUi;ZLcom/tinkernorth/dish/ui/screens/ConnectionCardCallbacks;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
-PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsEmptyDiscoveryCanvas(ZZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsHeaderBar$lambda$0$1(Lcom/tinkernorth/dish/ui/screens/ConnectionsHeaderActionsUi;Lcom/tinkernorth/dish/ui/screens/ConnectionsListCallbacks;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsHeaderBar(ZZLcom/tinkernorth/dish/ui/screens/ConnectionsHeaderActionsUi;Lkotlin/jvm/functions/Function2;Lcom/tinkernorth/dish/ui/screens/ConnectionsListCallbacks;Landroidx/compose/runtime/Composer;I)V
-PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsListContent-au3_HiA(Lcom/tinkernorth/dish/ui/screens/ConnectionsScreenUi;Ljava/lang/String;Landroidx/compose/foundation/lazy/LazyListState;ZZLkotlin/jvm/functions/Function2;FLcom/tinkernorth/dish/ui/screens/ConnectionsListCallbacks;Landroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsListContent_au3_HiA$lambda$0$0$0$0(Ljava/lang/String;Landroidx/compose/foundation/lazy/LazyListState;Landroidx/compose/foundation/lazy/LazyItemScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsListContent_au3_HiA$lambda$0$0$0$1(ZLcom/tinkernorth/dish/ui/kit/DishWindowMetrics;Lcom/tinkernorth/dish/ui/screens/ConnectionsScreenUi;Lkotlin/jvm/functions/Function2;Lcom/tinkernorth/dish/ui/screens/ConnectionsListCallbacks;Landroidx/compose/foundation/lazy/LazyItemScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsListContent_au3_HiA$lambda$0$0$0$2(Lcom/tinkernorth/dish/ui/screens/ConnectionBlockerUi;)Ljava/lang/Object;
@@ -28612,7 +28608,6 @@ PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsListPane--b7W
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsListPane__b7W0Lw$lambda$0(Lkotlin/jvm/functions/Function2;Landroidx/compose/foundation/layout/RowScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsListPane__b7W0Lw$lambda$1(Lcom/tinkernorth/dish/ui/screens/ConnectionsScreenUi;Ljava/lang/String;Landroidx/compose/foundation/lazy/LazyListState;FLcom/tinkernorth/dish/ui/screens/ConnectionsListCallbacks;Landroidx/compose/foundation/layout/BoxScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsScreen-RZLgG4U(Lcom/tinkernorth/dish/ui/screens/ConnectionsScreenUi;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function4;Landroidx/compose/ui/Modifier;Landroidx/compose/foundation/lazy/LazyListState;ZFLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;IIII)V
-PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsSearchingSectionHeader(ZZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsSinglePaneBody-jIwJxvA(Lcom/tinkernorth/dish/ui/screens/ConnectionsScreenUi;Landroidx/compose/foundation/lazy/LazyListState;ZFLkotlin/jvm/functions/Function2;Lcom/tinkernorth/dish/ui/screens/ConnectionsListCallbacks;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsSinglePaneBody_jIwJxvA$lambda$0$0(ZLandroidx/compose/animation/AnimatedContentTransitionScope;)Landroidx/compose/animation/ContentTransform;
 PLcom/tinkernorth/dish/ui/screens/ConnectionsScreenKt;->ConnectionsSinglePaneBody_jIwJxvA$lambda$1(Lkotlin/jvm/functions/Function4;Lcom/tinkernorth/dish/ui/screens/ConnectionsScreenUi;Landroidx/compose/foundation/lazy/LazyListState;ZFLkotlin/jvm/functions/Function2;Lcom/tinkernorth/dish/ui/screens/ConnectionsListCallbacks;Landroidx/compose/animation/AnimatedContentScope;Ljava/lang/String;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
@@ -29153,7 +29148,6 @@ PLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;->$r8$lambda$BQ3qJj7O9wy1xkvs5
 HSPLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;->$r8$lambda$MW9F5c_A6Uexo5dxP5reu5q-6h8(Lcom/tinkernorth/dish/ui/kit/DishWindowMetrics;Lcom/tinkernorth/dish/ui/screens/DishPlace;Lcom/tinkernorth/dish/ui/kit/DishUpdateChipUi;Landroidx/compose/material3/SnackbarHostState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;->$r8$lambda$fdUJOeCUXsdJjDWd2tzyiHPxahc(Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 HSPLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;-><clinit>()V
-HSPLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;->BottomChromeClearanceProvider(Landroidx/compose/runtime/MutableIntState;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;->DishAppChrome$lambda$0$1$0(Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 HSPLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;->DishAppChrome$lambda$0$1$1(Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 HSPLcom/tinkernorth/dish/ui/screens/DishNavChromeKt;->DishAppChrome$lambda$0$1(Lcom/tinkernorth/dish/ui/kit/DishWindowMetrics;Lcom/tinkernorth/dish/ui/screens/DishPlace;Lcom/tinkernorth/dish/ui/kit/DishUpdateChipUi;Landroidx/compose/material3/SnackbarHostState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
@@ -29267,7 +29261,6 @@ HSPLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;-><init>(Landroid/cont
 PLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;->access$anyPadFeaturesFor(Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;Ljava/util/Map;)Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$AnyPadFeatureFlags;
 PLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;->access$buildUi(Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$PrefsSlice;Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$InputAndDiagSlice;Lcom/tinkernorth/dish/source/update/UpdateNoticeStatus;Lcom/tinkernorth/dish/source/controllerdb/ControllerDbStatus;Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$AnyPadFeatureFlags;)Lcom/tinkernorth/dish/ui/screens/SettingsScreenUi;
 PLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;->anyPadFeaturesFor(Ljava/util/Map;)Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$AnyPadFeatureFlags;
-PLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;->buildUi(Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$PrefsSlice;Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$InputAndDiagSlice;Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$StreamAndLayoutSlice;Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel$StatusAndPadSlice;)Lcom/tinkernorth/dish/ui/screens/SettingsScreenUi;
 HSPLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;->buildUiFlow$app(Lkotlinx/coroutines/CoroutineDispatcher;)Lkotlinx/coroutines/flow/Flow;
 HSPLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;->cachedTileSupport_delegate$lambda$0(Lcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;)Lcom/tinkernorth/dish/source/system/TileSupport;
 HSPLcom/tinkernorth/dish/ui/screens/DishSettingsViewModel;->getCachedTileSupport()Lcom/tinkernorth/dish/source/system/TileSupport;
@@ -29471,7 +29464,6 @@ PLcom/tinkernorth/dish/ui/screens/HomeIntent$OpenBinding;->getSlotId()Ljava/lang
 PLcom/tinkernorth/dish/ui/screens/HomeIntent$RefreshConnections;-><clinit>()V
 PLcom/tinkernorth/dish/ui/screens/HomeIntent$RefreshConnections;-><init>()V
 Lcom/tinkernorth/dish/ui/screens/HomeInventoryKt;
-HSPLcom/tinkernorth/dish/ui/screens/HomeInventoryKt;->availableConnectionCards(Landroid/content/Context;Lcom/tinkernorth/dish/ui/connections/ConnectionsUiState;Ljava/util/Map;)Ljava/util/List;
 HSPLcom/tinkernorth/dish/ui/screens/HomeInventoryKt;->availableControllerRows(Ljava/util/List;)Ljava/util/List;
 HSPLcom/tinkernorth/dish/ui/screens/HomeInventoryKt;->connectionRank(Lcom/tinkernorth/dish/composer/ConnectionSummary;Ljava/util/Map;)I
 Lcom/tinkernorth/dish/ui/screens/HomeInventoryKt$WhenMappings;
@@ -29658,7 +29650,6 @@ HSPLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellChromeAndConte
 HSPLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellChromeAndContentLeaf$lambda$7$1(Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;Lkotlin/reflect/KFunction;Landroidx/compose/runtime/State;Lcom/tinkernorth/dish/ui/screens/DishPlace;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 HSPLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellChromeAndContentLeaf$lambda$7(Lcom/tinkernorth/dish/ui/kit/DishUpdateChipUi;Lkotlin/jvm/functions/Function0;Lcom/tinkernorth/dish/ui/screens/MainShellController;Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;Lkotlin/reflect/KFunction;Landroidx/compose/runtime/State;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellChromeAndContentLeaf$lambda$8(Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;Lkotlinx/coroutines/flow/StateFlow;ILandroidx/compose/runtime/Composer;I)Lkotlin/Unit;
-HSPLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellChromeAndContentLeaf(Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;Lkotlinx/coroutines/flow/StateFlow;ZLandroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellOverlaysLeaf$lambda$16(Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;ILandroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 HSPLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellOverlaysLeaf$lambda$2(Landroidx/compose/runtime/State;)Lcom/tinkernorth/dish/ui/screens/ShellOverlayState;
 PLcom/tinkernorth/dish/ui/screens/MainShellComposeRootKt;->ShellOverlaysLeaf$lambda$6$0(Lkotlin/reflect/KFunction;)Lkotlin/Unit;
@@ -29939,7 +29930,6 @@ HSPLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->HomePlaceHost$lambda$3(L
 HSPLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->HomePlaceHost$lambda$4(Landroidx/compose/runtime/State;)Z
 HSPLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->HomePlaceHost$lambda$5(Landroidx/compose/runtime/State;)Z
 HSPLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->HomePlaceHost$lambda$6(Landroidx/compose/runtime/State;)Z
-HSPLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->HomePlaceHost(Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;Landroidx/compose/foundation/lazy/LazyListState;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)V
 HSPLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->SessionBarLeaf$lambda$0(Landroidx/compose/runtime/State;)Lcom/tinkernorth/dish/composer/PlayState;
 HSPLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->SessionBarLeaf$lambda$1(Landroidx/compose/runtime/State;)Lcom/tinkernorth/dish/source/audio/MicIndicatorState;
 PLcom/tinkernorth/dish/ui/screens/MainShellPlacesKt;->SessionBarLeaf$lambda$11(Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;ZLkotlin/jvm/functions/Function1;ILandroidx/compose/runtime/Composer;I)Lkotlin/Unit;
@@ -30769,7 +30759,6 @@ PLcom/tinkernorth/dish/ui/settings/NotificationsRowKt;->notificationsActionFor(L
 PLcom/tinkernorth/dish/ui/settings/NotificationsRowKt;->notificationsRowFor(Lcom/tinkernorth/dish/source/notification/NotificationAccess;Lcom/tinkernorth/dish/ui/common/NotificationsRoute;)Lcom/tinkernorth/dish/ui/settings/NotificationsRow;
 PLcom/tinkernorth/dish/ui/settings/NotificationsRowKt;->notificationsStateFor(Lcom/tinkernorth/dish/source/notification/NotificationAccess;)I
 PLcom/tinkernorth/dish/ui/settings/NotificationsRowKt$WhenMappings;-><clinit>()V
-Lcom/tinkernorth/dish/ui/settings/SettingsActivity_GeneratedInjector;
 PLcom/tinkernorth/dish/ui/settings/SettingsMappersKt;->hostOf(Ljava/lang/String;)Ljava/lang/String;
 PLcom/tinkernorth/dish/ui/settings/SettingsMappersKt;->leaveBehaviorShown(Lcom/tinkernorth/dish/source/store/LeaveBehavior;Lcom/tinkernorth/dish/source/system/TileSupport;)Lcom/tinkernorth/dish/source/store/LeaveBehavior;
 PLcom/tinkernorth/dish/ui/settings/SettingsMappersKt;->leaveDetailFor(Lcom/tinkernorth/dish/source/store/LeaveBehavior;Lcom/tinkernorth/dish/source/system/TileSupport;)Lcom/tinkernorth/dish/ui/settings/LeaveDetail;

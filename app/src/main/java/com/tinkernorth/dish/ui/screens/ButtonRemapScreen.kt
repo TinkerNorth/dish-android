@@ -57,6 +57,7 @@ import com.tinkernorth.dish.ui.kit.DishRadioIndicator
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
@@ -145,6 +146,7 @@ private fun TvButtonRemapCaptureOverlay(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        LocalDishModalGuard.current()
         BackHandler(enabled = true, onBack = onDismiss)
         Box(
             contentAlignment = Alignment.Center,

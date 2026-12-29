@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.net.Uri
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -38,12 +39,10 @@ import com.tinkernorth.dish.ui.connections.BluetoothListAdapter
 import com.tinkernorth.dish.ui.connections.BluetoothRow
 import com.tinkernorth.dish.ui.connections.BluetoothRowListener
 import com.tinkernorth.dish.ui.connections.BtRowUi
-import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.connections.SatelliteListAdapter
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.SatelliteRowListener
 import com.tinkernorth.dish.ui.main.BatteryUi
-import com.tinkernorth.dish.ui.main.ConfigureBindingsActivity
 import com.tinkernorth.dish.ui.main.ControllerAdapter
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.ControllerSlot
@@ -187,12 +186,13 @@ class CardsIntegrationTest {
             )
         }
 
-        val standalone =
-            Intent(context, ConfigureBindingsActivity::class.java)
-                .putExtra(ConfigureBindingsActivity.EXTRA_SLOT_ID, VIRTUAL_SLOT_ID)
-        ActivityScenario.launch<ConfigureBindingsActivity>(standalone).use {
+        val deepLinkBinding =
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://bindings/$VIRTUAL_SLOT_ID"))
+        ActivityScenario.launch<MainActivity>(deepLinkBinding).use {
             assertTrue(
-                "The standalone editor should show Living Room PC and Unbind",
+                "The deep-linked binding editor should show Living Room PC and Unbind",
                 await { isBindingEditorShowingHost("Living Room PC") },
             )
         }
@@ -256,7 +256,11 @@ class CardsIntegrationTest {
             },
         )
 
-        ActivityScenario.launch(ConnectionsActivity::class.java).use {
+        val connectionsIntent =
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://connections"))
+        ActivityScenario.launch<MainActivity>(connectionsIntent).use {
             assertTrue(
                 "live satellite PC card should show host name and enabled Open mouse; " +
                     "visible=${dumpVisibleText(context.packageName)}",

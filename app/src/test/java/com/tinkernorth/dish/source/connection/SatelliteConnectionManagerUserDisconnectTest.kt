@@ -150,12 +150,28 @@ class SatelliteConnectionManagerUserDisconnectTest : SatelliteConnectionManagerF
         }
 
     @Test
-    fun `a satellite kick holds nothing down and the silent retry reconnects`() =
+    fun `a satellite shutdown holds nothing down and the silent retry reconnects`() =
         managerTeardownRetriesOnItsOwn {
+            every { controllerRepo.getSessionCloseReason(any()) } returns SatelliteConnection.CLOSE_REASON_SHUTDOWN
+            scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
+            scope.testScheduler.runCurrent()
+            every { controllerRepo.getSessionCloseReason(any()) } returns -1
+        }
+
+    @Test
+    fun `a satellite kick stays down without retrying`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
             every { controllerRepo.getSessionCloseReason(any()) } returns SatelliteConnection.CLOSE_REASON_KICKED
             scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
             scope.testScheduler.runCurrent()
             every { controllerRepo.getSessionCloseReason(any()) } returns -1
+
+            scope.testScheduler.advanceTimeBy(PAST_EVERY_BACKOFF_MS)
+            scope.testScheduler.runCurrent()
+            assertSessionPuts(server.ip, 1)
+            assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
         }
 
     // What the play model reads: a satellite the user disconnected is closed by them, so no pad waits

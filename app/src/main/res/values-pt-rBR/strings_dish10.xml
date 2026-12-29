@@ -32,7 +32,6 @@
     <string name="connections_get_satellite">Obter o Satellite</string>
     <string name="connections_looking_for_network">Procurando conexões na sua rede…</string>
     <string name="connections_searching">Procurando…</string>
-    <string name="connections_title">Conexões</string>
     <string name="controller_deadzone_left">Zona morta do analógico esquerdo</string>
     <string name="controller_deadzone_right">Zona morta do analógico direito</string>
     <string name="controller_off_in_settings">Desativado nas Configurações</string>

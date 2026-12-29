@@ -3,35 +3,53 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.SeparateScreenReason
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
+import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -48,6 +66,7 @@ data class MultiStreamJoinPromptUi(
     val isAdmin: Boolean,
     val virtualLimitError: String? = null,
     val fallbackDisplayId: String? = null,
+    val separateScreenReason: SeparateScreenReason? = null,
     val isBusy: Boolean = false,
 )
 
@@ -63,7 +82,6 @@ data class TvTakeoverPromptUi(
  * Protocol v8 multi-stream join sheet: non-technical choice between joining the active screen,
  * opening an independent virtual screen (when VDD capacity exists), or taking over (Admin only).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MultiStreamJoinSheet(
     ui: MultiStreamJoinPromptUi,
@@ -73,32 +91,17 @@ internal fun MultiStreamJoinSheet(
     onDismiss: () -> Unit,
 ) {
     if (LocalIsTelevision.current) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { DishText(text = stringResource(id = R.string.multistream_join_title), style = DishType.heading) },
-            text = {
-                MultiStreamJoinBody(
-                    ui = ui,
-                    onWatchTogether = onWatchTogether,
-                    onCreateVirtualScreen = onCreateVirtualScreen,
-                    onTakeOver = onTakeOver,
-                )
-            },
-            confirmButton = {
-                DishTextButton(text = stringResource(id = R.string.dish_cancel), onClick = onDismiss)
-            },
+        TvMultiStreamJoinDrawer(
+            ui = ui,
+            onWatchTogether = onWatchTogether,
+            onCreateVirtualScreen = onCreateVirtualScreen,
+            onTakeOver = onTakeOver,
+            onDismiss = onDismiss,
         )
         return
     }
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = JOIN_SHEET_VALUES,
-        )
-    ModalBottomSheet(
+    DishModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
         containerColor = DishTheme.colors.surfaceFloating,
     ) {
         Column(
@@ -106,7 +109,6 @@ internal fun MultiStreamJoinSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = DishSpace.s8, vertical = DishSpace.s4),
         ) {
             DishEyebrow(text = ui.pcName)
@@ -117,6 +119,7 @@ internal fun MultiStreamJoinSheet(
             )
             MultiStreamJoinBody(
                 ui = ui,
+                primaryFocus = null,
                 onWatchTogether = onWatchTogether,
                 onCreateVirtualScreen = onCreateVirtualScreen,
                 onTakeOver = onTakeOver,
@@ -130,8 +133,72 @@ internal fun MultiStreamJoinSheet(
 }
 
 @Composable
+private fun TvMultiStreamJoinDrawer(
+    ui: MultiStreamJoinPromptUi,
+    onWatchTogether: () -> Unit,
+    onCreateVirtualScreen: () -> Unit,
+    onTakeOver: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    LocalDishModalGuard.current()
+    BackHandler(enabled = true, onBack = onDismiss)
+    val colors = DishTheme.colors
+    val primaryFocus = remember { FocusRequester() }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+    LaunchedEffect(ui.connectionId) { primaryFocus.requestFocusWithRetry() }
+    Box(modifier = Modifier.fillMaxSize().background(colors.scrim)) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            modifier =
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(DishLayout.tvDrawerWidth)
+                    .fillMaxHeight()
+                    .padding(TV_HALO_GUTTER)
+                    .clip(DishShape.card)
+                    .drawDishSurface(DishShape.card, colors.surfaceFloating, colors.outline)
+                    .clickable(interactionSource = panelInteraction, indication = null, onClick = ::noopJoinDrawerClick)
+                    .focusGroup()
+                    .verticalScroll(rememberScrollState())
+                    .padding(DishSpace.s6),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    DishEyebrow(text = ui.pcName)
+                    DishText(
+                        text = stringResource(id = R.string.multistream_join_title),
+                        style = DishType.heading,
+                        color = colors.onSurface,
+                    )
+                }
+                DishTextButton(text = stringResource(id = R.string.dish_cancel), onClick = onDismiss)
+            }
+            MultiStreamJoinBody(
+                ui = ui,
+                primaryFocus = primaryFocus,
+                onWatchTogether = onWatchTogether,
+                onCreateVirtualScreen = onCreateVirtualScreen,
+                onTakeOver = onTakeOver,
+            )
+        }
+    }
+}
+
+@Composable
 private fun MultiStreamJoinBody(
     ui: MultiStreamJoinPromptUi,
+    primaryFocus: FocusRequester?,
     onWatchTogether: () -> Unit,
     onCreateVirtualScreen: () -> Unit,
     onTakeOver: () -> Unit,
@@ -149,28 +216,15 @@ private fun MultiStreamJoinBody(
                 )
             }
         }
-        DishCard {
-            DishText(
-                text = stringResource(id = R.string.multistream_join_together),
-                style = DishType.heading,
-                color = DishTheme.colors.onSurface,
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s2))
-            DishText(
-                text = stringResource(id = R.string.multistream_join_together_body),
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s4))
-            DishPrimaryButton(
-                text = stringResource(id = R.string.multistream_join_together),
-                enabled = !ui.isBusy,
-                onClick = onWatchTogether,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        MultiStreamJoinTogetherCard(
+            enabled = !ui.isBusy,
+            primaryFocus = primaryFocus,
+            onWatchTogether = onWatchTogether,
+        )
         if (ui.canCreateVirtual) {
             MultiStreamVirtualOptionCard(enabled = !ui.isBusy, onClick = onCreateVirtualScreen)
+        } else {
+            MultiStreamVddGuidanceLine(pcName = ui.pcName, reason = ui.separateScreenReason)
         }
         if (ui.isAdmin) {
             DishSecondaryButton(
@@ -181,6 +235,54 @@ private fun MultiStreamJoinBody(
             )
         }
     }
+}
+
+@Composable
+private fun MultiStreamJoinTogetherCard(
+    enabled: Boolean,
+    primaryFocus: FocusRequester?,
+    onWatchTogether: () -> Unit,
+) {
+    val buttonModifier =
+        if (primaryFocus != null) Modifier.fillMaxWidth().focusRequester(primaryFocus) else Modifier.fillMaxWidth()
+    DishCard {
+        DishText(
+            text = stringResource(id = R.string.multistream_join_together),
+            style = DishType.heading,
+            color = DishTheme.colors.onSurface,
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s2))
+        DishText(
+            text = stringResource(id = R.string.multistream_join_together_body),
+            style = DishType.caption,
+            color = DishTheme.colors.muted,
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s4))
+        DishPrimaryButton(
+            text = stringResource(id = R.string.multistream_join_together),
+            enabled = enabled,
+            onClick = onWatchTogether,
+            modifier = buttonModifier,
+        )
+    }
+}
+
+@Composable
+private fun MultiStreamVddGuidanceLine(
+    pcName: String,
+    reason: SeparateScreenReason?,
+) {
+    val guidanceRes =
+        when (reason) {
+            SeparateScreenReason.DRIVER_OUTDATED -> R.string.dish_multi_stream_vdd_outdated
+            SeparateScreenReason.DRIVER_NOT_INSTALLED -> R.string.dish_multi_stream_vdd_missing
+            else -> return
+        }
+    DishText(
+        text = stringResource(id = guidanceRes, pcName),
+        style = DishType.caption,
+        color = DishTheme.colors.muted,
+    )
 }
 
 @Composable
@@ -256,5 +358,4 @@ internal fun TvTakeoverConfirmDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-private val JOIN_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
+private fun noopJoinDrawerClick() = Unit

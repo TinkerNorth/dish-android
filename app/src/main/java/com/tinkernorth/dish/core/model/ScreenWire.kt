@@ -99,6 +99,9 @@ data class StreamAudioDto(
     val frameUs: Int = 0,
     val bitrateKbps: Int = 0,
     val soundStrategy: String? = null,
+    val capturedChannels: Int? = null,
+    val recovering: Boolean? = null,
+    val soundStrategyLocked: Boolean? = null,
 )
 
 @Serializable
@@ -189,6 +192,8 @@ data class ScreenErrorDto(
     val maxVirtualDisplays: Int? = null,
     val fallbackAttachDisplayId: String? = null,
     val fallbackDisplayId: String? = null,
+    val installedVersion: String? = null,
+    val bundledVersion: String? = null,
 )
 
 @Serializable
@@ -214,6 +219,7 @@ data class ViewerDisplayDto(
 data class ViewerAudioDto(
     val codecs: List<String>,
     val maxChannels: Int,
+    val preferredChannels: Int? = null,
 )
 
 // The viewer's own secret on its way into the request that names it. Nothing prints it.
@@ -236,6 +242,7 @@ data class ViewerDto(
     val link: String,
     val cursor: Boolean? = null,
     val liveCodecSwitch: Boolean = false,
+    val liveAudioSwitch: Boolean = true,
 )
 
 /**
@@ -430,6 +437,7 @@ internal fun screenStateOf(
         displays = parsedV8?.displays.orEmpty(),
         streams = parsedV8?.streams.orEmpty(),
         roster = parsedV8?.roster.orEmpty(),
+        sessions = parsedV8?.sessions.orEmpty(),
     )
 }
 

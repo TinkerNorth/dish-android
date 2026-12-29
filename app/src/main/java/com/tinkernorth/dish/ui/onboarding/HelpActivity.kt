@@ -46,7 +46,7 @@ class HelpActivity : BaseGamepadHostActivity() {
         binding.cardRowRunSetup.cardRowIcon.setImageResource(R.drawable.ic_route)
         binding.cardRowRunSetup.cardRowTitle.setText(R.string.help_run_setup_title)
         binding.cardRowRunSetup.cardRowSubtitle.setText(R.string.help_run_setup_body)
-        binding.cardRunSetup.setOnClickListener { nav.toSetupInput() }
+        binding.cardRunSetup.setOnClickListener { nav.toSetupInput(fromSettings = true) }
     }
 
     private fun bindSectionLabels() {

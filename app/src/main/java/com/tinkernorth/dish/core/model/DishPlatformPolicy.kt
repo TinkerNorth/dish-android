@@ -4,9 +4,8 @@
 package com.tinkernorth.dish.core.model
 
 /**
- * Single authoritative policy describing form-factor adaptation between phone/tablet,
- * Android gaming handhelds (D-100), and television (Google TV, Android TV, NVIDIA Shield,
- * Fire TV — D-97 amending D-92).
+ * Single authoritative policy describing form-factor adaptation between phone/tablet/handheld
+ * (D-113) and television (Google TV, Android TV, NVIDIA Shield, Fire TV — D-97 amending D-92).
  *
  * D-97 ends D-92's temporary TV controller exception: TV-attached Bluetooth and USB-Direct
  * controllers now forward natively alongside phone-as-controller co-op, all four places
@@ -16,7 +15,6 @@ package com.tinkernorth.dish.core.model
  */
 data class DishPlatformPolicy(
     val isTelevision: Boolean,
-    val isHandheld: Boolean = false,
 ) {
     /** Navigation: all 4 places (Home, Controllers, Connections, Settings) on every form factor (D-97). */
     val showsControllersPlace: Boolean get() = true
@@ -108,15 +106,14 @@ data class DishPlatformPolicy(
     /** Web links: a TV never opens a browser; every external URL shows a QR code and address page. */
     val supportsExternalBrowser: Boolean get() = !isTelevision
 
-    /** Play card app tile limit: 4 tiles per lane on TV/handheld vs 3 tiles on phone/tablet. */
-    val playTileLimit: Int get() = if (isTelevision || isHandheld) TV_PLAY_TILE_LIMIT else PHONE_PLAY_TILE_LIMIT
+    /** Play card app tile limit: 4 tiles per lane on TV vs 3 tiles on phone/tablet. */
+    val playTileLimit: Int get() = if (isTelevision) TV_PLAY_TILE_LIMIT else PHONE_PLAY_TILE_LIMIT
 
     companion object {
         const val TV_PLAY_TILE_LIMIT = 4
         const val PHONE_PLAY_TILE_LIMIT = 3
 
-        val Phone = DishPlatformPolicy(isTelevision = false, isHandheld = false)
-        val Handheld = DishPlatformPolicy(isTelevision = false, isHandheld = true)
-        val Television = DishPlatformPolicy(isTelevision = true, isHandheld = false)
+        val Phone = DishPlatformPolicy(isTelevision = false)
+        val Television = DishPlatformPolicy(isTelevision = true)
     }
 }

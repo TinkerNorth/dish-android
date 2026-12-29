@@ -19,10 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,9 +47,11 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
 import com.tinkernorth.dish.source.store.MoonlightHostFacts
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
@@ -108,7 +106,7 @@ internal fun PcStreamQualityAndLibraryCard(
     }
 }
 
-/** Per-PC Tier 2 Stream Quality overlay (ModalBottomSheet on Phone/Tablet, 380/340 dp drawer on TV/Handheld). */
+/** Per-PC Tier 2 Stream Quality overlay ([DishModalBottomSheet] on Phone/Tablet, 380 dp drawer on TV). */
 @Composable
 internal fun PcStreamQualityOverlayLeaf(
     connectionId: String,
@@ -177,7 +175,6 @@ private fun applyPcEffectiveOverride(
     streamDeps.streamSettings.perPcStore.updateOverride(connectionId, next)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PcStreamQualityOverlayChrome(
     editorUi: StreamSettingsEditorUi,
@@ -186,25 +183,17 @@ private fun PcStreamQualityOverlayChrome(
     onResetAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val isTv = LocalIsTelevision.current
-    if (isTv || LocalIsHandheld.current) {
+    if (LocalIsTelevision.current) {
         PcStreamQualityDrawer(
             editorUi = editorUi,
-            isTv = isTv,
             onEffectiveChange = onEffectiveChange,
             onOverrideChange = onOverrideChange,
             onResetAll = onResetAll,
             onDismiss = onDismiss,
         )
     } else {
-        val sheetState =
-            rememberBottomSheetState(
-                initialValue = SheetValue.Hidden,
-                enabledValues = STREAM_QUALITY_SHEET_VALUES,
-            )
-        ModalBottomSheet(
+        DishModalBottomSheet(
             onDismissRequest = onDismiss,
-            sheetState = sheetState,
             containerColor = DishTheme.colors.surfaceFloating,
         ) {
             StreamSettingsEditorPanel(
@@ -212,6 +201,7 @@ private fun PcStreamQualityOverlayChrome(
                 onEffectiveChange = onEffectiveChange,
                 onOverrideChange = onOverrideChange,
                 onResetAll = onResetAll,
+                scrollable = false,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
             )
         }
@@ -221,18 +211,17 @@ private fun PcStreamQualityOverlayChrome(
 @Composable
 private fun PcStreamQualityDrawer(
     editorUi: StreamSettingsEditorUi,
-    isTv: Boolean,
     onEffectiveChange: (StreamQuickSettings) -> Unit,
     onOverrideChange: (StreamSettingsOverride) -> Unit,
     onResetAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    LocalDishModalGuard.current()
     BackHandler(enabled = true, onBack = onDismiss)
     val colors = DishTheme.colors
     val firstFocus = remember { FocusRequester() }
     val scrimInteraction = remember { MutableInteractionSource() }
     val panelInteraction = remember { MutableInteractionSource() }
-    val drawerWidth = if (isTv) DishLayout.tvDrawerWidth else DishLayout.handheldDrawerWidth
     LaunchedEffect(Unit) { firstFocus.requestFocusWithRetry() }
     Box(
         modifier =
@@ -252,7 +241,7 @@ private fun PcStreamQualityDrawer(
             modifier =
                 Modifier
                     .align(Alignment.CenterEnd)
-                    .width(drawerWidth)
+                    .width(DishLayout.tvDrawerWidth)
                     .fillMaxHeight()
                     .padding(DishSpace.s4)
                     .clip(DishShape.card)
@@ -313,6 +302,3 @@ private fun handlePcQualityDismissKey(
 }
 
 private fun noopQualityOverlayClick() = Unit
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val STREAM_QUALITY_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)

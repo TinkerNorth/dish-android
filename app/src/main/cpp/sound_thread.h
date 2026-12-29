@@ -27,8 +27,8 @@ class SoundOutput {
     virtual bool isLost() const = 0;
     // The most frames it takes at once.
     virtual uint32_t burstFrames() const = 0;
-    // Best-effort hardware xrun buffer tuning called off the RT audio callback thread.
-    virtual void tuneForXRuns() noexcept {}
+    // Best-effort hardware xrun/underrun buffer tuning called off the RT audio callback thread.
+    virtual void tuneForXRuns(uint32_t /*bufferTimesDry*/) noexcept {}
 };
 
 // Lock-free instant snapshot of local audio playback health for the Audio stream UI.
@@ -56,6 +56,7 @@ class SoundThread {
     void stop();
 
     void setOn(bool isOn) noexcept;
+    void setChannels(uint32_t channels) noexcept;
     void wake() noexcept { wake_.notify(); }
     SoundReading read() const noexcept;
 
@@ -70,6 +71,7 @@ class SoundThread {
     void run() noexcept;
     void takePackets() noexcept;
     void mindTheDevice() noexcept;
+    void reconfigureChannels(size_t targetCh) noexcept;
     void play() noexcept;
     void quit() noexcept;
     bool hasWork() const noexcept;
@@ -80,6 +82,7 @@ class SoundThread {
     std::unique_ptr<SoundOutput> output_;
     dish_hot::WorkerWake wake_;
     std::atomic<bool> on_{false};
+    std::atomic<uint32_t> desiredChannels_{static_cast<uint32_t>(SOUND_CHANNELS)};
     std::atomic<bool> stopping_{false};
     std::atomic<bool> playingAtomic_{false};
     std::atomic<uint32_t> burstFramesAtomic_{0};

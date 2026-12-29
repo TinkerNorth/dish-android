@@ -420,7 +420,10 @@ class D83CtaAndLoaderContractTest {
         assertTrue(homeSections.contains("R.string.home_section_connections"))
         assertFalse(homeSections.contains("HomeReadinessStripRow"))
 
-        val connectionsScreen = File(mainDir, "java/com/tinkernorth/dish/ui/screens/ConnectionsScreen.kt").readText()
+        val connectionsScreen =
+            File(mainDir, "java/com/tinkernorth/dish/ui/screens/ConnectionsScreen.kt").readText() +
+                "\n" +
+                File(mainDir, "java/com/tinkernorth/dish/ui/screens/ConnectionsEmptyCards.kt").readText()
         assertTrue(connectionsScreen.contains("DishLinearIndeterminateBar"))
         assertTrue(connectionsScreen.contains("R.string.connections_looking_for_network"))
         assertTrue(connectionsScreen.contains("R.string.connections_searching"))
@@ -451,8 +454,8 @@ class D83CtaAndLoaderContractTest {
         assertFalse(controllerBinding.contains("binding_add_pc"))
 
         val configureActivity = File(mainDir, "java/com/tinkernorth/dish/ui/main/ConfigureBindingsActivity.kt").readText()
-        assertTrue(configureActivity.contains("setConfigureBindingsActivityStarted(true)"))
-        assertTrue(configureActivity.contains("setConfigureBindingsActivityStarted(false)"))
+        assertTrue(configureActivity.contains("toMainShellDeepLink"))
+        assertTrue(configureActivity.contains("finish()"))
 
         val setupXml = File(mainDir, "res/layout/activity_setup_connection.xml").readText()
         assertTrue(setupXml.contains("@+id/btnCustomConnection"))

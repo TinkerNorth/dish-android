@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,15 +33,16 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightPinPrompt
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSpinner
 import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
-import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -79,6 +76,7 @@ private fun TvMoonlightPairingDialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        LocalDishModalGuard.current()
         BackHandler(enabled = true, onBack = onCancel)
         Box(
             contentAlignment = Alignment.Center,
@@ -108,21 +106,13 @@ private fun TvMoonlightPairingDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PhoneMoonlightPairingSheet(
     prompt: MoonlightPinPrompt,
     onCancel: () -> Unit,
 ) {
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = MOONLIGHT_PAIR_SHEET_VALUES,
-        )
-    ModalBottomSheet(
+    DishModalBottomSheet(
         onDismissRequest = onCancel,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
         containerColor = DishTheme.colors.surfaceFloating,
     ) {
         Column(
@@ -180,6 +170,3 @@ private fun MoonlightPinBodyContent(
 
 private val TV_MOONLIGHT_DIALOG_MAX_WIDTH = 520.dp
 private val TvMoonlightPinTextStyle = DishType.numeric.copy(fontSize = 48.sp, lineHeight = 56.sp, letterSpacing = 8.sp)
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val MOONLIGHT_PAIR_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)

@@ -40,7 +40,7 @@ internal fun PcDetailUi.withScreenAndSound(
         (leavingTvNoteFor(LeavingPcAct.FORGET, video) as? LeavingTvNote.AlsoStopsOn)?.let {
             context.getString(R.string.dish_also_stops_the_screen_on_s, it.tvName)
         }
-    val built = buildPcScreenAndSoundUi(context, input)
+    val built = buildPcScreenAndSoundUi(context, input).copy(streamQualitySummary = streamQualitySummary)
     return copy(
         screenAndSound = built,
         disconnectTvStaysNote = disconnectTvNote,

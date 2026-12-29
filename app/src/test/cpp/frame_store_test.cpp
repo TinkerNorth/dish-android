@@ -459,7 +459,8 @@ TEST_F(Frames, RecordsAdditiveHostStageTimingsAndHdr10FlagAndResetsLegacyZeroes)
     EXPECT_TRUE(ready.hdr10);
     store.giveBack(ready.slot);
 
-    // Legacy 0/0 SDR frame must report 0 for all host stage timings even with non-zero captureAgeUs.
+    // Legacy 0/0 SDR frame must report 0 for all host stage timings even with non-zero
+    // captureAgeUs.
     const Sent second(2, 1, 1000, 0);
     VideoHeader legacy;
     legacy.frame = 2;
@@ -498,4 +499,40 @@ TEST_F(Frames, RecordsAdditiveHostStageTimingsAndHdr10FlagAndResetsLegacyZeroes)
     EXPECT_EQ(rec3->hostCaptureUs, 655'350u);
     EXPECT_EQ(rec3->hostEncodeUs, 655'350u);
     EXPECT_EQ(rec3->hostQueueUs, 0u);
+}
+
+TEST(FrameStoreMemory, BoundedParityPoolKeeps4K60Under48MiBAndPreserves120FpsHeadroom) {
+    // 4K60 max frame size must stay strictly <= 48 MiB (LIVE-AND-8, ERR-UX-13).
+    FrameStore store60(MAX_FRAME_BYTES, 60);
+    EXPECT_EQ(store60.activeSlotCount(), FrameStore::SLOTS_60FPS);
+    EXPECT_LE(store60.allocatedBytes(), 48ULL * 1024ULL * 1024ULL);
+
+    // 120 fps preserves full 16-slot headroom while still pooling parity buffers.
+    FrameStore store120(300000, 120);
+    EXPECT_EQ(store120.activeSlotCount(), FrameStore::SLOTS);
+
+    // Repeated parity repairs release and reuse ParityPool entries without leaking.
+    for (uint32_t frame = 1; frame <= 10; ++frame) {
+        const Sent s(frame, frame == 1 ? 0 : frame - 1, 50000, 4);
+        for (uint32_t idx = 0; idx < s.total(); ++idx) {
+            if (idx == 0 || idx == 1) continue; // lose 2 data shards -> requires parity pool
+            VideoHeader h;
+            h.keyframe = frame == 1;
+            h.frame = frame;
+            h.refFrame = frame == 1 ? 0 : frame - 1;
+            h.frameBytes = s.cut.frameBytes;
+            h.dataShards = static_cast<uint16_t>(s.cut.dataShards);
+            h.parityShards = static_cast<uint16_t>(s.parity);
+            h.shard = static_cast<uint16_t>(idx);
+            const Bytes body =
+                idx < s.cut.dataShards ? s.cut.data[idx] : s.cut.parity(idx - s.cut.dataShards);
+            store60.place(h, body.data(), body.size(), frame * 16'000ULL + idx);
+        }
+        ReadyFrame ready;
+        ASSERT_TRUE(store60.nextReady(ready));
+        EXPECT_EQ(ready.frame, frame);
+        EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), s.bytes);
+        store60.giveBack(ready.slot);
+    }
+    EXPECT_EQ(store60.repaired(), 10u);
 }

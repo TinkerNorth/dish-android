@@ -64,7 +64,27 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
         }
 
     @Test
-    fun `a kicked close-notify retries on the backoff curve`() = closeNotifyRetries(SatelliteConnection.CLOSE_REASON_KICKED)
+    fun `a kicked close-notify stays down without retrying`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            var closeReason = -1
+            every { controllerRepo.getSessionCloseReason(any()) } answers { closeReason }
+            connectLive(mgr)
+
+            closeReason = SatelliteConnection.CLOSE_REASON_KICKED
+            scope.testScheduler.advanceTimeBy(CLOSE_NOTIFY_SEEN_MS)
+            scope.testScheduler.runCurrent()
+            closeReason = -1
+            assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
+            assertEquals(SatelliteConnection.CLOSE_REASON_KICKED, mgr.linkDiagnostics.value[serverId]?.closeReason)
+
+            scope.testScheduler.advanceTimeBy(PAST_EVERY_BACKOFF_MS)
+            scope.testScheduler.runCurrent()
+
+            coVerify(exactly = 1) { discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any()) }
+            assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
+            verify(exactly = 0) { store.forgetSatelliteSharedKey(serverId) }
+        }
 
     @Test
     fun `a shutdown close-notify retries on the backoff curve`() = closeNotifyRetries(SatelliteConnection.CLOSE_REASON_SHUTDOWN)
@@ -76,7 +96,7 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
             var closeReason = -1
             every { controllerRepo.getSessionCloseReason(any()) } answers { closeReason }
             connectLive(mgr)
-            closeReason = SatelliteConnection.CLOSE_REASON_KICKED
+            closeReason = SatelliteConnection.CLOSE_REASON_SHUTDOWN
             scope.testScheduler.advanceTimeBy(CLOSE_NOTIFY_SEEN_MS)
             scope.testScheduler.runCurrent()
             closeReason = -1

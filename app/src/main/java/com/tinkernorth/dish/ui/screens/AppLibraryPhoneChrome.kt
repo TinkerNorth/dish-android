@@ -7,9 +7,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -17,16 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
-import com.tinkernorth.dish.ui.kit.DishSegmentOption
-import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
+import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
-import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.toDishList
-import com.tinkernorth.dish.ui.kit.toDishSegmentOptions
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -40,36 +46,31 @@ internal fun PhoneLibraryTopHeader(
     onRefresh: () -> Unit,
 ) {
     val colors = DishTheme.colors
+    val countLabel =
+        if (isRefreshing) {
+            stringResource(id = R.string.dish_scanning_library)
+        } else {
+            pluralStringResource(id = R.plurals.dish_n_apps, count = totalCount, totalCount)
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
             modifier = Modifier.weight(1f),
         ) {
             DishTextButton(text = stringResource(id = R.string.dish_back), onClick = onBack)
-            Column(modifier = Modifier.weight(1f)) {
-                DishText(
-                    text = stringResource(id = R.string.dish_all_apps_for_pc, pcName),
-                    style = DishType.heading,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                DishText(
-                    text =
-                        if (isRefreshing) {
-                            stringResource(id = R.string.dish_scanning_library)
-                        } else {
-                            pluralStringResource(id = R.plurals.dish_n_apps, count = totalCount, totalCount)
-                        },
-                    style = DishType.caption,
-                    color = colors.muted,
-                )
-            }
+            DishText(
+                text = "$pcName · $countLabel",
+                style = DishType.heading,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
         }
         DishTextButton(
             text = stringResource(id = R.string.dish_refresh_library),
@@ -89,49 +90,63 @@ internal fun LibraryFilterAndSortBar(
     onSourceFilterChange: (String?) -> Unit,
     onSortOrderChange: (AppLibrarySortOrder) -> Unit,
 ) {
-    val allLabel = stringResource(id = R.string.dish_all)
-    val installedLabel = stringResource(id = R.string.dish_installed)
-    val runningLabel = stringResource(id = R.string.dish_running)
-    val customLabel = stringResource(id = R.string.dish_custom_settings)
-    val filterOptions =
-        remember(allLabel, installedLabel, runningLabel, customLabel) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(AppLibraryQuickFilter.ALL, allLabel),
-                DishSegmentOption(AppLibraryQuickFilter.INSTALLED, installedLabel),
-                DishSegmentOption(AppLibraryQuickFilter.RUNNING, runningLabel),
-                DishSegmentOption(AppLibraryQuickFilter.CUSTOM_SETTINGS, customLabel),
+    val sortLabel = stringResource(id = librarySortLabelRes(sortOrder))
+    val nextSort = nextLibrarySortOrder(sortOrder)
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(items = QUICK_FILTER_CHIPS, key = { it.first.name }) { (filter, labelRes) ->
+            FilterChip(
+                selected = quickFilter == filter,
+                onClick = { onQuickFilterChange(filter) },
+                label = { DishText(text = stringResource(id = labelRes), style = DishType.caption) },
             )
         }
-    val smartLabel = stringResource(id = R.string.dish_library_recent)
-    val recentLabel = stringResource(id = R.string.dish_recently_played)
-    val mostLabel = stringResource(id = R.string.dish_most_played)
-    val azLabel = stringResource(id = R.string.dish_name_a_to_z)
-    val sortOptions =
-        remember(smartLabel, recentLabel, mostLabel, azLabel) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(AppLibrarySortOrder.SMART, smartLabel),
-                DishSegmentOption(AppLibrarySortOrder.RECENTLY_PLAYED, recentLabel),
-                DishSegmentOption(AppLibrarySortOrder.MOST_PLAYED, mostLabel),
-                DishSegmentOption(AppLibrarySortOrder.ALPHABETICAL, azLabel),
-            )
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        DishSegmentedChoice(options = filterOptions, selected = quickFilter, onSelect = onQuickFilterChange)
         if (availableSources.size > 1) {
-            val sourceOptions =
-                remember(allLabel, availableSources) {
-                    buildList<DishSegmentOption<String?>> {
-                        add(DishSegmentOption<String?>(null, allLabel))
-                        for (src in availableSources) {
-                            add(DishSegmentOption(src, formatAppSourceLabel(src) ?: src))
-                        }
-                    }.toDishSegmentOptions()
-                }
-            DishSegmentedChoice(options = sourceOptions, selected = sourceFilter, onSelect = onSourceFilterChange)
+            items(items = availableSources, key = { "src_$it" }) { src ->
+                val selected = sourceFilter == src
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSourceFilterChange(if (selected) null else src) },
+                    label = { DishText(text = formatAppSourceLabel(src) ?: src, style = DishType.caption) },
+                )
+            }
         }
-        DishSegmentedChoice(options = sortOptions, selected = sortOrder, onSelect = onSortOrderChange)
+        item(key = "sort_cycle") {
+            FilterChip(
+                selected = sortOrder != AppLibrarySortOrder.SMART,
+                onClick = { onSortOrderChange(nextSort) },
+                label = { DishText(text = sortLabel, style = DishType.caption) },
+            )
+        }
     }
 }
+
+private val QUICK_FILTER_CHIPS =
+    listOf(
+        AppLibraryQuickFilter.ALL to R.string.dish_all,
+        AppLibraryQuickFilter.INSTALLED to R.string.dish_installed,
+        AppLibraryQuickFilter.RUNNING to R.string.dish_running,
+        AppLibraryQuickFilter.CUSTOM_SETTINGS to R.string.dish_custom_settings,
+    )
+
+private fun librarySortLabelRes(sortOrder: AppLibrarySortOrder): Int =
+    when (sortOrder) {
+        AppLibrarySortOrder.SMART -> R.string.dish_library_recent
+        AppLibrarySortOrder.RECENTLY_PLAYED -> R.string.dish_recently_played
+        AppLibrarySortOrder.MOST_PLAYED -> R.string.dish_most_played
+        AppLibrarySortOrder.ALPHABETICAL -> R.string.dish_name_a_to_z
+    }
+
+private fun nextLibrarySortOrder(sortOrder: AppLibrarySortOrder): AppLibrarySortOrder =
+    when (sortOrder) {
+        AppLibrarySortOrder.SMART -> AppLibrarySortOrder.RECENTLY_PLAYED
+        AppLibrarySortOrder.RECENTLY_PLAYED -> AppLibrarySortOrder.MOST_PLAYED
+        AppLibrarySortOrder.MOST_PLAYED -> AppLibrarySortOrder.ALPHABETICAL
+        AppLibrarySortOrder.ALPHABETICAL -> AppLibrarySortOrder.SMART
+    }
 
 @Composable
 internal fun LibraryEmptyFilterState(
@@ -193,7 +208,6 @@ internal fun RichLibraryDetailOverlay(
         hostId = hostId,
         item = inspectedItem,
         editorUi = resolveGameEditorUi(inspectedItem),
-        isHandheld = LocalIsHandheld.current,
         onPlay = { launchLibraryItemAndDismiss(inspectedItem.id, onLaunchApp, onDismiss) },
         onCloseApp = { force -> onCloseApp(inspectedItem.id, force) },
         onOverrideChange = { onGameOverrideChange(inspectedItem.id, it) },
@@ -255,3 +269,51 @@ internal fun rememberRichLibraryDerived(
         filterState = RichLibraryFilterState(searchQuery, quickFilter, sourceFilter, sourcesDish, sortOrder),
     )
 }
+
+internal fun LazyGridScope.phoneLibraryFilterItems(
+    filterState: RichLibraryFilterState,
+    callbacks: RichLibraryCallbacks,
+) {
+    item(key = "library_search", span = { GridItemSpan(maxLineSpan) }) {
+        OutlinedTextField(
+            value = filterState.searchQuery,
+            onValueChange = callbacks.onSearchChange,
+            singleLine = true,
+            label = { DishSlotText(text = stringResource(id = R.string.dish_search_library)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    item(key = "library_filters", span = { GridItemSpan(maxLineSpan) }) {
+        LibraryFilterAndSortBar(
+            quickFilter = filterState.quickFilter,
+            sourceFilter = filterState.sourceFilter,
+            availableSources = filterState.availableSources,
+            sortOrder = filterState.sortOrder,
+            onQuickFilterChange = callbacks.onQuickFilterChange,
+            onSourceFilterChange = callbacks.onSourceFilterChange,
+            onSortOrderChange = callbacks.onSortOrderChange,
+        )
+    }
+}
+
+@Composable
+internal fun PinnedLaunchersRow(
+    hostId: String,
+    pinnedLaunchers: DishList<AppLibraryItemUi>,
+    callbacks: RichLibraryCallbacks,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
+        items(items = pinnedLaunchers, key = AppLibraryItemUi::id) { item ->
+            PinnedLauncherCard(
+                hostId = hostId,
+                item = item,
+                onLaunch = { callbacks.onLaunchApp(item.id) },
+                onOpenSettings = { callbacks.onOpenSettings(item.id) },
+                onFocused = { callbacks.onFocusItem(item.id) },
+                modifier = Modifier.width(PHONE_PINNED_LAUNCHER_WIDTH),
+            )
+        }
+    }
+}
+
+private val PHONE_PINNED_LAUNCHER_WIDTH = 224.dp

@@ -976,7 +976,6 @@
     <string name="binding_edge_seconds" translatable="false">s</string>
 
 
-    <string name="binding_apply_success_title">Binding applied</string>
     <string name="binding_apply_success_detail">%1$s is live on %2$s.</string>
 
     <string name="donate_title">Support Dish</string>
@@ -1150,8 +1149,6 @@
         <item quantity="other">%1$s ms (%2$d frames)</item>
     </plurals>
     <string name="play_audio_underruns_label">Underruns</string>
-    <string name="play_audio_route_eyebrow">Stream sound</string>
-    <string name="play_audio_route_with_screen">With the screen</string>
     <string name="play_audio_route_off">Off</string>
     <string name="play_audio_route_help">With the screen plays PC sound here while watching. Off stops sending sound from the PC.</string>
     <string name="play_audio_local_eyebrow">This device</string>
@@ -1183,13 +1180,10 @@
     <string name="stream_bitrate_explain_moonlight_manual">%1$d Mbps fixed target for Moonlight. Changes apply on reconnect.</string>
     <string name="stream_bitrate_guide_show">What each bitrate means</string>
     <string name="stream_bitrate_guide_hide">Hide bitrate guide</string>
-    <string name="stream_bitrate_guide_auto">Auto: Adaptive from 2 to 150 Mbps. Starts for your display mode and adjusts to your network.</string>
-    <string name="stream_bitrate_guide_low">5 to 20 Mbps: Low-bandwidth cap for weak Wi-Fi or mobile hotspots.</string>
-    <string name="stream_bitrate_guide_mid">35 to 50 Mbps: Balanced cap for 1080p to 1440p at 60 to 120 Hz.</string>
-    <string name="stream_bitrate_guide_high">80 to 150 Mbps: High-detail cap for 4K HDR or high refresh on fast Wi-Fi or LAN.</string>
-    <string name="stream_bitrate_guide_ultra">200 to 250 Mbps: Raises the ceiling above Auto\'s 150 Mbps limit for wired Ethernet and 4:4:4.</string>
     <string name="conn_error_title_pairing_window_closed">%1$s is not accepting pairing requests</string>
-    <string name="conn_error_pairing_window_closed">Click Pair a device on the PC first, or enter the PC\'s PIN.</string>
+    <string name="conn_error_pairing_window_closed">Click Open pairing window in Satellite on the PC first, or enter its PIN.</string>
     <string name="conn_error_pairing_rate_limited">Too many pairing attempts. Try again shortly.</string>
     <string name="conn_error_pairing_rate_limited_d">Too many pairing attempts. Try again in %1$s seconds.</string>
+    <string name="overlay_back_again_to_leave">Press Back again to leave</string>
+    <string name="settings_section_streaming">Streaming</string>
 </resources>

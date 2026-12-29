@@ -4,13 +4,15 @@
 package com.tinkernorth.dish.integration
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.ui.settings.SettingsActivity
+import com.tinkernorth.dish.ui.main.MainActivity
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assume.assumeTrue
@@ -33,10 +35,15 @@ class NotificationsSettingIntegrationTest {
         assumeTrue("Android asks for notifications from API 33", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
     }
 
+    private fun settingsIntent(): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("dish://settings"))
+
     @Test
     fun withNotificationsOffOpeningSettingsAsksNothing() {
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
-            scenario.onActivity { assertNotNull(it.findViewById<View>(R.id.composeSettings)) }
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
+            scenario.onActivity { assertNotNull(it.findViewById<View>(R.id.composeMainShell)) }
             assertFalse("nothing has asked yet", androidsPromptIsUp(context))
         }
     }
@@ -44,8 +51,8 @@ class NotificationsSettingIntegrationTest {
     @Test
     fun withNotificationsAllowedSettingsOpensCleanly() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
-            scenario.onActivity { assertNotNull(it.findViewById<View>(R.id.composeSettings)) }
+        ActivityScenario.launch<MainActivity>(settingsIntent()).use { scenario ->
+            scenario.onActivity { assertNotNull(it.findViewById<View>(R.id.composeMainShell)) }
         }
     }
 }

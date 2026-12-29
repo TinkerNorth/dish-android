@@ -8,11 +8,14 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.DEFAULT_PAD_OVERLAY_OPACITY
+import com.tinkernorth.dish.core.model.DEFAULT_PAD_OVERLAY_SCALE
 import com.tinkernorth.dish.core.model.DEFAULT_QUICK_PILL_ANCHOR_X
 import com.tinkernorth.dish.core.model.HybridMouseStyle
 import com.tinkernorth.dish.core.model.HybridPreset
 import com.tinkernorth.dish.core.model.MAX_PAD_OVERLAY_OPACITY
+import com.tinkernorth.dish.core.model.MAX_PAD_OVERLAY_SCALE
 import com.tinkernorth.dish.core.model.MIN_PAD_OVERLAY_OPACITY
+import com.tinkernorth.dish.core.model.MIN_PAD_OVERLAY_SCALE
 import com.tinkernorth.dish.core.model.PlayControlMode
 import com.tinkernorth.dish.core.model.PlayControlPreferences
 import com.tinkernorth.dish.core.model.QuickPillVisibility
@@ -62,6 +65,12 @@ class PlayControlModeStore
             setState { it.copy(padOverlayOpacity = clamped) }
         }
 
+        fun setPadOverlayScale(scale: Float) {
+            val clamped = scale.coerceIn(MIN_PAD_OVERLAY_SCALE, MAX_PAD_OVERLAY_SCALE)
+            prefs?.edit { putFloat(KEY_SCALE, clamped) }
+            setState { it.copy(padOverlayScale = clamped) }
+        }
+
         fun setStickBehavior(behavior: StickBehavior) {
             prefs?.edit { putString(KEY_STICK_BEHAVIOR, behavior.wireId) }
             setState { it.copy(stickBehavior = behavior) }
@@ -107,6 +116,7 @@ class PlayControlModeStore
             val defaults = PlayControlPreferences()
             prefs?.edit {
                 putFloat(KEY_OPACITY, defaults.padOverlayOpacity)
+                putFloat(KEY_SCALE, defaults.padOverlayScale)
                 putString(KEY_STICK_BEHAVIOR, defaults.stickBehavior.wireId)
                 putBoolean(KEY_HAPTICS, defaults.padHapticsEnabled)
                 putString(KEY_HYBRID_PRESET, defaults.hybridPreset.wireId)
@@ -122,6 +132,7 @@ class PlayControlModeStore
         private companion object {
             const val PREFS_NAME = "dish_play_control_mode"
             const val KEY_OPACITY = "pad_overlay_opacity"
+            const val KEY_SCALE = "pad_overlay_scale"
             const val KEY_STICK_BEHAVIOR = "stick_behavior"
             const val KEY_HAPTICS = "pad_haptics"
             const val KEY_HYBRID_PRESET = "hybrid_preset"
@@ -147,6 +158,10 @@ private fun readControlPreferences(prefs: SharedPreferences?): PlayControlPrefer
             prefs
                 .getFloat("pad_overlay_opacity", DEFAULT_PAD_OVERLAY_OPACITY)
                 .coerceIn(MIN_PAD_OVERLAY_OPACITY, MAX_PAD_OVERLAY_OPACITY),
+        padOverlayScale =
+            prefs
+                .getFloat("pad_overlay_scale", DEFAULT_PAD_OVERLAY_SCALE)
+                .coerceIn(MIN_PAD_OVERLAY_SCALE, MAX_PAD_OVERLAY_SCALE),
         stickBehavior = parseStickBehavior(prefs.getString("stick_behavior", null)),
         padHapticsEnabled = prefs.getBoolean("pad_haptics", true),
         hybridPreset = parseHybridPreset(prefs.getString("hybrid_preset", null)),

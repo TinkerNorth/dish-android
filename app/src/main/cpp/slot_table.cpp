@@ -229,10 +229,6 @@ bool holds(const HotSlot& slot, const int32_t deviceId) {
     return slot.held && slot.deviceId == deviceId;
 }
 
-bool consumedWithoutState(const int32_t keyCode, const int32_t action) {
-    return gamepad::keyVerdict(keyCode, 0, action) != gamepad::KeyVerdict::PASS;
-}
-
 } // namespace
 
 int SlotTable::find(const int32_t deviceId) const {
@@ -778,15 +774,16 @@ void SlotTable::applyKeyEdge(HotSlot& slot, const int32_t keyCode, const int32_t
     publishInterceptedIfChanged(idx, slot);
 }
 
-// A pad the table does not know has no quirks yet, which is the standard layout, and no state to
-// apply the key to.
+// Only devices known to SlotTable (registered genuine physical pads) are consumed; unregistered
+// device IDs (such as Android TV remotes or filtered pseudo-gamepads) pass through untouched so
+// navigation keys are never swallowed (PAD-3).
 bool SlotTable::applyFrameworkKey(const int32_t deviceId, const int32_t keyCode,
                                   const int32_t action) {
     const int index = find(deviceId);
-    if (index < 0) return consumedWithoutState(keyCode, action);
+    if (index < 0) return false;
     HotSlot& slot = slots_[static_cast<size_t>(index)];
     const Reporting reporting(slot);
-    if (!holds(slot, deviceId)) return consumedWithoutState(keyCode, action);
+    if (!holds(slot, deviceId)) return false;
     const gamepad::KeyVerdict verdict = gamepad::keyVerdict(keyCode, slot.state.quirk, action);
     if (verdict == gamepad::KeyVerdict::PASS) return false;
     if (verdict == gamepad::KeyVerdict::APPLY) applyKeyEdge(slot, keyCode, action);

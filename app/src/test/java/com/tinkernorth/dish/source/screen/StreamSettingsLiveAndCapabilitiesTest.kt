@@ -74,12 +74,12 @@ private class RecordingScreenViewer : ScreenViewer {
 
     override fun setSound(on: Boolean) = Unit
 
-    override fun setPicturePacing(pacingCode: Int) {
-        pacingCodes += pacingCode
-    }
-
-    override fun setPictureFrameRate(fps: Int) {
-        frameRates += fps
+    override fun configurePicture(
+        pacingCode: Int,
+        fps: Int,
+    ) {
+        if (pacingCode >= 0) pacingCodes += pacingCode
+        if (fps > 0) frameRates += fps
     }
 
     override fun setSurface(surface: Surface?) = Unit

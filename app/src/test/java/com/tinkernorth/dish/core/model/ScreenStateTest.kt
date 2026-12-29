@@ -132,10 +132,11 @@ class ScreenStateTest {
             assertEquals(reason, endReasonOf(reason.word))
             assertEquals(reason, endReasonOf(reason.wire))
         }
-        assertEquals((1..13).toList(), EndReason.entries.map { it.wire })
+        assertEquals((1..14).toList(), EndReason.entries.map { it.wire })
         assertEquals(EndReason.STOPPED, endReasonOf("abducted"))
         assertEquals(EndReason.STOPPED, endReasonOf(99))
         assertEquals(13, endReasonOf("viewerFailed").wire)
+        assertEquals(14, endReasonOf("adminStopped").wire)
         val ended = read("""{"ended":{"reason":"appExited","what":"picture","app":"playnite","epoch":40}}""").ended
         assertEquals(EndedViewing(EndReason.APP_EXITED, EndedPart.PICTURE, "playnite", 40), ended)
     }

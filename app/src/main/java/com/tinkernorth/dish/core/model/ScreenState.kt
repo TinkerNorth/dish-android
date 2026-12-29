@@ -249,6 +249,9 @@ data class ScreenStream(
     val telemetry: StreamTelemetry? = null,
     val audioChannels: Int = SOUND_CHANNELS,
     val audioBitrateKbps: Int = 0,
+    val capturedChannels: Int? = null,
+    val soundRecovering: Boolean = false,
+    val soundStrategyLocked: Boolean = false,
 )
 
 // Why a viewing ended. The number is the lane's END reason, the word the state's.
@@ -269,6 +272,7 @@ enum class EndReason(
     SHUTDOWN(11, "shutdown"),
     RESTARTED(12, "restarted"),
     VIEWER_FAILED(13, "viewerFailed"),
+    ADMIN_STOPPED(14, "adminStopped"),
 }
 
 // A reason this version has not heard of reads as a plain stop, in either form.
@@ -306,6 +310,7 @@ data class ScreenState(
     val displays: List<DisplaySourceInfo> = emptyList(),
     val streams: List<ActiveStreamInfo> = emptyList(),
     val roster: List<RosterMemberInfo> = emptyList(),
+    val sessions: List<SessionSummaryInfo> = emptyList(),
 )
 
 data class ScreenLibrary(

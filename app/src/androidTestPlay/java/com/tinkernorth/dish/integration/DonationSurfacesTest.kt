@@ -3,16 +3,19 @@
 
 package com.tinkernorth.dish.integration
 
+import android.content.Intent
 import android.view.View
 import android.widget.TextView
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.donate.DonateActivity
 import com.tinkernorth.dish.ui.donate.TIP_OFFER
 import com.tinkernorth.dish.ui.donate.TipOffer
-import com.tinkernorth.dish.ui.settings.SettingsActivity
+import com.tinkernorth.dish.ui.main.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -35,9 +38,12 @@ class DonationSurfacesTest {
 
     @Test
     fun settingsHostsComposeSurface() {
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        val intent =
+            Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
+                .setData("dish://settings".toUri())
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             scenario.onActivity { activity ->
-                assertNotNull(activity.findViewById<View>(R.id.composeSettings))
+                assertNotNull(activity.findViewById<View>(R.id.composeMainShell))
             }
         }
     }

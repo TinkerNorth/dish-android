@@ -323,7 +323,10 @@ internal class MainShellController(
         connectionsUi: ConnectionsUiState,
     ): Boolean {
         when (intent) {
-            ShellIntent.ScanConnections -> hooks.requestConnectionDiscovery(promptPermissionOnly = false)
+            ShellIntent.ScanConnections -> {
+                hooks.requestConnectionDiscovery(promptPermissionOnly = false)
+                screenController?.refreshAllConnected()
+            }
             ShellIntent.RequestLocalNetworkPermission -> hooks.requestConnectionDiscovery(promptPermissionOnly = true)
             ShellIntent.OpenAppSettings -> hooks.openAppSettings()
             ShellIntent.OpenAddAddressSheet -> openAddAddressSheet()
@@ -350,6 +353,7 @@ internal class MainShellController(
             is ShellIntent.PlayFix -> handlePlayFix(intent.connectionId, connectionsUi)
             is ShellIntent.PlayContextMenu -> handlePlayContextMenu(intent.connectionId, intent.actionId, connectionsUi)
             is ShellIntent.OpenPlayDestination -> handleOpenPlayDestination(intent.connectionId)
+            is ShellIntent.PlayLiveAction -> handlePlayLiveAction(intent.connectionId, intent.actionId, connectionsUi)
             is ShellIntent.OpenAppLibrary -> openAppLibrary(intent.connectionId)
             ShellIntent.CloseAppLibrary -> closeAppLibrary()
             is ShellIntent.OpenPcStreamQuality -> openPcStreamQuality(intent.connectionId)

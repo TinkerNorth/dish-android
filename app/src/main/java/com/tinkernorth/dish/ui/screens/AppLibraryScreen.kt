@@ -6,18 +6,15 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -34,7 +32,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
@@ -42,8 +39,8 @@ import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishList
-import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 
@@ -87,12 +84,11 @@ fun filterAppLibraryTiles(
 
 fun appLibraryColumnsFor(
     isTelevision: Boolean,
-    isHandheld: Boolean,
     isTablet: Boolean,
 ): Int =
     when {
         isTelevision -> 5
-        isHandheld || isTablet -> 4
+        isTablet -> 4
         else -> 2
     }
 
@@ -257,8 +253,7 @@ private fun PhoneAndHandheldLibraryContent(
     callbacks: RichLibraryCallbacks,
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
-        modifier = Modifier.fillMaxSize().padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
+        modifier = Modifier.fillMaxSize().padding(horizontal = DishSpace.s6),
     ) {
         PhoneLibraryTopHeader(
             pcName = pcName,
@@ -267,34 +262,15 @@ private fun PhoneAndHandheldLibraryContent(
             onBack = callbacks.onBack,
             onRefresh = callbacks.onRefresh,
         )
-        OutlinedTextField(
-            value = filterState.searchQuery,
-            onValueChange = callbacks.onSearchChange,
-            singleLine = true,
-            label = { DishSlotText(text = stringResource(id = R.string.dish_search_library)) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        LibraryFilterAndSortBar(
-            quickFilter = filterState.quickFilter,
-            sourceFilter = filterState.sourceFilter,
-            availableSources = filterState.availableSources,
-            sortOrder = filterState.sortOrder,
-            onQuickFilterChange = callbacks.onQuickFilterChange,
-            onSourceFilterChange = callbacks.onSourceFilterChange,
-            onSortOrderChange = callbacks.onSortOrderChange,
-        )
-        if (pinnedLaunchers.isEmpty() && gameItems.isEmpty()) {
-            LibraryEmptyFilterState(onClearFilters = callbacks.onClearFilters, modifier = Modifier.weight(1f))
-        } else {
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.weight(1f).fillMaxWidth()) {
             PhoneLibraryPosterGrid(
                 hostId = hostId,
                 pinnedLaunchers = pinnedLaunchers,
                 gameItems = gameItems,
+                filterState = filterState,
                 fixedColumns = fixedColumns,
-                onLaunchApp = callbacks.onLaunchApp,
-                onOpenSettings = callbacks.onOpenSettings,
-                onFocusItem = callbacks.onFocusItem,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                callbacks = callbacks,
+                modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxWidth(),
             )
         }
     }
@@ -305,42 +281,34 @@ private fun PhoneLibraryPosterGrid(
     hostId: String,
     pinnedLaunchers: DishList<AppLibraryItemUi>,
     gameItems: DishList<AppLibraryItemUi>,
+    filterState: RichLibraryFilterState,
     fixedColumns: Int?,
-    onLaunchApp: (String) -> Unit,
-    onOpenSettings: (String) -> Unit,
-    onFocusItem: (String) -> Unit,
+    callbacks: RichLibraryCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val columnsSpec =
-        if (fixedColumns != null) {
-            GridCells.Fixed(fixedColumns)
-        } else {
-            GridCells.Adaptive(minSize = DishLayout.posterCardMinWidth)
-        }
+        if (fixedColumns != null) GridCells.Fixed(fixedColumns) else GridCells.Adaptive(minSize = DishLayout.posterCardMinWidth)
+    val contentPadding =
+        rememberDishClearedContentPadding(start = DishSpace.s0, top = DishSpace.s2, end = DishSpace.s0, baseBottom = DishSpace.s12)
     LazyVerticalGrid(
         columns = columnsSpec,
-        contentPadding = PaddingValues(bottom = DishSpace.s12),
+        contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
         modifier = modifier,
     ) {
+        phoneLibraryFilterItems(filterState = filterState, callbacks = callbacks)
+        if (pinnedLaunchers.isEmpty() && gameItems.isEmpty()) {
+            item(key = "library_empty", span = { GridItemSpan(maxLineSpan) }) {
+                LibraryEmptyFilterState(onClearFilters = callbacks.onClearFilters)
+            }
+        }
         if (pinnedLaunchers.isNotEmpty()) {
             item(key = "pinned_launchers_header", span = { GridItemSpan(maxLineSpan) }) {
                 DishEyebrow(text = stringResource(id = R.string.dish_library_launchers))
             }
             item(key = "pinned_launchers_row", span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
-                    items(items = pinnedLaunchers, key = AppLibraryItemUi::id) { item ->
-                        PinnedLauncherCard(
-                            hostId = hostId,
-                            item = item,
-                            onLaunch = { onLaunchApp(item.id) },
-                            onOpenSettings = { onOpenSettings(item.id) },
-                            onFocused = { onFocusItem(item.id) },
-                            modifier = Modifier.width(PINNED_LAUNCHER_WIDTH),
-                        )
-                    }
-                }
+                PinnedLaunchersRow(hostId = hostId, pinnedLaunchers = pinnedLaunchers, callbacks = callbacks)
             }
         }
         if (gameItems.isNotEmpty()) {
@@ -351,9 +319,9 @@ private fun PhoneLibraryPosterGrid(
                 GamePosterCard(
                     hostId = hostId,
                     item = item,
-                    onLaunch = { onLaunchApp(item.id) },
-                    onOpenSettings = { onOpenSettings(item.id) },
-                    onFocused = { onFocusItem(item.id) },
+                    onLaunch = { callbacks.onLaunchApp(item.id) },
+                    onOpenSettings = { callbacks.onOpenSettings(item.id) },
+                    onFocused = { callbacks.onFocusItem(item.id) },
                 )
             }
         }
@@ -384,5 +352,3 @@ private fun nextQuickFilter(current: AppLibraryQuickFilter): AppLibraryQuickFilt
     val all = AppLibraryQuickFilter.entries
     return all[(all.indexOf(current) + 1) % all.size]
 }
-
-private val PINNED_LAUNCHER_WIDTH = 220.dp

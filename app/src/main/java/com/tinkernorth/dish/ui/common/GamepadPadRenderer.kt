@@ -177,10 +177,18 @@ internal class GamepadPadRenderer(
         drawPlayerLeds(canvas, view.playerLedMask, l, density, paintLedOn, paintLedOff)
         if (overVideoLayer >= 0) {
             canvas.restoreToCount(overVideoLayer)
-            drawOverPictureHaloAccents(canvas, view, l, s, density)
+            drawPadOverPictureHalos(canvas, view, l, s, density, haloPaints)
         }
         if (view.arranging) drawSelection(canvas, view.selected, l, density)
     }
+
+    private val haloPaints =
+        PadHaloPaints(
+            fill = paintOverlayFill,
+            halo = paintOverlayHalo,
+            stroke = paintOverlayStroke,
+            activeFill = paintOverlayActiveFill,
+        )
 
     private fun shouldSkipHybridRightControl(
         view: GamepadTouchView,
@@ -188,40 +196,6 @@ internal class GamepadPadRenderer(
     ): Boolean {
         val hybridActive = view.overPicture && view.hybridLeftOnly && !view.arranging
         return hybridActive && isRightSideHybridControl(control)
-    }
-
-    // Draws high-contrast dual-layer translucent halo + active highlight over live video using
-    // synced Wave 0 DishPadOverlayColors tokens so controls stay legible over snow & night frames.
-    private fun drawOverPictureHaloAccents(
-        c: Canvas,
-        view: GamepadTouchView,
-        l: GamepadLayout,
-        s: GamepadTouchView.GamepadState,
-        density: Float,
-    ) {
-        val activeAlpha =
-            ((view.overlayOpacity + OVERLAY_ACTIVE_BOOST).coerceAtMost(OVERLAY_ACTIVE_MAX) * FULL_ALPHA_BYTE).toInt()
-        paintOverlayHalo.strokeWidth = OVERLAY_HALO_STROKE_DP * density
-        paintOverlayStroke.strokeWidth = OVERLAY_RING_STROKE_DP * density
-        paintOverlayActiveFill.alpha = activeAlpha
-        paintOverlayFill.alpha = (view.overlayOpacity * FULL_ALPHA_BYTE).toInt()
-        if (l.shows(PadControl.LEFT_STICK)) {
-            val lx = if (view.leftStickTracker.active) view.leftStickTracker.originX else l.leftStick.cx
-            val ly = if (view.leftStickTracker.active) view.leftStickTracker.originY else l.leftStick.cy
-            c.drawCircle(lx, ly, l.leftStick.radius, paintOverlayHalo)
-            c.drawCircle(lx, ly, l.leftStick.radius, paintOverlayStroke)
-            if (view.leftStickTracker.active) c.drawCircle(lx, ly, l.leftStick.radius, paintOverlayActiveFill)
-        }
-        if (!view.hybridLeftOnly && l.shows(PadControl.RIGHT_STICK)) {
-            val rx = if (view.rightStickTracker.active) view.rightStickTracker.originX else l.rightStick.cx
-            val ry = if (view.rightStickTracker.active) view.rightStickTracker.originY else l.rightStick.cy
-            c.drawCircle(rx, ry, l.rightStick.radius, paintOverlayHalo)
-            c.drawCircle(rx, ry, l.rightStick.radius, paintOverlayStroke)
-            if (view.rightStickTracker.active) c.drawCircle(rx, ry, l.rightStick.radius, paintOverlayActiveFill)
-        }
-        if (s.buttons != 0) {
-            paintOverlayFill.alpha = activeAlpha
-        }
     }
 
     // A pad with a light bar tints its whole surface towards the bar's colour, which is the
@@ -725,7 +699,3 @@ private fun Canvas.drawRoundBox(
 private const val ARRANGE_MIN_OPACITY = 0.65f
 private const val FULL_ALPHA_BYTE = 255
 private const val MIN_OVERLAY_ALPHA_BYTE = 38
-private const val OVERLAY_ACTIVE_BOOST = 0.30f
-private const val OVERLAY_ACTIVE_MAX = 0.92f
-private const val OVERLAY_HALO_STROKE_DP = 1.5f
-private const val OVERLAY_RING_STROKE_DP = 1.0f

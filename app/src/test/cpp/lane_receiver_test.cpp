@@ -636,14 +636,16 @@ TEST_F(Receiver, WhileThePathIsLateItReportsEachCompletedFrameAndEveryFrameInter
     // and the final shard reports when frame 2 completes.
     frameWithSendTime(2, 1, 10'000, 42'000);
     ASSERT_EQ(takeReports().size(), 2u);
-    // Frame 3 completes 8 ms later while still late -> reports immediately even though reportEveryFrames = 4.
+    // Frame 3 completes 8 ms later while still late -> reports immediately even though
+    // reportEveryFrames = 4.
     frameWithSendTime(3, 2, 18'000, 50'000);
     ASSERT_EQ(takeReports().size(), 1u);
     // An incomplete datagram arriving late only 5 ms after the last report does not report yet.
     const screen_sender::CutFrame cut = screen_sender::cut(pattern(3000, 4), 1140);
     deliver(video({0, 4, 3, 23'000, 0}, cut, 0, 0, cut.data[0]), 55'000);
     EXPECT_TRUE(takeReports().empty());
-    // Another incomplete datagram arriving late >= 1 frame interval (16,666 us) after 50,000 us reports.
+    // Another incomplete datagram arriving late >= 1 frame interval (16,666 us) after 50,000 us
+    // reports.
     deliver(video({0, 4, 3, 35'000, 0}, cut, 0, 1, cut.data[1]), 67'000);
     ASSERT_EQ(takeReports().size(), 1u);
 }
@@ -655,10 +657,12 @@ TEST_F(Receiver, ReportsAtOnceWhenThePathRecoversAndReturnsToNormalCadence) {
     // Slow path -> enters late mode.
     deliver(screen_sender::idle(0, 1, 10'000), 42'000);
     ASSERT_EQ(takeReports().size(), 1u);
-    // 5 ms later (< frame interval, no frame completed): first on-time datagram reports immediately.
+    // 5 ms later (< frame interval, no frame completed): first on-time datagram reports
+    // immediately.
     deliver(screen_sender::idle(0, 1, 45'000), 47'000);
     ASSERT_EQ(takeReports().size(), 1u);
-    // Normal reportEveryFrames = 4 cadence resumes: frames 2, 3, 4 produce 0 reports, frame 5 produces 1.
+    // Normal reportEveryFrames = 4 cadence resumes: frames 2, 3, 4 produce 0 reports, frame 5
+    // produces 1.
     frameWithSendTime(2, 1, 50'000, 52'000);
     frameWithSendTime(3, 2, 66'000, 68'000);
     frameWithSendTime(4, 3, 82'000, 84'000);
@@ -760,13 +764,8 @@ TEST_F(Receiver, PropagatesAdditiveTelemetryAndResetsUnconditionallyOnLegacyZero
 
     // Frame 1: measured D-95 HDR10 frame (capture=620us, encode=1150us, age=1950us -> queue=180us).
     const screen_sender::CutFrame cut1 = screen_sender::cut(pattern(1000, 1), 1140);
-    const screen_sender::VideoFields f1{static_cast<uint8_t>(VIDEO_KEYFRAME | VIDEO_HDR10),
-                                        1,
-                                        0,
-                                        10'000,
-                                        1'950,
-                                        62,
-                                        115};
+    const screen_sender::VideoFields f1{
+        static_cast<uint8_t>(VIDEO_KEYFRAME | VIDEO_HDR10), 1, 0, 10'000, 1'950, 62, 115};
     deliver(screen_sender::video(f1, cut1, 0, 0, cut1.data[0]), 20'000);
     EXPECT_EQ(counters.captureUs.load(), 620u);
     EXPECT_EQ(counters.encodeUs.load(), 1150u);
@@ -821,4 +820,37 @@ TEST_F(Receiver, MeasuresPacketLossInPartsPerMillionAndParsesCursorWithoutBreaki
     deliverAs(12, shapeCursor, 122'000);
     deliverAs(13, malformedCursor, 123'000);
     EXPECT_EQ(counters.cursorPackets.load(), 2u);
+}
+
+TEST_F(Receiver, PropagatesAudioChannelsAndDropsCrossChannelRedundantCopy) {
+    // 8-ch packet seq 1 (no previous).
+    Bytes p1 = screen_sender::audio(1, 5000, 1000, pattern(40, 1));
+    p1[1] = 0x0C; // 8 ch
+    deliver(p1, 10'000);
+
+    // 8-ch packet seq 2 with redundant copy -> keeps previousBytes.
+    Bytes p2 = screen_sender::audio(2, 10000, 1000, pattern(42, 2), pattern(40, 1));
+    p2[1] = static_cast<uint8_t>(0x0C | AUDIO_REDUNDANT);
+    deliver(p2, 15'000);
+
+    // 6-ch packet seq 3 carrying stale 8-ch redundant copy -> must strip previousBytes!
+    Bytes p3 = screen_sender::audio(3, 15000, 1000, pattern(36, 3), pattern(42, 2));
+    p3[1] = static_cast<uint8_t>(0x08 | AUDIO_REDUNDANT);
+    deliver(p3, 20'000);
+
+    SoundPacket pkt;
+    ASSERT_TRUE(sound.packets.tryPop(pkt));
+    EXPECT_EQ(pkt.seq, 1u);
+    EXPECT_EQ(pkt.channels, 8u);
+    EXPECT_EQ(pkt.previousBytes, 0u);
+
+    ASSERT_TRUE(sound.packets.tryPop(pkt));
+    EXPECT_EQ(pkt.seq, 2u);
+    EXPECT_EQ(pkt.channels, 8u);
+    EXPECT_EQ(pkt.previousBytes, 40u);
+
+    ASSERT_TRUE(sound.packets.tryPop(pkt));
+    EXPECT_EQ(pkt.seq, 3u);
+    EXPECT_EQ(pkt.channels, 6u);
+    EXPECT_EQ(pkt.previousBytes, 0u);
 }

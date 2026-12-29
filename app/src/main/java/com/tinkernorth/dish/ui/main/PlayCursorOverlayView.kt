@@ -6,11 +6,11 @@ package com.tinkernorth.dish.ui.main
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.screen.HardwareCursorState
@@ -29,12 +29,12 @@ class PlayCursorOverlayView
     ) : View(context, attrs) {
         private val fillPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
+                color = ContextCompat.getColor(context, R.color.dish_touch_cursor_reticle)
                 style = Paint.Style.FILL
             }
         private val strokePaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
+                color = ContextCompat.getColor(context, R.color.dish_pad_overlay_halo)
                 style = Paint.Style.STROKE
                 strokeWidth = 2.5f
                 strokeJoin = Paint.Join.ROUND

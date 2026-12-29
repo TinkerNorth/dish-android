@@ -202,16 +202,22 @@ TEST_F(Waiting, ARunStartsNoThreadAndARefusedOneHasNoWaiter) {
 }
 
 TEST(CodecOutput, ItsTimeSaysWhichFrameItIs) {
-    for (const uint32_t frame : {1u, 77u, 5'000'000u}) {
-        const auto time = static_cast<int64_t>(timeOfFrame(frame));
-        EXPECT_EQ(outputOf(3, time, 100, false).frame, frame);
+    EXPECT_EQ(ptsStepUsForFps(60), 16666u);
+    EXPECT_EQ(ptsStepUsForFps(120), 8333u);
+    EXPECT_EQ(ptsStepUsForFps(0), 16666u);
+    for (const int32_t fps : {60, 120, 240, 480}) {
+        const uint32_t step = ptsStepUsForFps(fps);
+        for (const uint32_t frame : {1u, 77u, 5'000'000u}) {
+            const auto time = static_cast<int64_t>(timeOfFrame(frame, step));
+            EXPECT_EQ(outputOf(3, time, 100, false, false, step).frame, frame);
+        }
     }
-    EXPECT_TRUE(outputOf(3, 1000, 100, false).isPicture);
+    EXPECT_TRUE(outputOf(3, 16667, 100, false).isPicture);
     // Surface-mode decoders may report size == 0 on valid rendered frames.
-    EXPECT_TRUE(outputOf(3, 1000, 0, false).isPicture);
-    EXPECT_FALSE(outputOf(3, 1000, 100, true).isPicture);
-    EXPECT_FALSE(outputOf(3, 1000, 0, false, true).isPicture);
-    EXPECT_FALSE(outputOf(-1, 1000, 0, false, false).isPicture);
+    EXPECT_TRUE(outputOf(3, 16667, 0, false).isPicture);
+    EXPECT_FALSE(outputOf(3, 16667, 100, true).isPicture);
+    EXPECT_FALSE(outputOf(3, 16667, 0, false, true).isPicture);
+    EXPECT_FALSE(outputOf(-1, 16667, 0, false, false).isPicture);
 }
 
 TEST(WaitingDequeue, BoundedRetriesExitWhenHaltedWithoutDeadlocking) {

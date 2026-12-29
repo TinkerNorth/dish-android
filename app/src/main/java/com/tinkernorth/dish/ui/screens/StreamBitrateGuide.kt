@@ -89,23 +89,41 @@ internal fun BitrateExplanationPanel(
                 .padding(DishSpace.s4),
     ) {
         DishText(text = explanation, style = DishType.detail, color = colors.onSurface)
-        if (!isMoonlight) {
-            DishTextButton(
-                text =
-                    stringResource(
-                        id = if (guideExpanded) R.string.stream_bitrate_guide_hide else R.string.stream_bitrate_guide_show,
-                    ),
-                onClick = onToggleGuide,
-            )
-            if (guideExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-                    DishText(text = stringResource(R.string.stream_bitrate_guide_auto), style = DishType.caption, color = colors.muted)
-                    DishText(text = stringResource(R.string.stream_bitrate_guide_low), style = DishType.caption, color = colors.muted)
-                    DishText(text = stringResource(R.string.stream_bitrate_guide_mid), style = DishType.caption, color = colors.muted)
-                    DishText(text = stringResource(R.string.stream_bitrate_guide_high), style = DishType.caption, color = colors.muted)
-                    DishText(text = stringResource(R.string.stream_bitrate_guide_ultra), style = DishType.caption, color = colors.muted)
+        DishTextButton(
+            text =
+                stringResource(
+                    id = if (guideExpanded) R.string.stream_bitrate_guide_hide else R.string.stream_bitrate_guide_show,
+                ),
+            onClick = onToggleGuide,
+        )
+        if (guideExpanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
+                for (tierRes in BITRATE_GUIDE_TIER_RES) {
+                    DishText(text = stringResource(tierRes), style = DishType.caption, color = colors.muted)
+                }
+                if (!isMoonlight) {
+                    DishText(
+                        text = stringResource(R.string.dish_bitrate_satellite_cap_note),
+                        style = DishType.caption,
+                        color = colors.muted,
+                    )
                 }
             }
         }
     }
 }
+
+internal val BITRATE_GUIDE_TIER_RES: List<Int> =
+    listOf(
+        R.string.dish_bitrate_tier_auto,
+        R.string.dish_bitrate_tier_5,
+        R.string.dish_bitrate_tier_10,
+        R.string.dish_bitrate_tier_20,
+        R.string.dish_bitrate_tier_35,
+        R.string.dish_bitrate_tier_50,
+        R.string.dish_bitrate_tier_80,
+        R.string.dish_bitrate_tier_100,
+        R.string.dish_bitrate_tier_150,
+        R.string.dish_bitrate_tier_200,
+        R.string.dish_bitrate_tier_250,
+    )

@@ -3,15 +3,18 @@
 
 package com.tinkernorth.dish.integration
 
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
-import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.connections.HostPortProblem
 import com.tinkernorth.dish.ui.connections.HostPortResult
 import com.tinkernorth.dish.ui.connections.parseHostPort
+import com.tinkernorth.dish.ui.main.MainActivity
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,14 +37,19 @@ import java.util.concurrent.CopyOnWriteArrayList
 @RunWith(AndroidJUnit4::class)
 class MoonlightPortIntegrationTest {
     private lateinit var host: SunshineOnAnotherPort
-    private lateinit var scenario: ActivityScenario<ConnectionsActivity>
+    private lateinit var scenario: ActivityScenario<MainActivity>
     private lateinit var moonlight: MoonlightConnectionManager
 
     @Before
     fun setUp() {
         AppSingletons.grab()
         host = SunshineOnAnotherPort()
-        scenario = ActivityScenario.launch(ConnectionsActivity::class.java)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent =
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://connections"))
+        scenario = ActivityScenario.launch(intent)
         scenario.onActivity { moonlight = it.moonlight }
     }
 
@@ -60,7 +68,7 @@ class MoonlightPortIntegrationTest {
         assertTrue(parsed is HostPortResult.Accepted)
         val value = (parsed as HostPortResult.Accepted).value
         scenario.onActivity { activity ->
-            activity.lifecycleScope.launch { activity.submitManualMoonlight(value) }
+            activity.lifecycleScope.launch { moonlight.probeAndAddManualHost(value.host, value.port) }
         }
 
         val listed = await { moonlight.discovered.value.any { it.id == hostId() } }

@@ -61,7 +61,7 @@ import com.tinkernorth.dish.ui.theme.DishType
 internal fun PlayQuickSettingsOverlay(
     ui: StreamSettingsEditorUi,
     isTelevision: Boolean,
-    isHandheld: Boolean,
+    hasParent: Boolean = false,
     onOverrideChange: (StreamSettingsOverride) -> Unit,
     onEffectiveChange: (StreamQuickSettings) -> Unit,
     onResetAll: () -> Unit,
@@ -70,8 +70,8 @@ internal fun PlayQuickSettingsOverlay(
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(isTelevision, isHandheld) {
-        if (isTelevision || isHandheld) firstFocus.requestFocusWithRetry()
+    LaunchedEffect(isTelevision) {
+        if (isTelevision) firstFocus.requestFocusWithRetry()
     }
     CompositionLocalProvider(LocalIsTelevision provides isTelevision) {
         BoxWithConstraints(
@@ -81,7 +81,7 @@ internal fun PlayQuickSettingsOverlay(
                     .background(DishTheme.colors.scrim)
                     .onPreviewKeyEvent { event -> handleOverlayBackKey(event, onDismiss) },
         ) {
-            val useTrailingDrawer = isTelevision || isHandheld || maxWidth >= WIDE_OVERLAY_THRESHOLD
+            val useTrailingDrawer = isTelevision || maxWidth >= WIDE_OVERLAY_THRESHOLD
             val dismissInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier =
@@ -93,12 +93,7 @@ internal fun PlayQuickSettingsOverlay(
                             onClick = onDismiss,
                         ),
             )
-            val panelWidth =
-                when {
-                    isTelevision -> DishLayout.tvDrawerWidth
-                    isHandheld -> DishLayout.handheldDrawerWidth
-                    else -> DishLayout.tvDrawerWidth
-                }
+            val panelWidth = DishLayout.tvDrawerWidth
             val panelModifier =
                 if (useTrailingDrawer) {
                     Modifier
@@ -113,6 +108,7 @@ internal fun PlayQuickSettingsOverlay(
                 }
             PlayQuickSettingsPanelCard(
                 ui = ui,
+                hasParent = hasParent,
                 firstFocus = firstFocus,
                 onOverrideChange = onOverrideChange,
                 onEffectiveChange = onEffectiveChange,
@@ -129,6 +125,7 @@ internal fun PlayQuickSettingsOverlay(
 @Composable
 private fun PlayQuickSettingsPanelCard(
     ui: StreamSettingsEditorUi,
+    hasParent: Boolean,
     firstFocus: FocusRequester,
     onOverrideChange: (StreamSettingsOverride) -> Unit,
     onEffectiveChange: (StreamQuickSettings) -> Unit,
@@ -160,12 +157,12 @@ private fun PlayQuickSettingsPanelCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             DishText(
-                text = stringResource(id = R.string.dish_stream_quality),
+                text = stringResource(id = R.string.dish_video_stream),
                 style = DishType.heading,
                 color = colors.onSurface,
             )
             DishTextButton(
-                text = stringResource(id = R.string.dish_resume),
+                text = stringResource(id = if (hasParent) R.string.dish_back else R.string.dish_resume),
                 onClick = onDismiss,
                 modifier = Modifier.focusRequester(firstFocus),
             )
@@ -177,6 +174,7 @@ private fun PlayQuickSettingsPanelCard(
             onResetAll = onResetAll,
             title = "",
             scrollable = true,
+            includeAudioSection = false,
             onSaveForGame = onSaveForGame,
             onSaveForPc = onSaveForPc,
             modifier = Modifier.weight(1f),

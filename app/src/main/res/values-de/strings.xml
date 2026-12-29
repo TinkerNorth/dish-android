@@ -512,7 +512,6 @@
     <string name="binding_action_configure">Zuordnung bearbeiten</string>
     <string name="binding_activity_title">Zuordnung bearbeiten</string>
     <string name="binding_activity_apply">Übernehmen</string>
-    <string name="binding_apply_success_title">Zuordnung übernommen</string>
     <string name="binding_apply_success_detail">%1$s ist auf %2$s aktiv.</string>
 
     <string name="settings_diagnostics_title">Diagnose</string>
@@ -1007,8 +1006,6 @@
         <item quantity="other">%1$s ms (%2$d Frames)</item>
     </plurals>
     <string name="play_audio_underruns_label">Aussetzer</string>
-    <string name="play_audio_route_eyebrow">Stream-Ton</string>
-    <string name="play_audio_route_with_screen">Mit dem Bildschirm</string>
     <string name="play_audio_route_off">Aus</string>
     <string name="play_audio_route_help">Mit dem Bildschirm spielt PC-Ton beim Ansehen hier ab. Aus beendet das Senden von Ton vom PC.</string>
     <string name="play_audio_local_eyebrow">Dieses Gerät</string>
@@ -1040,13 +1037,10 @@
     <string name="stream_bitrate_explain_moonlight_manual">%1$d Mbps festes Ziel für Moonlight. Änderungen gelten nach erneutem Verbinden.</string>
     <string name="stream_bitrate_guide_show">Was jede Bitrate bedeutet</string>
     <string name="stream_bitrate_guide_hide">Bitraten-Hilfe ausblenden</string>
-    <string name="stream_bitrate_guide_auto">Automatisch: Adaptiv von 2 bis 150 Mbps. Startet passend zum Display und reagiert auf das Netzwerk.</string>
-    <string name="stream_bitrate_guide_low">5 bis 20 Mbps: Geringe Bandbreite für schwaches WLAN oder Mobilfunk-Hotspots.</string>
-    <string name="stream_bitrate_guide_mid">35 bis 50 Mbps: Ausgewogene Obergrenze für 1080p bis 1440p bei 60 bis 120 Hz.</string>
-    <string name="stream_bitrate_guide_high">80 bis 150 Mbps: Hohe Details für 4K HDR oder hohe Bildraten im schnellen WLAN oder LAN.</string>
-    <string name="stream_bitrate_guide_ultra">200 bis 250 Mbps: Über dem 150-Mbps-Limit von Automatisch für Kabel-Ethernet und 4:4:4.</string>
     <string name="conn_error_title_pairing_window_closed">%1$s nimmt keine Kopplungsanfragen an</string>
-    <string name="conn_error_pairing_window_closed">Klicke zuerst auf dem PC auf Gerät koppeln oder gib die PIN des PCs ein.</string>
+    <string name="conn_error_pairing_window_closed">Klicke zuerst in Satellite auf dem PC auf Kopplungsfenster öffnen oder gib die PIN ein.</string>
     <string name="conn_error_pairing_rate_limited">Zu viele Kopplungsversuche. Versuche es bald erneut.</string>
     <string name="conn_error_pairing_rate_limited_d">Zu viele Kopplungsversuche. Versuche es in %1$s Sekunden erneut.</string>
+    <string name="overlay_back_again_to_leave">Zum Verlassen erneut Zurück drücken</string>
+    <string name="settings_section_streaming">Streaming</string>
 </resources>

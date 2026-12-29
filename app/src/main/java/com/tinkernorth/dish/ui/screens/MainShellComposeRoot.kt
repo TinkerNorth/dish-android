@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
-import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
@@ -14,20 +13,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.core.model.inputOwnershipPolicyFor
+import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemeMode
-import com.tinkernorth.dish.source.system.GamepadGlyphBrand
-import com.tinkernorth.dish.source.system.glyphBrandForControllerName
-import com.tinkernorth.dish.source.system.isKnownAndroidHandheldHardware
-import com.tinkernorth.dish.source.system.resolveHandheldMode
 import com.tinkernorth.dish.source.update.UpdateNotices
+import com.tinkernorth.dish.ui.common.DishModalGamepadGuardEffect
 import com.tinkernorth.dish.ui.common.LocalAppArtLoader
 import com.tinkernorth.dish.ui.common.Posture
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
@@ -36,9 +33,12 @@ import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.bluetoothHostSheetActions
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.kit.LocalDishHingeBounds
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.LocalDishTileArtProvider
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.LocalShellModalRegistry
+import com.tinkernorth.dish.ui.kit.ShellModalRegistry
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -60,6 +60,13 @@ internal class MainShellViewModels(
 )
 
 @Stable
+internal class MainShellChromeDeps(
+    val snackbarHostState: SnackbarHostState,
+    val gamepadHost: GamepadActivityHost? = null,
+    val modalRegistry: ShellModalRegistry = ShellModalRegistry(),
+)
+
+@Stable
 internal class MainShellComposeSources(
     val viewModels: MainShellViewModels,
     val controller: MainShellController,
@@ -69,8 +76,12 @@ internal class MainShellComposeSources(
     val blockerFeed: ConnectionsBlockerFeed,
     val hostFeatures: SatelliteHostFeaturesStore,
     val updateNotices: UpdateNotices,
-    val snackbarHostState: SnackbarHostState,
-)
+    val chrome: MainShellChromeDeps,
+) {
+    val snackbarHostState: SnackbarHostState get() = chrome.snackbarHostState
+    val gamepadHost: GamepadActivityHost? get() = chrome.gamepadHost
+    val modalRegistry: ShellModalRegistry get() = chrome.modalRegistry
+}
 
 @Composable
 internal fun MainShellComposeRoot(
@@ -83,10 +94,19 @@ internal fun MainShellComposeRoot(
     val vms = sources.viewModels
     val themeMode by vms.settings.themeMode.collectAsStateWithLifecycle()
     val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
-    val isKnownHandheld =
-        remember {
-            !sources.controller.deps.isTelevision &&
-                isKnownAndroidHandheldHardware(Build.MANUFACTURER, Build.MODEL, Build.DEVICE)
+    val isTelevision = sources.controller.deps.isTelevision
+    val guardGamepad = remember(isTelevision) { inputOwnershipPolicyFor(isTelevision).guardModalWindowsFromGamepad }
+    val gamepadHost = sources.gamepadHost
+    val modalRegistry = sources.modalRegistry
+    val modalGuard: @Composable () -> Unit =
+        remember(gamepadHost, modalRegistry, guardGamepad) {
+            {
+                DishModalGamepadGuardEffect(
+                    gamepadHost = gamepadHost,
+                    modalRegistry = modalRegistry,
+                    guardGamepad = guardGamepad,
+                )
+            }
         }
 
     LaunchedEffect(Unit) { onFirstStateRendered() }
@@ -94,14 +114,14 @@ internal fun MainShellComposeRoot(
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
         CompositionLocalProvider(
             LocalDishReduceMotion provides reduceMotion,
-            LocalIsTelevision provides sources.controller.deps.isTelevision,
-            LocalIsHandheld provides isKnownHandheld,
-            LocalHandheldGlyphBrand provides GamepadGlyphBrand.XBOX,
+            LocalIsTelevision provides isTelevision,
+            LocalShellModalRegistry provides modalRegistry,
+            LocalDishModalGuard provides modalGuard,
             LocalMainShellStreamDeps provides streamDeps,
             LocalAppArtLoader provides streamDeps?.appArtLoader,
             LocalDishTileArtProvider provides if (streamDeps != null) ::rememberHomeTileArtBitmap else null,
         ) {
-            ShellChromeAndContentLeaf(sources = sources, postureFlow = posture, isKnownHandheld = isKnownHandheld)
+            ShellChromeAndContentLeaf(sources = sources, postureFlow = posture, modalRegistry = modalRegistry)
             ShellOverlaysLeaf(sources = sources)
             DeepLinkHydrationLeaf(sources = sources)
             PlayPendingReconcilerLeaf(sources = sources)
@@ -140,45 +160,35 @@ private fun DeepLinkHydrationLeaf(sources: MainShellComposeSources) {
 private fun ShellChromeAndContentLeaf(
     sources: MainShellComposeSources,
     postureFlow: StateFlow<Posture>,
-    isKnownHandheld: Boolean,
+    modalRegistry: ShellModalRegistry,
 ) {
     val controller = sources.controller
     val initialChrome = remember(controller) { stripPairingForChrome(controller.state.value) }
     val chromeState by remember(controller) { controller.chromeState }.collectAsStateWithLifecycle(initialValue = initialChrome)
     val posture by postureFlow.collectAsStateWithLifecycle()
-    val layoutMode by sources.viewModels.settings.layoutMode
-        .collectAsStateWithLifecycle()
-    val structuralMain by sources.viewModels.main.structuralUiState
-        .collectAsStateWithLifecycle()
-    val firstPhysicalPad = structuralMain.physicalSlots.firstOrNull()
-    val isHandheldActive =
-        resolveHandheldMode(
-            preference = layoutMode,
-            isTelevision = controller.deps.isTelevision,
-            isKnownHandheld = isKnownHandheld,
-            isLandscapePhoneWithController = isLandscapePhoneWithPad(LocalConfiguration.current, firstPhysicalPad != null),
-        )
     val bookHingeBounds = remember(posture) { bookHingeBoundsFor(posture) }
     val updateChip = rememberUpdateChipUi(sources = sources, dismissed = chromeState.updateChipDismissed)
     val onIntent = sources.controller::handle
     val btUi = sources.viewModels.btPairing.ui
     val moonlightPin = sources.viewModels.connections.moonlightPin
     val hasOpenModal =
-        remember(controller, btUi, moonlightPin) {
-            { controller.state.value.hasOpenModal || btUi.value.open || moonlightPin.value != null }
+        remember(controller, btUi, moonlightPin, modalRegistry) {
+            {
+                controller.state.value.hasOpenModal ||
+                    btUi.value.open ||
+                    moonlightPin.value != null ||
+                    modalRegistry.hasActiveModal()
+            }
         }
     val modalOpenFlow =
-        remember(controller, btUi, moonlightPin) {
-            combine(controller.state, btUi, moonlightPin) { nav, bt, pin ->
-                nav.hasOpenModal || bt.open || pin != null
+        remember(controller, btUi, moonlightPin, modalRegistry) {
+            combine(controller.state, btUi, moonlightPin, modalRegistry.activeCount) { nav, bt, pin, count ->
+                nav.hasOpenModal || bt.open || pin != null || count > 0
             }.distinctUntilChanged()
         }
     val tvDetailOpen = isTvShellDetailOpen(chromeState)
 
     CompositionLocalProvider(
-        LocalIsHandheld provides isHandheldActive,
-        LocalHandheldGlyphBrand provides glyphBrandForControllerName(firstPhysicalPad?.name),
-        LocalHandheldLibraryContext provides (chromeState.selectedLibraryConnectionId != null),
         LocalDishHingeBounds provides bookHingeBounds,
         LocalTvShellDetailOpen provides tvDetailOpen,
         LocalTvShellModalOpenFlow provides modalOpenFlow,

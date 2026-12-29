@@ -176,7 +176,7 @@ class D82ScrollAndChromeContractTest {
         val cards = File(sourceRoot, "ui/kit/DishCards.kt").readText()
         val cardParts = File(sourceRoot, "ui/kit/DishCardParts.kt").readText()
         val headerMatches = Regex("""contentType = "section_header"""").findAll(settings).count()
-        assertEquals(9, headerMatches)
+        assertEquals(10, headerMatches)
         assertFalse(cardParts.contains("DishCapabilityChip(\n                label = status.updateReadyLabel"))
         assertTrue(cards.contains("color = DishTheme.colors.muted"))
         assertFalse(cards.contains("outlined = true"))

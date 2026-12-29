@@ -54,12 +54,15 @@ enum class Placed : uint8_t { Ignored, Kept, Completed };
 class FrameStore {
   public:
     // Four frames wait before the PC is told to hold back, one is being put together and one copied
-    // into the decoder; the rest is what a round trip of 80 ms brings at 120 frames a second.
+    // into the decoder; at 120 fps an 80 ms RTT needs 16 slots, while 1..60 fps fits cleanly in 8
+    // slots + a bounded ParityPool so native media buffers stay <= 48 MB even at 4K60 (LIVE-AND-8).
     static constexpr size_t SLOTS = 16;
+    static constexpr size_t SLOTS_60FPS = 8;
+    static constexpr size_t MAX_PARITY_POOL = 3;
     static constexpr uint64_t LATE_AFTER_US = 1000;
 
     // Throws when there is not enough memory.
-    explicit FrameStore(uint32_t maxFrameBytes);
+    explicit FrameStore(uint32_t maxFrameBytes, uint32_t targetFps = 0);
     FrameStore(const FrameStore&) = delete;
     FrameStore& operator=(const FrameStore&) = delete;
 
@@ -80,9 +83,16 @@ class FrameStore {
     void startOver(uint32_t life) noexcept;
 
     // Releases the frame buffers once a kept stream drops its picture and carries sound alone.
-    void release() noexcept { slots_.reset(); }
+    void release() noexcept {
+        slots_.reset();
+        for (auto& buf : parityPool_) buf.reset();
+        parityInUse_.fill(false);
+        allocatedBytes_ = 0;
+    }
 
     bool holdsBuffers() const noexcept { return slots_ != nullptr; }
+    size_t activeSlotCount() const noexcept { return activeSlots_; }
+    size_t allocatedBytes() const noexcept { return allocatedBytes_; }
 
     // Moves time on. True when a frame has just turned late.
     bool advanceLate(uint64_t nowUs) noexcept;
@@ -135,7 +145,8 @@ class FrameStore {
         // For each block, the rows of its parity shards in the order they came.
         std::array<std::array<uint8_t, MAX_BLOCK_DATA_SHARDS>, MAX_BLOCKS> rows{};
         std::unique_ptr<uint8_t[]> data;
-        std::unique_ptr<uint8_t[]> parity;
+        // Borrowed index into parityPool_ while State::Filling with parity shards; -1 otherwise.
+        int8_t parityIdx = -1;
 
         bool isPending() const noexcept {
             return state == State::Filling || state == State::Complete;
@@ -159,6 +170,8 @@ class FrameStore {
     Slot* oldestPending() noexcept;
     Slot* slotFor(const VideoHeader& header, const ShardPlan& plan, uint64_t nowUs) noexcept;
     Slot* takeSlot(uint32_t frame) noexcept;
+    int8_t borrowParity() noexcept;
+    void releaseParity(Slot& slot) noexcept;
     bool placeShard(Slot& slot, uint32_t shard, const uint8_t* bytes, size_t len) noexcept;
     bool placeParity(Slot& slot, uint32_t index, const uint8_t* bytes) noexcept;
     void finishBlock(Slot& slot, uint32_t block) noexcept;
@@ -173,7 +186,12 @@ class FrameStore {
     uint32_t dropOlderThan(uint32_t frame) noexcept;
 
     uint32_t maxFrameBytes_;
+    size_t parityPoolCount_ = MAX_PARITY_POOL;
+    size_t activeSlots_ = SLOTS;
+    size_t allocatedBytes_ = 0;
     std::unique_ptr<std::array<Slot, SLOTS>> slots_;
+    std::array<std::unique_ptr<uint8_t[]>, MAX_PARITY_POOL> parityPool_{};
+    std::array<bool, MAX_PARITY_POOL> parityInUse_{};
 
     // The newest frame seen or named, and the newest one that is settled: decoded or given up.
     uint32_t highest_ = 0;

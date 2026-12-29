@@ -21,13 +21,6 @@ import java.net.URLEncoder
 
 private const val SCREEN_PATH = "/api/screen"
 private const val READ_TIMEOUT_MS = 5_000
-private val CAPACITY_EXHAUSTED_CODES =
-    setOf(
-        "STREAM_LIMIT_REACHED",
-        "CAST_LIMIT_REACHED",
-        "ENCODER_CAPACITY_EXHAUSTED",
-        "VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE",
-    )
 
 // A write converges before it answers: the PC opens its capture and its encoder, or ends them.
 private const val WRITE_TIMEOUT_MS = 15_000
@@ -63,6 +56,8 @@ sealed class ScreenRoute(
     ) : ScreenRoute("GET", "$SCREEN_PATH/apps/${asPathSegment(appId)}/art?variant=${asPathSegment(variant)}", READ_TIMEOUT_MS)
 
     data object HostSleep : ScreenRoute("POST", "/api/host/sleep", READ_TIMEOUT_MS)
+
+    data object StreamsList : ScreenRoute("GET", "$SCREEN_PATH/streams", READ_TIMEOUT_MS)
 
     data object StreamsCreate : ScreenRoute("POST", "$SCREEN_PATH/streams", WRITE_TIMEOUT_MS)
 
@@ -116,6 +111,24 @@ sealed interface ScreenAnswer<out T> {
         val maxVirtualDisplays: Int,
         val fallbackDisplayId: String? = null,
     ) : ScreenAnswer<Nothing>
+
+    /** 409 SESSION_STARTED_BY_OTHER when another device raced to start a stream. */
+    data class SessionStartedByOther(
+        val fallbackDisplayId: String? = null,
+    ) : ScreenAnswer<Nothing>
+
+    /** 503 VIRTUAL_DISPLAY_DRIVER_OUTDATED on Protocol v8 virtual display creation. */
+    data class VirtualDisplayDriverOutdated(
+        val installedVersion: String? = null,
+        val bundledVersion: String? = null,
+        val fallbackDisplayId: String? = null,
+    ) : ScreenAnswer<Nothing>
+
+    /** 403 TAKEOVER_REQUIRES_ADMIN (does NOT revoke screenGranted). */
+    data object TakeoverRequiresAdmin : ScreenAnswer<Nothing>
+
+    /** 403 FORBIDDEN on admin-only v8 mutations (does NOT revoke screenGranted). */
+    data object Forbidden : ScreenAnswer<Nothing>
 
     /** 503 ENCODER_CAPACITY_EXHAUSTED or VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE on v8 hosts. */
     data object EncoderCapacityExhausted : ScreenAnswer<Nothing>
@@ -176,32 +189,6 @@ internal fun <D, T> screenAnswerWithStatus(
                 ?.let { ScreenAnswer.Ok(it) }
                 ?: ScreenAnswer.Refused(reply.status)
         reply.status == 0 -> ScreenAnswer.Unreachable
-        else -> refusalOf(reply.status, runCatching { json.decodeFromString(ScreenErrorDto.serializer(), reply.body) }.getOrNull())
+        else -> screenRefusalOf(reply.status, runCatching { json.decodeFromString(ScreenErrorDto.serializer(), reply.body) }.getOrNull())
     }
 }
-
-private const val HTTP_UNPROCESSABLE = 422
-
-private fun refusalOf(
-    status: Int,
-    body: ScreenErrorDto?,
-): ScreenAnswer<Nothing> =
-    when {
-        status == HttpURLConnection.HTTP_FORBIDDEN && body?.code == "SCREEN_NOT_GRANTED" -> ScreenAnswer.NotGranted
-        status == HttpURLConnection.HTTP_NOT_FOUND && (body?.error == "unknownApp" || body?.code == "UNKNOWN_APP") ->
-            ScreenAnswer.UnknownApp
-        status == HttpURLConnection.HTTP_NOT_FOUND && (body?.error == "unknownTarget" || body?.code == "UNKNOWN_TARGET") ->
-            ScreenAnswer.UnknownTarget
-        status == HTTP_UNPROCESSABLE && (body?.error == "nothingPlayable" || body?.code == "NOTHING_PLAYABLE") ->
-            ScreenAnswer.NothingPlayable
-        status == HttpURLConnection.HTTP_CONFLICT && body?.code == "VIRTUAL_DISPLAY_LIMIT_REACHED" ->
-            ScreenAnswer.VirtualDisplayLimitReached(
-                maxVirtualDisplays = body.maxVirtualDisplays ?: 0,
-                fallbackDisplayId =
-                    body.fallbackAttachDisplayId?.takeIf(String::isNotBlank)
-                        ?: body.fallbackDisplayId?.takeIf(String::isNotBlank),
-            )
-        status == HttpURLConnection.HTTP_UNAVAILABLE && body?.code in CAPACITY_EXHAUSTED_CODES ->
-            ScreenAnswer.EncoderCapacityExhausted
-        else -> ScreenAnswer.Refused(status)
-    }

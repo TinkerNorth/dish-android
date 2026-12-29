@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -145,24 +144,22 @@ private fun AppLibraryPlaceHostContent(
             capabilitiesForHost(connectionId, isMoonlight, streamDeps, hostFeatures[connectionId], moonlightFacts[connectionId], vendor)
         }
     val autoSummary = remember(context, snapshot.panel) { formatAutoDisplaySummary(context, snapshot.panel) }
-    CompositionLocalProvider(LocalHandheldLibraryContext provides true) {
-        RichAppLibraryScreen(
-            hostId = connectionId,
-            pcName = pcName,
-            items = items,
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
-            onBack = { onIntent(ShellIntent.CloseAppLibrary) },
-            onLaunchApp = { launchLibraryApp(connectionId, it, isMoonlight, snapshot, sources, streamDeps, scope, onIntent) },
-            onCloseApp = { appId, force -> closeLibraryApp(connectionId, appId, force, isMoonlight, sources, scope) },
-            resolveGameEditorUi = { buildGameEditorUi(connectionId, it, snapshot, autoSummary, capabilities, streamDeps) },
-            onGameOverrideChange = { appId, ov -> streamDeps.streamSettings.perGameStore.update(connectionId, appId, ov) },
-            onGameEffectiveChange = { appId, desired ->
-                updateGameEffectiveOverride(connectionId, appId, desired, snapshot.panel, streamDeps)
-            },
-            onResetGameOverride = { streamDeps.streamSettings.perGameStore.reset(connectionId, it) },
-        )
-    }
+    RichAppLibraryScreen(
+        hostId = connectionId,
+        pcName = pcName,
+        items = items,
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        onBack = { onIntent(ShellIntent.CloseAppLibrary) },
+        onLaunchApp = { launchLibraryApp(connectionId, it, isMoonlight, snapshot, sources, streamDeps, scope, onIntent) },
+        onCloseApp = { appId, force -> closeLibraryApp(connectionId, appId, force, isMoonlight, sources, scope) },
+        resolveGameEditorUi = { buildGameEditorUi(connectionId, it, snapshot, autoSummary, capabilities, streamDeps) },
+        onGameOverrideChange = { appId, ov -> streamDeps.streamSettings.perGameStore.update(connectionId, appId, ov) },
+        onGameEffectiveChange = { appId, desired ->
+            updateGameEffectiveOverride(connectionId, appId, desired, snapshot.panel, streamDeps)
+        },
+        onResetGameOverride = { streamDeps.streamSettings.perGameStore.reset(connectionId, it) },
+    )
 }
 
 private suspend fun fetchLibraryAppsForHost(

@@ -193,6 +193,7 @@ private fun TvHomePlayLaneItem(
     val actionKind =
         when {
             card.fixAction != null -> TvLaneActionKind.FIX
+            card.liveActions.isNotEmpty() -> TvLaneActionKind.STOP
             card.stopAction != null -> TvLaneActionKind.STOP
             else -> null
         }
@@ -202,6 +203,7 @@ private fun TvHomePlayLaneItem(
         onTileClick = { appId -> onIntent(HomeIntent.PlayTile(card.id, appId)) },
         onStopClick = { onIntent(HomeIntent.PlayStop(card.id)) },
         onFixClick = { onIntent(HomeIntent.PlayFix(card.id)) },
+        onLiveActionClick = { actionId -> onIntent(HomeIntent.PlayLiveAction(card.id, actionId)) },
         modifier = Modifier.tvLeftEdgeOpensDrawer(),
         headerFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.LaneHeader(card.id)),
         tileFocusRequesterFor = { index, tileId ->

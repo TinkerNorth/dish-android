@@ -24,14 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +57,7 @@ import com.tinkernorth.dish.repository.DEFAULT_HERO_WIDTH_PX
 import com.tinkernorth.dish.ui.common.rememberAppArtImage
 import com.tinkernorth.dish.ui.kit.DishArtBitmap
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishResponsiveRow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
@@ -66,7 +65,9 @@ import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.fallbackPaletteIndex
 import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
+import com.tinkernorth.dish.ui.theme.DishFallbackPalette
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -78,46 +79,39 @@ import java.util.Date
 /**
  * Pre-launch Game Detail & Tier 3 Per-Game Stream Settings container (D-103 + D-104):
  * - Android TV: 380 dp trailing D-pad focus drawer (`DishLayout.tvDrawerWidth`).
- * - Handheld: 340 dp trailing focus drawer (`DishLayout.handheldDrawerWidth`).
- * - Phone / Tablet: Material 3 `ModalBottomSheet`.
+ * - Phone / Tablet: unified [DishModalBottomSheet].
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GameDetailAndSettingsOverlay(
     hostId: String,
     item: AppLibraryItemUi,
     editorUi: StreamSettingsEditorUi,
-    isHandheld: Boolean,
     onPlay: () -> Unit,
     onCloseApp: (force: Boolean) -> Unit,
     onOverrideChange: (StreamSettingsOverride) -> Unit,
     onEffectiveChange: (StreamQuickSettings) -> Unit,
     onResetOverride: () -> Unit,
     onDismiss: () -> Unit,
+    viewerCount: Int = 1,
 ) {
-    val isTv = LocalIsTelevision.current
-    if (isTv || isHandheld) {
+    var pendingCloseForce by remember { mutableStateOf<Boolean?>(null) }
+    val requestCloseApp: (Boolean) -> Unit = { force -> pendingCloseForce = force }
+    if (LocalIsTelevision.current) {
         GameDetailTrailingDrawer(
             hostId = hostId,
             item = item,
             editorUi = editorUi,
-            drawerWidth = if (isTv) DishLayout.tvDrawerWidth else DishLayout.handheldDrawerWidth,
+            drawerWidth = DishLayout.tvDrawerWidth,
             onPlay = onPlay,
-            onCloseApp = onCloseApp,
+            onCloseApp = requestCloseApp,
             onOverrideChange = onOverrideChange,
             onEffectiveChange = onEffectiveChange,
             onResetOverride = onResetOverride,
             onDismiss = onDismiss,
         )
     } else {
-        val sheetState =
-            rememberBottomSheetState(
-                initialValue = SheetValue.Hidden,
-                enabledValues = GAME_DETAIL_SHEET_VALUES,
-            )
-        ModalBottomSheet(
+        DishModalBottomSheet(
             onDismissRequest = onDismiss,
-            sheetState = sheetState,
             containerColor = DishTheme.colors.surfaceFloating,
         ) {
             GameDetailAndSettingsBody(
@@ -125,8 +119,9 @@ internal fun GameDetailAndSettingsOverlay(
                 item = item,
                 editorUi = editorUi,
                 firstFocus = null,
+                scrollable = false,
                 onPlay = onPlay,
-                onCloseApp = onCloseApp,
+                onCloseApp = requestCloseApp,
                 onOverrideChange = onOverrideChange,
                 onEffectiveChange = onEffectiveChange,
                 onResetOverride = onResetOverride,
@@ -134,6 +129,21 @@ internal fun GameDetailAndSettingsOverlay(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
             )
         }
+    }
+    val forceClose = pendingCloseForce
+    if (forceClose != null) {
+        ConfirmCloseAppDialog(
+            appName = item.name,
+            stopsPictureEverywhere = true,
+            viewerCount = viewerCount,
+            onDismiss = { pendingCloseForce = null },
+            onConfirm = {
+                closeAndInvoke(
+                    dismiss = { pendingCloseForce = null },
+                    action = { onCloseApp(forceClose) },
+                )
+            },
+        )
     }
 }
 
@@ -191,6 +201,7 @@ private fun GameDetailTrailingDrawer(
                 item = item,
                 editorUi = editorUi,
                 firstFocus = firstFocus,
+                scrollable = true,
                 onPlay = onPlay,
                 onCloseApp = onCloseApp,
                 onOverrideChange = onOverrideChange,
@@ -209,6 +220,7 @@ private fun GameDetailAndSettingsBody(
     item: AppLibraryItemUi,
     editorUi: StreamSettingsEditorUi,
     firstFocus: FocusRequester?,
+    scrollable: Boolean,
     onPlay: () -> Unit,
     onCloseApp: (force: Boolean) -> Unit,
     onOverrideChange: (StreamSettingsOverride) -> Unit,
@@ -235,9 +247,10 @@ private fun GameDetailAndSettingsBody(
         expectedEtag = item.logoEtag,
         enabled = item.hasLogoArt,
     )
+    val bodyModifier = if (scrollable) modifier.verticalScroll(rememberScrollState()) else modifier
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-        modifier = modifier.verticalScroll(rememberScrollState()),
+        modifier = bodyModifier,
     ) {
         GameDetailHeroBanner(
             item = item,
@@ -271,21 +284,21 @@ private fun GameDetailHeroBanner(
     logoImage: DishArtBitmap?,
 ) {
     val colors = DishTheme.colors
+    val fallbackBrush =
+        remember(item.id) {
+            val stop = DishFallbackPalette.stops[fallbackPaletteIndex(item.id)]
+            Brush.linearGradient(colors = listOf(stop.start, stop.end))
+        }
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(HERO_ASPECT_RATIO)
                 .clip(DishShape.card)
-                .background(colors.surfaceDim),
+                .background(fallbackBrush),
     ) {
         if (heroImage != null) {
-            Image(
-                bitmap = heroImage.bitmap,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            GameDetailHeroArtBackdrop(heroImage = heroImage, hasWideHero = item.hasHeroArt)
             Box(
                 modifier =
                     Modifier
@@ -305,12 +318,42 @@ private fun GameDetailHeroBanner(
                 DishText(
                     text = item.name,
                     style = DishType.title,
-                    color = if (heroImage != null) colors.artOnScrim else colors.onSurface,
+                    color = colors.artOnScrim,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.GameDetailHeroArtBackdrop(
+    heroImage: DishArtBitmap,
+    hasWideHero: Boolean,
+) {
+    if (hasWideHero) {
+        Image(
+            bitmap = heroImage.bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        // Portrait cover fallback (DRIFT-035): ambient dimmed backdrop + centered Fit cover.
+        Image(
+            bitmap = heroImage.bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alpha = 0.25f,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Image(
+            bitmap = heroImage.bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxHeight().align(Alignment.Center),
+        )
     }
 }
 
@@ -341,9 +384,6 @@ private fun GameDetailActionsRow(
         )
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val GAME_DETAIL_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
 
 @Composable
 private fun GameMetadataFactsBlock(item: AppLibraryItemUi) {

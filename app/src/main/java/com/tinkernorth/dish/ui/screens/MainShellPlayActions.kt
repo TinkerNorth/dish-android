@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ALL_APPS_TILE_ID
 import com.tinkernorth.dish.composer.AutoBindCandidate
+import com.tinkernorth.dish.composer.PcLiveActionKind
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SCREEN
@@ -97,6 +98,27 @@ internal fun MainShellController.handlePlayStop(connectionId: String) {
         return
     }
     playSession?.onStopPicture(connectionId)
+}
+
+internal fun MainShellController.handlePlayLiveAction(
+    connectionId: String,
+    actionId: String,
+    connectionsUi: ConnectionsUiState,
+) {
+    val action = PcLiveActionKind.entries.firstOrNull { it.name == actionId } ?: return
+    when (action) {
+        PcLiveActionKind.JOIN_STREAM ->
+            playSession?.onJoinActiveStream(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+        PcLiveActionKind.START_NEW_SCREEN ->
+            playSession?.onStartNewScreen(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+        PcLiveActionKind.RETURN_TO_STREAM -> playSession?.onReturnToStream(connectionId)
+        PcLiveActionKind.LEAVE_STREAM -> playSession?.onLeaveStream(connectionId)
+        PcLiveActionKind.OPEN_REMOTE -> playSession?.openCastCompanion(connectionId)
+        PcLiveActionKind.PULL_TO_THIS_DEVICE ->
+            playSession?.onShowHere(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+        PcLiveActionKind.STOP_CASTING -> playSession?.onStopPicture(connectionId)
+        PcLiveActionKind.PLAY -> openAppLibrary(connectionId)
+    }
 }
 
 internal fun MainShellController.handlePlayFix(

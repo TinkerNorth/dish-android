@@ -125,7 +125,7 @@ class SetupUsbActivity : BaseGamepadHostActivity() {
     private fun showRecovery(reason: DirectClaimFailure?) {
         val message = reason?.let { getString(directFailureReasonRes(it)) }
         errorDialog?.dismiss()
-        errorDialog = showSetupError(this, nav, message, ::retryAfterRecovery)
+        errorDialog = showSetupError(this, nav, onboarding, message, ::retryAfterRecovery)
     }
 
     private fun retryAfterRecovery() {

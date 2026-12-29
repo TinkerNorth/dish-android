@@ -689,7 +689,7 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `a disconnect between a close-notify's teardown and its retry keeps the connection down`() =
         disconnectAfterTeardownKeepsItDown {
-            every { controllerRepo.getSessionCloseReason(any()) } returns SatelliteConnection.CLOSE_REASON_KICKED
+            every { controllerRepo.getSessionCloseReason(any()) } returns SatelliteConnection.CLOSE_REASON_SHUTDOWN
             scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
             scope.testScheduler.runCurrent()
             every { controllerRepo.getSessionCloseReason(any()) } returns -1

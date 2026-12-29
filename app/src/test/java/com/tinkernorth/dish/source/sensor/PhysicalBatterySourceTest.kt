@@ -57,7 +57,7 @@ class PhysicalBatterySourceTest {
     init {
         mockkStatic(ContextCompat::class)
         every {
-            ContextCompat.registerReceiver(context, capture(receiver), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, capture(receiver), any(), ContextCompat.RECEIVER_EXPORTED)
         } returns null
     }
 
@@ -136,11 +136,11 @@ class PhysicalBatterySourceTest {
         }
 
     @Test
-    fun `onStart registers the charging receiver not exported`() {
+    fun `onStart registers the charging receiver exported for system broadcasts`() {
         started()
 
         verify(exactly = 1) {
-            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 

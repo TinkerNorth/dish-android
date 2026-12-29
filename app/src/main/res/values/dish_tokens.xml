@@ -65,6 +65,15 @@
     <color name="dish_pad_overlay_stroke">#C7E6ECFF</color>
     <color name="dish_pad_overlay_halo">#80000000</color>
     <color name="dish_pad_overlay_active_fill">#664FE3FF</color>
+    <color name="dish_play_pill_surface">#EB0C1027</color>
+    <color name="dish_play_pill_text">#FFE6ECFF</color>
+    <color name="dish_play_pill_muted">#FF93A0C8</color>
+    <color name="dish_play_pill_success">#FF4ADE80</color>
+    <color name="dish_play_pill_disabled">#FF6C7799</color>
+    <color name="dish_play_pill_key_surface">#FF242B3D</color>
+    <color name="dish_play_pill_border">#FF6C7799</color>
+    <color name="dish_qr_quiet_zone">#FFFFFFFF</color>
+    <color name="dish_qr_module">#FF000000</color>
     <color name="dish_fallback_palette_0_start">#FF141B3A</color>
     <color name="dish_fallback_palette_0_end">#FF0A0E22</color>
     <color name="dish_fallback_palette_1_start">#FF0F2933</color>

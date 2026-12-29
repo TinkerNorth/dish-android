@@ -61,9 +61,11 @@ class PlayingOutput : public SoundOutput {
         stopping_ = false;
         thread_ = std::thread([this, &buffer] {
             setThreadRole(ThreadRole::SoundPlay);
-            std::array<int16_t, 192> out{};
+            // Sized for MAX_SOUND_CHANNELS (7.1 = 8 ch) so live 8<->6<->2 switches never overflow
+            // the callback stack buffer (ERR-WIRE-17).
+            std::array<int16_t, 96 * MAX_SOUND_CHANNELS> out{};
             while (!stopping_.load()) {
-                buffer.play(out.data(), out.size() / SOUND_CHANNELS);
+                buffer.play(out.data(), 96);
                 bursts_.fetch_add(1);
                 std::this_thread::sleep_for(2ms);
             }
@@ -263,7 +265,7 @@ TEST(MoonlightViewerLaws, MediaThreadsAndCipherTableTakeNoLockAndAllocateNothing
         lockstats::reset();
         const uint64_t heapBefore = counted_heap::takenBy(ThreadRole::MediaReceive);
         uint8_t iv[GCM_IV_BYTES]{};
-        const uint8_t plain[24] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+        const uint8_t plain[24] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12,
                                    13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24};
         uint8_t ct[24]{};
         uint8_t tag[GCM_TAG_BYTES]{};
@@ -401,6 +403,44 @@ TEST(MoonlightViewerLaws, MediaThreadsAndCipherTableTakeNoLockAndAllocateNothing
     viewer.close();
     ::close(txFd);
 
+    const lockstats::Snapshot locks = lockstats::snapshot();
+    for (size_t i = 0; i < roles.size(); ++i) {
+        for (const lockstats::LockStats& lock : locks.locks) {
+            EXPECT_FALSE(lock.role(roles[i]).touched())
+                << threadRoleName(roles[i]) << " took " << lock.name;
+        }
+        EXPECT_EQ(counted_heap::takenBy(roles[i]), before[i]) << threadRoleName(roles[i]);
+    }
+}
+
+TEST(SoundSwitchLaws, LiveChannelSwitch8To6To2To8TakesNoLockAndAllocatesNothing) {
+    SoundLink link;
+    std::atomic<uint64_t> bursts{0};
+    SoundThread sound(link, std::make_unique<PlayingOutput>(bursts), 8);
+    ASSERT_TRUE(sound.start(true));
+    const std::array<ThreadRole, 2> roles = {ThreadRole::SoundDecode, ThreadRole::SoundPlay};
+    std::array<uint64_t, 2> before{};
+    for (size_t i = 0; i < roles.size(); ++i) before[i] = counted_heap::takenBy(roles[i]);
+    lockstats::reset();
+
+    uint32_t seq = 1;
+    for (const uint8_t ch : {uint8_t{8}, uint8_t{6}, uint8_t{2}, uint8_t{8}}) {
+        sound.setChannels(ch);
+        for (int k = 0; k < 5; ++k) {
+            SoundPacket p;
+            p.seq = seq++;
+            p.sendTimeUs = p.seq * 5000U;
+            p.channels = ch;
+            p.primaryBytes = 3;
+            p.bytes[0] = 0xE4;
+            p.bytes[1] = 0xFF;
+            p.bytes[2] = 0xFE;
+            link.packets.tryPush(p);
+            sound.wake();
+            std::this_thread::sleep_for(3ms);
+        }
+    }
+    sound.stop();
     const lockstats::Snapshot locks = lockstats::snapshot();
     for (size_t i = 0; i < roles.size(); ++i) {
         for (const lockstats::LockStats& lock : locks.locks) {

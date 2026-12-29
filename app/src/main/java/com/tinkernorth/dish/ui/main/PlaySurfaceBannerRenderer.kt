@@ -51,9 +51,11 @@ internal fun showPlayCloseAppDialog(
     activity: PlaySurfaceActivity,
     app: ScreenApp,
     force: Boolean,
+    viewerCount: Int = 1,
     onConfirm: DialogInterface.OnClickListener,
     onDismiss: DialogInterface.OnDismissListener,
 ): AlertDialog {
+    val count = viewerCount.coerceAtLeast(1)
     val builder =
         if (force) {
             MaterialAlertDialogBuilder(activity)
@@ -62,11 +64,12 @@ internal fun showPlayCloseAppDialog(
                 .setPositiveButton(R.string.dish_force_close, onConfirm)
         } else {
             val body =
-                buildString {
-                    append(activity.getString(R.string.dish_the_pc_asks_the_app_to_close_anything_not_saved_in_the_app_may))
-                    append("\n\n")
-                    append(activity.getString(R.string.dish_the_picture_stops_on_every_device_when_it_has_closed))
-                }
+                activity.resources.getQuantityString(
+                    R.plurals.dish_close_app_confirm_viewers,
+                    count,
+                    app.name,
+                    count,
+                )
             MaterialAlertDialogBuilder(activity)
                 .setTitle(activity.getString(R.string.dish_close_s, app.name))
                 .setMessage(body)

@@ -34,6 +34,7 @@ import com.tinkernorth.dish.ui.kit.DishNavChromeKind
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPinnedPageTitle
 import com.tinkernorth.dish.ui.kit.DishPlayCardUi
+import com.tinkernorth.dish.ui.kit.LocalDishCanvasWidth
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
@@ -112,6 +113,11 @@ sealed interface HomeIntent {
     data class OpenPlayDestination(
         val connectionId: String,
     ) : HomeIntent
+
+    data class PlayLiveAction(
+        val connectionId: String,
+        val actionId: String,
+    ) : HomeIntent
 }
 
 @Stable
@@ -158,21 +164,42 @@ internal fun HomeScreen(
     } else {
         val pinUpdate = headerAccessory != null && dishCompactUpdateFits(title, DishType.title, hasPageAction = showAdd)
         val update = if (pinUpdate) headerAccessory else null
-        Column(modifier = modifier.fillMaxSize()) {
-            Box(modifier = Modifier.padding(horizontal = metrics.pageInset)) {
-                HomeTopHeaderRow(compactHeight = metrics.isCompactHeight) {
-                    if (showAdd) {
-                        HomeHeaderActions(update, onIntent)
-                    } else {
-                        update?.invoke()
-                    }
-                }
-            }
+        if (metrics.isCompactHeight) {
             HomeInventoryList(ui, cards, listState, onIntent, collapsingTitle = false) {
+                item(key = "compact_home_header", contentType = "home_header") {
+                    HomeHeaderRowWithActions(compactHeight = true, showAdd = showAdd, update = update, onIntent = onIntent)
+                }
                 if (!pinUpdate && headerAccessory != null) {
                     item(key = "update", contentType = "update") { headerAccessory() }
                 }
             }
+        } else {
+            Column(modifier = modifier.fillMaxSize()) {
+                Box(modifier = Modifier.padding(horizontal = metrics.pageInset)) {
+                    HomeHeaderRowWithActions(compactHeight = false, showAdd = showAdd, update = update, onIntent = onIntent)
+                }
+                HomeInventoryList(ui, cards, listState, onIntent, collapsingTitle = false) {
+                    if (!pinUpdate && headerAccessory != null) {
+                        item(key = "update", contentType = "update") { headerAccessory() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeaderRowWithActions(
+    compactHeight: Boolean,
+    showAdd: Boolean,
+    update: (@Composable () -> Unit)?,
+    onIntent: (HomeIntent) -> Unit,
+) {
+    HomeTopHeaderRow(compactHeight = compactHeight) {
+        if (showAdd) {
+            HomeHeaderActions(update, onIntent)
+        } else {
+            update?.invoke()
         }
     }
 }
@@ -202,8 +229,11 @@ private fun HomeInventoryList(
     header: LazyListScope.() -> Unit,
 ) {
     val metrics = currentDishWindowMetrics()
-    val rail = if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) NAVIGATION_RAIL_WIDTH else 0.dp
-    val available = (metrics.width - rail - metrics.pageInset * 2).coerceAtLeast(0.dp)
+    val measuredCanvas = LocalDishCanvasWidth.current
+    val effectiveCanvas =
+        measuredCanvas
+            ?: (metrics.width - if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) NAVIGATION_RAIL_WIDTH else 0.dp)
+    val available = (effectiveCanvas - metrics.pageInset * 2).coerceAtLeast(0.dp)
     val columns = dishGridColumnsFor(available, maxColumns = 2)
     val maxWidth = if (columns == 2) DishLayout.contentMaxGrid else DishLayout.contentMaxReading
     val reduceMotion = LocalDishReduceMotion.current

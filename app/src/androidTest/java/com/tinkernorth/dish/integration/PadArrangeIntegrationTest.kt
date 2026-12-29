@@ -7,6 +7,7 @@ import android.app.Activity
 import android.app.UiAutomation
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -30,9 +31,9 @@ import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.ui.common.GamepadLayout
 import com.tinkernorth.dish.ui.common.GamepadTouchView
 import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
+import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.PadArrangeActivity
 import com.tinkernorth.dish.ui.main.PadArrangeViewModel
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -300,7 +301,11 @@ class PadArrangeIntegrationTest {
             assertFalse("hiding the bar should be kept", titleBar.state.value)
         }
 
-        ActivityScenario.launch(SettingsActivity::class.java).use {
+        val settingsIntent =
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://settings"))
+        ActivityScenario.launch<MainActivity>(settingsIntent).use {
             assertFalse("Settings should record the bar as hidden", titleBar.state.value)
 
             titleBar.setShown(true)
@@ -318,7 +323,11 @@ class PadArrangeIntegrationTest {
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.PlayStation)).use { }
         val expected = context.getString(R.string.pad_arrange_subtitle_pick, context.getString(R.string.pad_skin_playstation))
 
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+        val settingsIntent =
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("dish://settings"))
+        ActivityScenario.launch<MainActivity>(settingsIntent).use { scenario ->
             scenario.onActivity { it.startActivity(Intent(it, PadArrangeActivity::class.java)) }
 
             assertTrue("the arranger should open on PlayStation, not ${arrangerSubtitle()}", await { arrangerSubtitle() == expected })

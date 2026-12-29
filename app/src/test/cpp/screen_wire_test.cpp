@@ -207,14 +207,42 @@ TEST(ScreenWire, ReadsSoundWithAndWithoutTheCopy) {
     EXPECT_EQ(audio.seq, 41u);
     EXPECT_EQ(audio.sendTimeUs, 5000000u);
     EXPECT_EQ(audio.captureAgeUs, 1800u);
+    EXPECT_EQ(audio.channels, 0u);
     EXPECT_EQ(toHex(audio.primary, audio.primaryBytes), toHex(pattern(96, 1)));
     EXPECT_EQ(audio.previousBytes, 0u);
 
     const Bytes both = fromHex(inner("audio-redundant"));
     ASSERT_TRUE(decodeAudio(both.data(), both.size(), audio));
     EXPECT_EQ(audio.seq, 42u);
+    EXPECT_EQ(audio.channels, 0u);
     EXPECT_EQ(toHex(audio.primary, audio.primaryBytes), toHex(pattern(101, 2)));
     EXPECT_EQ(toHex(audio.previous, audio.previousBytes), toHex(pattern(96, 1)));
+}
+
+TEST(ScreenWire, DecodesAudioHeaderChannelBits) {
+    const struct Case {
+        uint8_t flags;
+        uint8_t expectedChannels;
+        bool expectedPcm16;
+        bool expectedRedundant;
+    } cases[] = {
+        {0x00, 0, false, false},
+        {0x04, 2, false, false},
+        {0x08, 6, false, false},
+        {0x0C, 8, false, false},
+        {static_cast<uint8_t>(0x0C | AUDIO_REDUNDANT), 8, false, true},
+        {static_cast<uint8_t>(0x08 | AUDIO_PCM16), 6, true, false},
+    };
+    for (const Case& c : cases) {
+        Bytes pkt = screen_sender::audio(10, 5000, 1000, pattern(16, 1),
+                                         c.expectedRedundant ? pattern(12, 2) : Bytes{});
+        pkt[1] = c.flags;
+        AudioHeader audio;
+        ASSERT_TRUE(decodeAudio(pkt.data(), pkt.size(), audio));
+        EXPECT_EQ(audio.channels, c.expectedChannels);
+        EXPECT_EQ(audio.pcm16, c.expectedPcm16);
+        EXPECT_EQ(audio.previousBytes != 0u, c.expectedRedundant);
+    }
 }
 
 TEST(ScreenWire, RefusesSoundThatClaimsMoreThanItHolds) {

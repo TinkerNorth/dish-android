@@ -73,7 +73,6 @@ import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
-import com.tinkernorth.dish.source.system.HandheldFormFactor
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.StoppedInBackground
 import com.tinkernorth.dish.source.system.TvFormFactor
@@ -96,16 +95,19 @@ import com.tinkernorth.dish.ui.common.dropReplayedFloatRequest
 import com.tinkernorth.dish.ui.common.enableDishEdgeToEdge
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
+import com.tinkernorth.dish.ui.common.shouldPreserveWindowFedPadsOnFocusLoss
 import com.tinkernorth.dish.ui.common.takeFloatRequest
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingFlow
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.postMoonlightEventNotification
+import com.tinkernorth.dish.ui.kit.ShellModalRegistry
 import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.MainShellActivityHooks
+import com.tinkernorth.dish.ui.screens.MainShellChromeDeps
 import com.tinkernorth.dish.ui.screens.MainShellComposeRoot
 import com.tinkernorth.dish.ui.screens.MainShellComposeSources
 import com.tinkernorth.dish.ui.screens.MainShellController
@@ -208,8 +210,6 @@ class MainActivity :
 
     @Inject lateinit var tvFormFactor: TvFormFactor
 
-    @Inject lateinit var handheldFormFactor: HandheldFormFactor
-
     @Inject lateinit var streamSettingsRepository: StreamSettingsRepository
 
     @Inject lateinit var viewerDeviceSource: ViewerDeviceSource
@@ -229,6 +229,7 @@ class MainActivity :
 
     private val nav by lazy { DishNavigator(this) }
     private val snackbarHostState = SnackbarHostState()
+    private val shellModalRegistry = ShellModalRegistry()
     private var shellStarted = false
     private var benchFixtureApplied = false
     private var fullyDrawnReported = false
@@ -339,7 +340,12 @@ class MainActivity :
                 blockerFeed = blockerFeed,
                 hostFeatures = hostFeatures,
                 updateNotices = updateNotices,
-                snackbarHostState = snackbarHostState,
+                chrome =
+                    MainShellChromeDeps(
+                        snackbarHostState = snackbarHostState,
+                        gamepadHost = gamepadHost,
+                        modalRegistry = shellModalRegistry,
+                    ),
             )
         val streamDeps =
             MainShellStreamDeps(
@@ -348,7 +354,6 @@ class MainActivity :
                 appArtLoader = AppArtLoader(appArtRepository),
                 satelliteScreenApi = satelliteScreenApi,
                 moonlightHostFacts = moonlightHostFacts,
-                handheldFormFactor = handheldFormFactor,
             )
         binding.composeMainShell.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         binding.composeMainShell.setContent {
@@ -585,6 +590,7 @@ class MainActivity :
         if (wasMissingLocalNetwork && nowGranted && !benchFixtureApplied) {
             hub.autoReconnectAll()
         }
+        screenController.refreshAllConnected()
         floatIfAsked()
     }
 
@@ -655,7 +661,10 @@ class MainActivity :
             shellController.openPairing(server)
             return
         }
-        nav.toConnectionsForPairing(connectionId)
+        shellController.handle(
+            com.tinkernorth.dish.ui.screens.ShellIntent
+                .SelectConnection(connectionId),
+        )
     }
 
     private fun showSteamBlePermissionNeeded() {
@@ -663,7 +672,13 @@ class MainActivity :
             glyph = R.drawable.ic_gamepad,
             title = getString(R.string.notif_steam_ble_permission_title),
             body = getString(R.string.notif_steam_ble_permission_body),
-            action = DishNotification.Action(label = getString(R.string.action_open)) { nav.toConnections() },
+            action =
+                DishNotification.Action(label = getString(R.string.action_open)) {
+                    shellController.handle(
+                        com.tinkernorth.dish.ui.screens.ShellIntent
+                            .SelectPlace(DishPlace.CONNECTIONS),
+                    )
+                },
             key = "steam-ble-permission",
         )
     }
@@ -782,7 +797,14 @@ class MainActivity :
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        gamepadHost.onWindowFocusChanged(hasFocus)
+        if (!::gamepadHost.isInitialized) return
+        val preservePads =
+            shouldPreserveWindowFedPadsOnFocusLoss(
+                hasFocus = hasFocus,
+                hasActiveOwnModal = shellModalRegistry.hasActiveModal(),
+                isActivityResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            )
+        gamepadHost.onWindowFocusChanged(hasFocus = hasFocus, preserveWindowFedPads = preservePads)
     }
 
     private companion object {

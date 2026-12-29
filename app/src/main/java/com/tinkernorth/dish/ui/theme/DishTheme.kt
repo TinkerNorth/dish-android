@@ -450,6 +450,35 @@ object DishPadOverlayColors {
     val activeFill = Color(0x664FE3FF)
 }
 
+/** Theme-invariant dark-cinema Play Pill and live overlay chrome colour roles (D-110). */
+@Immutable
+data class DishPlayPillColors(
+    val surface: Color,
+    val text: Color,
+    val muted: Color,
+    val success: Color,
+    val disabled: Color,
+    val keySurface: Color,
+    val border: Color,
+)
+
+val DishPlayPill =
+    DishPlayPillColors(
+        surface = Color(0xEB0C1027),
+        text = Color(0xFFE6ECFF),
+        muted = Color(0xFF93A0C8),
+        success = Color(0xFF4ADE80),
+        disabled = Color(0xFF6C7799),
+        keySurface = Color(0xFF242B3D),
+        border = Color(0xFF6C7799),
+    )
+
+/** Theme-invariant QR code quiet-zone backing and module ink for camera scannability in all themes (D-114). */
+object DishQrColors {
+    val quietZone = Color(0xFFFFFFFF)
+    val module = Color(0xFF000000)
+}
+
 /** A deterministic dark-cinema fallback art gradient stop pair (D-104, D-108). */
 @Immutable
 data class DishFallbackStop(

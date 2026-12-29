@@ -267,7 +267,7 @@ internal class MoonlightSessionLauncher(
                     fps = announce.fps,
                     hdr = if (announce.hdr10) StreamHdrProfile.HDR10 else StreamHdrProfile.SDR,
                 )
-            conn.attachMediaViewer(nativeViewer, streamVideo)
+            conn.attachMediaViewer(nativeViewer, streamVideo, announce.audioChannels)
         } else {
             runCatching { UdpMediaPinger(host.address, rtsp.videoPort, rtsp.audioPort, rtsp.pingPayload) }
                 .onSuccess(conn::startMediaPings)

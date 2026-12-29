@@ -419,7 +419,12 @@ TEST_F(Slots, OnlyAGamepadReportClosesTheStage1BenchWindow) {
 TEST_F(Slots, AReportForADeviceTheTableDoesNotKnowIsDropped) {
     slots->applyUsbReport(7, buttons(0x0001));
     slots->applyFrameworkMotion(7, gamepad::MOTION_ACTION_MOVE, gamepad::FrameworkAxes{});
-    EXPECT_TRUE(slots->applyFrameworkKey(7, kAndroidKeycodeButtonA, gamepad::KEY_ACTION_DOWN));
+    // Unregistered devices (such as Android TV remotes or filtered pseudo-gamepads) must pass
+    // through untouched so SlotTable never swallows navigation keys (PAD-3).
+    EXPECT_FALSE(slots->applyFrameworkKey(7, kAndroidKeycodeButtonA, gamepad::KEY_ACTION_DOWN));
+    EXPECT_FALSE(slots->applyFrameworkKey(7, gamepad::KC_DPAD_UP, gamepad::KEY_ACTION_DOWN));
+    EXPECT_FALSE(
+        slots->applyFrameworkKey(7, 23 /* KEYCODE_DPAD_CENTER */, gamepad::KEY_ACTION_DOWN));
     EXPECT_FALSE(slots->applyFrameworkKey(7, kAndroidKeycodeVolumeUp, gamepad::KEY_ACTION_DOWN));
     EXPECT_EQ(slots->frameworkEventCount(7), 0u);
     char view[512];
@@ -491,7 +496,8 @@ TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
     EXPECT_EQ(order, (std::vector<uint16_t>{0x0000}));
 }
 
-// An unbind enqueues neutral right after the in-flight report, and nothing more of the slot's leaves.
+// An unbind enqueues neutral right after the in-flight report, and nothing more of the slot's
+// leaves.
 TEST_F(Slots, AnUnbindFollowsTheReportInFlightWithNeutralAndStopsFurtherSends) {
     slots->bindSatellite(1, handle, 0);
     recording::HeldPort held;
@@ -845,7 +851,8 @@ TEST_F(Slots, PlayInterceptZeroLeakChordsAndStartTapPulseWorkOnUsbAndFramework) 
     slots->applyUsbReport(1, buttons(0));
     EXPECT_TRUE(sentButtons().empty());
 
-    // 2. Short Start tap (< 800 ms) on Framework pad: zero leak on DOWN, 40 ms synthetic pulse on UP.
+    // 2. Short Start tap (< 800 ms) on Framework pad: zero leak on DOWN, 40 ms synthetic pulse on
+    // UP.
     g_testClockNs.store(2'000'000'000ULL);
     ASSERT_TRUE(slots->applyFrameworkKey(2, gamepad::KC_BUTTON_START, gamepad::KEY_ACTION_DOWN));
     EXPECT_TRUE(sentButtons().empty());
@@ -865,10 +872,11 @@ TEST_F(Slots, PlayInterceptZeroLeakChordsAndStartTapPulseWorkOnUsbAndFramework) 
     EXPECT_EQ(slots->pollPlayChordAndTimers(3'600'000'000ULL), dish_slots::CHORD_EVENT_OVERLAY);
     slots->applyUsbReport(1, buttons(0));
 
-    // 4. Instant 4-button chord (LB+RB+Select+Start) fires OVERLAY immediately without leaking Start/Back.
+    // 4. Instant 4-button chord (LB+RB+Select+Start) fires OVERLAY immediately without leaking
+    // Start/Back.
     g_testClockNs.store(4'000'000'000ULL);
-    slots->applyUsbReport(1, buttons(gamepad::XUSB_LB | gamepad::XUSB_RB | gamepad::XUSB_BACK |
-                                     gamepad::XUSB_START));
+    slots->applyUsbReport(
+        1, buttons(gamepad::XUSB_LB | gamepad::XUSB_RB | gamepad::XUSB_BACK | gamepad::XUSB_START));
     EXPECT_EQ(slots->pollPlayChordAndTimers(4'000'000'000ULL), dish_slots::CHORD_EVENT_OVERLAY);
     EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{gamepad::XUSB_LB | gamepad::XUSB_RB}));
     slots->setPlayInterceptFlags(false, false, false);

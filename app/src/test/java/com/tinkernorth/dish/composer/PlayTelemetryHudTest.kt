@@ -367,7 +367,7 @@ class PlayTelemetryHudTest {
 
         assertEquals(256, defaultOpusBitrateKbps(6))
         assertEquals(320, defaultOpusBitrateKbps(8))
-        assertEquals("Opus \u00B7 48 kHz \u00B7 5 ms \u00B7 5.1 \u00B7 256 kbps", formatOpusAudioLine(6, 256))
+        assertEquals("Opus \u00B7 48 kHz \u00B7 5.1 \u00B7 256 kbps", formatOpusAudioLine(6, 256))
         assertEquals(15, framesToMsRounded(720))
     }
 }

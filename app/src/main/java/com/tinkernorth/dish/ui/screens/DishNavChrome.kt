@@ -65,6 +65,7 @@ import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.kit.DishVerticalDivider
 import com.tinkernorth.dish.ui.kit.DishWindowMetrics
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.LocalDishCanvasWidth
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.STANDARD_BOTTOM_BAR_HEIGHT
@@ -141,8 +142,6 @@ private fun DishChromeBody(
     content: @Composable () -> Unit,
 ) {
     val isTv = LocalIsTelevision.current
-    val isHandheld = LocalIsHandheld.current
-    val glyphBrand = LocalHandheldGlyphBrand.current
     when {
         isTv ->
             DishTvDrawerShell(
@@ -152,15 +151,6 @@ private fun DishChromeBody(
                 hasOpenDetail = LocalTvShellDetailOpen.current,
                 onSelectPlace = onSelectPlace,
                 content = content,
-            )
-        isHandheld ->
-            DishHandheldChrome(
-                selectedPlace = selectedPlace,
-                glyphBrand = glyphBrand,
-                snackbarHostState = snackbarHostState,
-                onSelectPlace = onSelectPlace,
-                content = content,
-                inAppLibrary = LocalHandheldLibraryContext.current,
             )
         metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL ->
             DishRailShell(
@@ -428,12 +418,14 @@ private fun DishChromeScaffoldBody(
     val dockHeightPxState = remember { mutableIntStateOf(0) }
     val imeInsets = WindowInsets.ime
     val consumedInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(imeInsets)
+    val contentWidthPxState = remember { mutableIntStateOf(0) }
     val measurePolicy =
-        remember(contentWindowInsets, imeInsets, dockHeightPxState) {
+        remember(contentWindowInsets, imeInsets, dockHeightPxState, contentWidthPxState) {
             DishChromeMeasurePolicy(
                 contentWindowInsets = contentWindowInsets,
                 imeInsets = imeInsets,
                 dockHeightPxState = dockHeightPxState,
+                contentWidthPxState = contentWidthPxState,
             )
         }
     Layout(
@@ -447,6 +439,7 @@ private fun DishChromeScaffoldBody(
             ) {
                 BottomChromeClearanceProvider(
                     dockHeightPxState = dockHeightPxState,
+                    contentWidthPxState = contentWidthPxState,
                     content = content,
                 )
             }
@@ -477,12 +470,17 @@ private fun DishChromeScaffoldBody(
 @Composable
 private fun BottomChromeClearanceProvider(
     dockHeightPxState: MutableIntState,
+    contentWidthPxState: MutableIntState,
     content: @Composable () -> Unit,
 ) {
     val clearance = remember(dockHeightPxState) { DishBottomChromeClearance(dockHeightPxState) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val widthPx = contentWidthPxState.intValue
+    val canvasWidthDp = if (widthPx > 0) with(density) { widthPx.toDp() } else null
     CompositionLocalProvider(
         LocalContentColor provides DishTheme.colors.onSurface,
         LocalDishBottomChromeClearance provides clearance,
+        LocalDishCanvasWidth provides canvasWidthDp,
         content = content,
     )
 }
@@ -491,6 +489,7 @@ private class DishChromeMeasurePolicy(
     private val contentWindowInsets: WindowInsets,
     private val imeInsets: WindowInsets,
     private val dockHeightPxState: MutableIntState,
+    private val contentWidthPxState: MutableIntState,
 ) : MeasurePolicy {
     override fun MeasureScope.measure(
         measurables: List<Measurable>,
@@ -510,6 +509,10 @@ private class DishChromeMeasurePolicy(
 
         val contentWidth = (width - leftPx - rightPx).coerceAtLeast(0)
         val contentHeight = (height - topPx - bottomInsetPx).coerceAtLeast(0)
+        val currentWidthPx = Snapshot.withoutReadObservation { contentWidthPxState.intValue }
+        if (currentWidthPx != contentWidth) {
+            contentWidthPxState.intValue = contentWidth
+        }
         val contentConstraints = Constraints.fixed(contentWidth, contentHeight)
         val overlayConstraints = Constraints(minWidth = 0, maxWidth = contentWidth, minHeight = 0, maxHeight = contentHeight)
 

@@ -104,6 +104,12 @@ val LocalIsTelevision = compositionLocalOf { false }
 val LocalDishBottomChromeClearance = compositionLocalOf { ZeroDishBottomChromeClearance }
 
 /**
+ * Measured post-rail, post-cutout inner content canvas width published by `DishChromeMeasurePolicy`
+ * so multi-column grids compute breakpoints from actual available space (LH-AND-09).
+ */
+val LocalDishCanvasWidth = compositionLocalOf<Dp?> { null }
+
+/**
  * Window-space vertical hinge rectangles for book-posture foldables (provided from
  * `FoldAwareSession` when `Posture.Book` is active) wrapped in immutable [DishHingeBounds] so
  * `DishTwoPaneListDetailScaffold` avoids placing content across the physical fold.

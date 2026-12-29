@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,12 +17,12 @@ import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.main.DishDeepLink
-import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -35,7 +31,6 @@ import com.tinkernorth.dish.ui.theme.DishType
  * Companion phone sheet opened by `dish://pair-relay?v=1&...` scanned from Android TV / Apple TV.
  * Strictly displays the TV's code and requires an explicit user tap (zero auto-mutation!).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CompanionPairRelaySheet(
     relay: DishDeepLink.PairRelay,
@@ -43,16 +38,9 @@ internal fun CompanionPairRelaySheet(
     onCopyCode: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = PAIR_RELAY_SHEET_VALUES,
-        )
     val targetLabel = relay.pcName ?: relay.host.orEmpty()
-    ModalBottomSheet(
+    DishModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
         containerColor = DishTheme.colors.surfaceFloating,
     ) {
         CompanionPairRelayBody(
@@ -115,6 +103,3 @@ private fun CompanionPairRelayBody(
         Spacer(modifier = Modifier.height(DishSpace.s4))
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val PAIR_RELAY_SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)

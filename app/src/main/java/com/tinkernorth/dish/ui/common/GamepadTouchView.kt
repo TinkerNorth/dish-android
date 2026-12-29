@@ -11,9 +11,12 @@ import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.tinkernorth.dish.core.model.DEFAULT_PAD_OVERLAY_OPACITY
+import com.tinkernorth.dish.core.model.DEFAULT_PAD_OVERLAY_SCALE
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.MAX_PAD_OVERLAY_OPACITY
+import com.tinkernorth.dish.core.model.MAX_PAD_OVERLAY_SCALE
 import com.tinkernorth.dish.core.model.MIN_PAD_OVERLAY_OPACITY
+import com.tinkernorth.dish.core.model.MIN_PAD_OVERLAY_SCALE
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadControl
 import com.tinkernorth.dish.core.model.StickBehavior
@@ -140,6 +143,16 @@ class GamepadTouchView
                 val clamped = value.coerceIn(MIN_PAD_OVERLAY_OPACITY, MAX_PAD_OVERLAY_OPACITY)
                 if (field == clamped) return
                 field = clamped
+                invalidate()
+            }
+
+        var overlayScale: Float = DEFAULT_PAD_OVERLAY_SCALE
+            set(value) {
+                val clamped = value.coerceIn(MIN_PAD_OVERLAY_SCALE, MAX_PAD_OVERLAY_SCALE)
+                if (field == clamped) return
+                field = clamped
+                scaleX = if (overPicture) clamped else DEFAULT_PAD_OVERLAY_SCALE
+                scaleY = if (overPicture) clamped else DEFAULT_PAD_OVERLAY_SCALE
                 invalidate()
             }
 

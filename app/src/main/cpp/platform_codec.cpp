@@ -28,6 +28,8 @@ constexpr const char* KEY_COLOR_STANDARD = "color-standard";
 constexpr const char* KEY_COLOR_RANGE = "color-range";
 constexpr const char* KEY_COLOR_TRANSFER = "color-transfer";
 constexpr const char* KEY_HDR_STATIC_INFO = "hdr-static-info";
+constexpr const char* KEY_MAX_WIDTH = "max-width";
+constexpr const char* KEY_MAX_HEIGHT = "max-height";
 constexpr int32_t REALTIME = 0;
 constexpr int LOW_LATENCY_API = 30;
 constexpr int CHANGE_FRAME_RATE_STRATEGY_API = 31;
@@ -38,6 +40,13 @@ constexpr int64_t NS_PER_SECOND = 1'000'000'000;
 using SetFrameRate = int32_t (*)(ANativeWindow*, float, int8_t);
 using SetFrameRateWithChangeStrategy = int32_t (*)(ANativeWindow*, float, int8_t, int8_t);
 using SetBuffersDataSpace = int32_t (*)(ANativeWindow*, int32_t);
+using GetRect = bool (*)(AMediaFormat*, const char*, int32_t*, int32_t*, int32_t*, int32_t*);
+
+GetRect findGetRect() {
+    static const auto found =
+        reinterpret_cast<GetRect>(dlsym(RTLD_DEFAULT, "AMediaFormat_getRect"));
+    return found;
+}
 
 SetFrameRate findSetFrameRate() {
     static const auto found =
@@ -109,10 +118,19 @@ Format formatFor(const PictureFormat& picture, const Eagerness eagerness, const 
     }
     const EagernessFlags flags = flagsOf(eagerness);
     // Omitted in Eagerness::Plain so constrained 32-bit devices can fall back to their own buffer
-    // sizing when allocating the full maxFrameBytes pool fails.
-    if (flags.maxInputSize && picture.maxFrameBytes > 0) {
-        AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE,
-                              static_cast<int32_t>(picture.maxFrameBytes));
+    // sizing when allocating the full maxFrameBytes / Adaptive Playback pool fails.
+    if (flags.maxInputSize) {
+        if (picture.maxFrameBytes > 0) {
+            AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE,
+                                  static_cast<int32_t>(picture.maxFrameBytes));
+        }
+        const int32_t maxW = picture.maxWidth > picture.width ? picture.maxWidth : picture.width;
+        const int32_t maxH =
+            picture.maxHeight > picture.height ? picture.maxHeight : picture.height;
+        if (maxW > 0 && maxH > 0) {
+            AMediaFormat_setInt32(f, KEY_MAX_WIDTH, maxW);
+            AMediaFormat_setInt32(f, KEY_MAX_HEIGHT, maxH);
+        }
     }
     if (flags.platformLowLatency) {
         AMediaFormat_setInt32(f, KEY_PRIORITY, REALTIME);
@@ -135,6 +153,41 @@ Format formatFor(const PictureFormat& picture, const Eagerness eagerness, const 
 }
 
 } // namespace
+
+ParsedOutputFormat extractOutputFormat(AMediaFormat* format) noexcept {
+    ParsedOutputFormat parsed;
+    if (format == nullptr) return parsed;
+    int32_t cropLeft = 0;
+    int32_t cropRight = 0;
+    int32_t cropTop = 0;
+    int32_t cropBottom = 0;
+    bool hasCropRect = false;
+    if (const GetRect getRect = findGetRect(); getRect != nullptr) {
+        hasCropRect = getRect(format, "crop", &cropLeft, &cropTop, &cropRight, &cropBottom) &&
+                      cropRight >= cropLeft && cropBottom >= cropTop;
+    }
+    if (hasCropRect) {
+        parsed.width = cropRight - cropLeft + 1;
+        parsed.height = cropBottom - cropTop + 1;
+    } else {
+        if (AMediaFormat_getInt32(format, "crop-left", &cropLeft) &&
+            AMediaFormat_getInt32(format, "crop-right", &cropRight) && cropRight >= cropLeft) {
+            parsed.width = cropRight - cropLeft + 1;
+        } else {
+            AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_WIDTH, &parsed.width);
+        }
+        if (AMediaFormat_getInt32(format, "crop-top", &cropTop) &&
+            AMediaFormat_getInt32(format, "crop-bottom", &cropBottom) && cropBottom >= cropTop) {
+            parsed.height = cropBottom - cropTop + 1;
+        } else {
+            AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_HEIGHT, &parsed.height);
+        }
+    }
+    int32_t transfer = 0;
+    parsed.hasTransfer = AMediaFormat_getInt32(format, KEY_COLOR_TRANSFER, &transfer);
+    parsed.isHdr10 = parsed.hasTransfer && transfer == COLOR_TRANSFER_ST2084;
+    return parsed;
+}
 
 PlatformCodec::PlatformCodec(PictureFormat format, const int apiLevel)
     : format_(std::move(format)), apiLevel_(apiLevel) {
@@ -221,7 +274,7 @@ bool PlatformCodec::decode(const int32_t input, const ReadyFrame& frame) {
     if (buffer == nullptr || room < frame.len) return false;
     std::memcpy(buffer, frame.bytes, frame.len);
     return AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(input), 0, frame.len,
-                                        timeOfFrame(frame.frame), 0) == AMEDIA_OK;
+                                        timeOfFrame(frame.frame, runPtsStepUs_), 0) == AMEDIA_OK;
 }
 
 // The render time is now, so the compositor takes the newest picture at its next turn and drops one

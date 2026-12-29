@@ -23,8 +23,6 @@ import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_LEFT
 import com.tinkernorth.dish.hotpath.overlay.ScreenMouseTouchEngine
 import com.tinkernorth.dish.hotpath.overlay.ViewportCoordinateMapper
 import com.tinkernorth.dish.source.store.PlayControlModeStore
-import com.tinkernorth.dish.source.store.ThemePreferenceStore
-import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -46,7 +44,6 @@ internal class PlaySurfaceChromeController(
     private val activity: PlaySurfaceActivity,
     private val binding: ActivityPlaySurfaceBinding,
     private val controlModeStore: PlayControlModeStore,
-    private val themePreferenceStore: ThemePreferenceStore,
     private val mapper: ViewportCoordinateMapper,
     private val mouseEngine: ScreenMouseTouchEngine,
     private val inputBridge: PlaySurfaceInputBridge,
@@ -85,6 +82,7 @@ internal class PlaySurfaceChromeController(
                 arrange =
                     PlayArrangeCallbacks(
                         onSetOpacity = controlModeStore::setPadOverlayOpacity,
+                        onSetScale = controlModeStore::setPadOverlayScale,
                         onSetStickBehavior = controlModeStore::setStickBehavior,
                         onSetHaptics = controlModeStore::setPadHapticsEnabled,
                         onSetHybridPreset = controlModeStore::setHybridPreset,
@@ -103,9 +101,8 @@ internal class PlaySurfaceChromeController(
                     ),
             )
         binding.playControlsChrome.setContent {
-            val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
             val ui by stateFlow.collectAsStateWithLifecycle()
-            DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
+            DishTheme(darkTheme = true) {
                 PlayControlsChromeOverlay(state = ui, callbacks = callbacks)
             }
         }

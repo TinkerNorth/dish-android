@@ -43,16 +43,10 @@ import com.tinkernorth.dish.core.model.StreamSoundStrategyPreference
 import com.tinkernorth.dish.ui.kit.DishCardFactRow
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
-import com.tinkernorth.dish.ui.kit.DishResponsiveRow
-import com.tinkernorth.dish.ui.kit.DishSecondaryButton
-import com.tinkernorth.dish.ui.kit.DishSegmentOption
-import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
-import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
-import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -62,7 +56,9 @@ import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 internal enum class AudioStreamRouteChoice {
-    WITH_SCREEN,
+    THIS_DEVICE_ONLY,
+    PC_SPEAKERS_ONLY,
+    HERE_AND_PC,
     OFF,
 }
 
@@ -76,51 +72,76 @@ internal data class PlayAudioStreamUi(
     val statusText: String,
     val statusTone: DishTone,
     val formatText: String,
-    val captureText: String,
+    val captureText: String?,
     val bufferText: String?,
     val burstText: String?,
     val underrunCount: Int?,
+    val isMoonlight: Boolean,
     val hostSupportsSound: Boolean,
     val routeChoice: AudioStreamRouteChoice,
     val receivingSoundStream: Boolean,
     val localMuteChoice: AudioLocalMuteChoice,
     val audioChannels: StreamAudioChannelsPreference,
     val audioChannelsCustom: Boolean,
+    val autoAudioSummary: String? = null,
+    val captureMismatchBanner: String? = null,
     val soundStrategy: StreamSoundStrategyPreference,
     val soundStrategyCustom: Boolean,
     val soundStrategyLockedByHost: Boolean,
+    val moveHereConfirmPrompt: String? = null,
+    val hasStagedReconnectChanges: Boolean = false,
     val canSaveForGame: Boolean,
     val canSaveForPc: Boolean,
     val hasCustomAudioOverrides: Boolean,
     val statusNotice: String? = null,
 )
 
-internal class PlayAudioStreamCallbacks(
+@Immutable
+internal class PlayAudioRouteCallbacks(
     val onSelectRoute: (AudioStreamRouteChoice) -> Unit,
+    val onConfirmMoveSoundHere: () -> Unit,
+    val onCancelMoveSoundHere: () -> Unit,
     val onSelectLocalMute: (AudioLocalMuteChoice) -> Unit,
+)
+
+@Immutable
+internal class PlayAudioSettingCallbacks(
     val onSelectChannels: (StreamAudioChannelsPreference?) -> Unit,
     val onSelectSoundStrategy: (StreamSoundStrategyPreference?) -> Unit,
+    val onUseVirtualSound: () -> Unit,
+    val onApplyStagedChanges: () -> Unit,
+    val onDiscardStagedChanges: () -> Unit,
+)
+
+@Immutable
+internal class PlayAudioScopeCallbacks(
     val onSaveForGame: () -> Unit,
     val onSaveForPc: () -> Unit,
     val onResetAudioDefaults: () -> Unit,
+)
+
+@Immutable
+internal class PlayAudioStreamCallbacks(
+    val route: PlayAudioRouteCallbacks,
+    val settings: PlayAudioSettingCallbacks,
+    val scope: PlayAudioScopeCallbacks,
     val onDismiss: () -> Unit,
 )
 
 /**
- * Live mid-stream Satellite Audio stream overlay rendered over [PlaySurfaceActivity], matching
- * [PlayQuickSettingsOverlay] geometry and TV D-pad ergonomics while surfacing live audio health
- * and immediate-apply sound route, local mute, channel layout, and PC capture controls.
+ * Live mid-stream Audio stream overlay (D-110) for BOTH Satellite and Moonlight over
+ * [PlaySurfaceActivity], matching [PlayQuickSettingsOverlay] dark-cinema geometry and TV D-pad ergonomics.
  */
 @Composable
 internal fun PlayAudioStreamOverlay(
     ui: PlayAudioStreamUi,
     isTelevision: Boolean,
-    isHandheld: Boolean,
+    hasParent: Boolean = false,
     callbacks: PlayAudioStreamCallbacks,
 ) {
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(isTelevision, isHandheld) {
-        if (isTelevision || isHandheld) firstFocus.requestFocusWithRetry()
+    LaunchedEffect(isTelevision) {
+        if (isTelevision) firstFocus.requestFocusWithRetry()
     }
     CompositionLocalProvider(LocalIsTelevision provides isTelevision) {
         BoxWithConstraints(
@@ -128,17 +149,9 @@ internal fun PlayAudioStreamOverlay(
                 Modifier
                     .fillMaxSize()
                     .background(DishTheme.colors.scrim)
-                    .onPreviewKeyEvent { event ->
-                        val isBack = event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonB
-                        if (isBack && event.type == KeyEventType.KeyDown) {
-                            callbacks.onDismiss()
-                            true
-                        } else {
-                            false
-                        }
-                    },
+                    .onPreviewKeyEvent { event -> handleAudioOverlayBackKey(event, callbacks.onDismiss) },
         ) {
-            val useTrailingDrawer = isTelevision || isHandheld || maxWidth >= AUDIO_WIDE_OVERLAY_THRESHOLD
+            val useTrailingDrawer = isTelevision || maxWidth >= AUDIO_WIDE_OVERLAY_THRESHOLD
             val dismissInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier =
@@ -146,14 +159,19 @@ internal fun PlayAudioStreamOverlay(
                         .fillMaxSize()
                         .clickable(interactionSource = dismissInteraction, indication = null, onClick = callbacks.onDismiss),
             )
-            val panelWidth = if (isHandheld && !isTelevision) DishLayout.handheldDrawerWidth else DishLayout.tvDrawerWidth
             val panelModifier =
                 if (useTrailingDrawer) {
-                    Modifier.align(Alignment.CenterEnd).width(panelWidth).fillMaxHeight()
+                    Modifier.align(Alignment.CenterEnd).width(DishLayout.tvDrawerWidth).fillMaxHeight()
                 } else {
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * AUDIO_PORTRAIT_SHEET_MAX_FRACTION)
                 }
-            PlayAudioStreamPanelCard(ui = ui, firstFocus = firstFocus, callbacks = callbacks, modifier = panelModifier)
+            PlayAudioStreamPanelCard(
+                ui = ui,
+                hasParent = hasParent,
+                firstFocus = firstFocus,
+                callbacks = callbacks,
+                modifier = panelModifier,
+            )
         }
     }
 }
@@ -161,6 +179,7 @@ internal fun PlayAudioStreamOverlay(
 @Composable
 private fun PlayAudioStreamPanelCard(
     ui: PlayAudioStreamUi,
+    hasParent: Boolean,
     firstFocus: FocusRequester,
     callbacks: PlayAudioStreamCallbacks,
     modifier: Modifier = Modifier,
@@ -174,36 +193,93 @@ private fun PlayAudioStreamPanelCard(
                 .padding(DishSpace.s4)
                 .clip(DishShape.card)
                 .drawDishSurface(DishShape.card, colors.surfaceFloating, colors.outline)
-                .clickable(interactionSource = consumeClick, indication = null, onClick = {})
+                .clickable(interactionSource = consumeClick, indication = null, onClick = ::noopAudioOverlayClick)
                 .focusGroup()
                 .padding(DishSpace.s6),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DishText(text = stringResource(R.string.play_action_audio_stream), style = DishType.heading, color = colors.onSurface)
-            DishTextButton(
-                text = stringResource(R.string.dish_resume),
-                onClick = callbacks.onDismiss,
-                modifier = Modifier.focusRequester(firstFocus),
+        AudioStreamPanelHeader(hasParent = hasParent, firstFocus = firstFocus, onDismiss = callbacks.onDismiss)
+        AudioStreamPanelScrollBody(
+            ui = ui,
+            callbacks = callbacks,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun AudioStreamPanelHeader(
+    hasParent: Boolean,
+    firstFocus: FocusRequester,
+    onDismiss: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        DishText(
+            text = stringResource(R.string.play_action_audio_stream),
+            style = DishType.heading,
+            color = DishTheme.colors.onSurface,
+        )
+        DishTextButton(
+            text = stringResource(if (hasParent) R.string.dish_back else R.string.dish_resume),
+            onClick = onDismiss,
+            modifier = Modifier.focusRequester(firstFocus),
+        )
+    }
+}
+
+@Composable
+private fun AudioStreamPanelScrollBody(
+    ui: PlayAudioStreamUi,
+    callbacks: PlayAudioStreamCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DishTheme.colors
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
+        modifier = modifier.verticalScroll(rememberScrollState()),
+    ) {
+        if (!ui.statusNotice.isNullOrBlank()) {
+            DishText(text = ui.statusNotice, style = DishType.buttonLabel, color = colors.primary)
+        }
+        if (!ui.captureMismatchBanner.isNullOrBlank()) {
+            AudioCaptureMismatchBanner(
+                bannerText = ui.captureMismatchBanner,
+                canSwitchVirtual = !ui.isMoonlight && !ui.soundStrategyLockedByHost,
+                onUseVirtualSound = callbacks.settings.onUseVirtualSound,
             )
         }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        ) {
-            if (!ui.statusNotice.isNullOrBlank()) {
-                DishText(text = ui.statusNotice, style = DishType.buttonLabel, color = colors.primary)
-            }
-            AudioLiveStateCard(ui = ui)
-            AudioRouteControl(ui = ui, onSelectRoute = callbacks.onSelectRoute)
-            AudioLocalMuteControl(ui = ui, onSelectLocalMute = callbacks.onSelectLocalMute)
-            AudioFormatControl(ui = ui, onSelectChannels = callbacks.onSelectChannels)
-            AudioCaptureStrategyControl(ui = ui, onSelectStrategy = callbacks.onSelectSoundStrategy)
-            AudioScopeFooter(ui = ui, callbacks = callbacks)
+        if (!ui.moveHereConfirmPrompt.isNullOrBlank()) {
+            AudioMoveHereConfirmBanner(
+                promptText = ui.moveHereConfirmPrompt,
+                onConfirm = callbacks.route.onConfirmMoveSoundHere,
+                onCancel = callbacks.route.onCancelMoveSoundHere,
+            )
         }
+        AudioLiveStateCard(ui = ui)
+        if (ui.isMoonlight) {
+            DishText(
+                text = stringResource(id = R.string.dish_moonlight_sound_routing_note),
+                style = DishType.caption,
+                color = colors.muted,
+            )
+        } else {
+            AudioRouteControl(ui = ui, onSelectRoute = callbacks.route.onSelectRoute)
+        }
+        AudioLocalMuteControl(ui = ui, onSelectLocalMute = callbacks.route.onSelectLocalMute)
+        AudioFormatControl(ui = ui, onSelectChannels = callbacks.settings.onSelectChannels)
+        if (!ui.isMoonlight) {
+            AudioCaptureStrategyControl(ui = ui, onSelectStrategy = callbacks.settings.onSelectSoundStrategy)
+        }
+        if (ui.hasStagedReconnectChanges) {
+            AudioStagedTvApplyBar(
+                onApply = callbacks.settings.onApplyStagedChanges,
+                onDiscard = callbacks.settings.onDiscardStagedChanges,
+            )
+        }
+        AudioScopeFooter(ui = ui, callbacks = callbacks.scope)
     }
 }
 
@@ -214,7 +290,7 @@ private fun AudioLiveStateCard(ui: PlayAudioStreamUi) {
         listOfNotNull(
             DishFactRowUi(stringResource(R.string.play_audio_status_label), ui.statusText, ui.statusTone),
             DishFactRowUi(stringResource(R.string.play_audio_format_label), ui.formatText),
-            DishFactRowUi(stringResource(R.string.play_audio_capture_label), ui.captureText),
+            ui.captureText?.let { DishFactRowUi(stringResource(R.string.play_audio_capture_label), it) },
             ui.bufferText?.let { DishFactRowUi(stringResource(R.string.play_audio_buffer_label), it) },
             ui.burstText?.let { DishFactRowUi(stringResource(R.string.play_audio_burst_label), it) },
             ui.underrunCount?.let { count ->
@@ -239,221 +315,17 @@ private fun AudioLiveStateCard(ui: PlayAudioStreamUi) {
     }
 }
 
-@Composable
-private fun AudioRouteControl(
-    ui: PlayAudioStreamUi,
-    onSelectRoute: (AudioStreamRouteChoice) -> Unit,
-) {
-    val withScreen = stringResource(id = R.string.play_audio_route_with_screen)
-    val off = stringResource(id = R.string.play_audio_route_off)
-    val options =
-        remember(withScreen, off) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(AudioStreamRouteChoice.WITH_SCREEN, withScreen),
-                DishSegmentOption(AudioStreamRouteChoice.OFF, off),
-            )
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        DishEyebrow(text = stringResource(id = R.string.play_audio_route_eyebrow))
-        DishSegmentedChoice(
-            options = options,
-            selected = ui.routeChoice,
-            onSelect = onSelectRoute,
-            enabled = ui.hostSupportsSound,
-        )
-        DishText(
-            text = stringResource(id = R.string.play_audio_route_help),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
-    }
+private fun handleAudioOverlayBackKey(
+    event: androidx.compose.ui.input.key.KeyEvent,
+    onDismiss: () -> Unit,
+): Boolean {
+    val isBack = event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonB
+    if (!isBack || event.type != KeyEventType.KeyDown) return false
+    onDismiss()
+    return true
 }
 
-@Composable
-private fun AudioLocalMuteControl(
-    ui: PlayAudioStreamUi,
-    onSelectLocalMute: (AudioLocalMuteChoice) -> Unit,
-) {
-    val active = stringResource(id = R.string.play_audio_local_active)
-    val muted = stringResource(id = R.string.play_audio_local_muted)
-    val options =
-        remember(active, muted) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(AudioLocalMuteChoice.ACTIVE, active),
-                DishSegmentOption(AudioLocalMuteChoice.MUTED_LOCALLY, muted),
-            )
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        DishEyebrow(text = stringResource(id = R.string.play_audio_local_eyebrow))
-        DishSegmentedChoice(
-            options = options,
-            selected = ui.localMuteChoice,
-            onSelect = onSelectLocalMute,
-            enabled = ui.receivingSoundStream,
-        )
-        DishText(
-            text = stringResource(id = R.string.play_audio_local_help),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
-    }
-}
-
-@Composable
-private fun AudioFormatControl(
-    ui: PlayAudioStreamUi,
-    onSelectChannels: (StreamAudioChannelsPreference?) -> Unit,
-) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val stereo = stringResource(id = R.string.dish_stereo)
-    val options =
-        remember(auto, stereo) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamAudioChannelsPreference.AUTO, auto),
-                DishSegmentOption(StreamAudioChannelsPreference.STEREO, stereo),
-                DishSegmentOption(StreamAudioChannelsPreference.SURROUND_51, "5.1"),
-                DishSegmentOption(StreamAudioChannelsPreference.SURROUND_71, "7.1"),
-            )
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        AudioKnobHeader(
-            label = stringResource(id = R.string.dish_sound_format),
-            isCustom = ui.audioChannelsCustom,
-            onReset = { onSelectChannels(null) },
-        )
-        DishSegmentedChoice(
-            options = options,
-            selected = ui.audioChannels,
-            onSelect = { onSelectChannels(it) },
-            enabled = ui.hostSupportsSound,
-        )
-        DishText(
-            text = stringResource(id = R.string.play_audio_format_help),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
-    }
-}
-
-@Composable
-private fun AudioCaptureStrategyControl(
-    ui: PlayAudioStreamUi,
-    onSelectStrategy: (StreamSoundStrategyPreference?) -> Unit,
-) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val virtual = stringResource(id = R.string.play_audio_capture_virtual)
-    val shared = stringResource(id = R.string.play_audio_capture_shared)
-    val options =
-        remember(auto, virtual, shared) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamSoundStrategyPreference.AUTO, auto),
-                DishSegmentOption(StreamSoundStrategyPreference.VIRTUAL, virtual),
-                DishSegmentOption(StreamSoundStrategyPreference.SHARED, shared),
-            )
-        }
-    val helpRes =
-        when (ui.soundStrategy) {
-            StreamSoundStrategyPreference.AUTO -> R.string.play_audio_capture_help_auto
-            StreamSoundStrategyPreference.VIRTUAL -> R.string.play_audio_capture_help_virtual
-            StreamSoundStrategyPreference.SHARED -> R.string.play_audio_capture_help_shared
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        AudioKnobHeader(
-            label = stringResource(id = R.string.play_audio_capture_eyebrow),
-            isCustom = ui.soundStrategyCustom,
-            onReset = { onSelectStrategy(null) },
-        )
-        if (ui.soundStrategyLockedByHost) {
-            DishText(
-                text = stringResource(id = R.string.play_audio_capture_locked),
-                style = DishType.detail,
-                color = DishTheme.colors.muted,
-            )
-        }
-        DishSegmentedChoice(
-            options = options,
-            selected = ui.soundStrategy,
-            onSelect = { onSelectStrategy(it) },
-            enabled = ui.hostSupportsSound && !ui.soundStrategyLockedByHost,
-        )
-        DishText(
-            text = stringResource(id = helpRes),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
-    }
-}
-
-@Composable
-private fun AudioKnobHeader(
-    label: String,
-    isCustom: Boolean,
-    onReset: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        DishEyebrow(text = label)
-        if (isCustom) {
-            DishTextButton(
-                text = stringResource(id = R.string.dish_reset_to_default),
-                onClick = onReset,
-            )
-        } else {
-            DishText(
-                text = stringResource(id = R.string.dish_default),
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AudioScopeFooter(
-    ui: PlayAudioStreamUi,
-    callbacks: PlayAudioStreamCallbacks,
-) {
-    if (!ui.canSaveForGame && !ui.canSaveForPc && !ui.hasCustomAudioOverrides) return
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s2),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DishText(
-                text = stringResource(id = R.string.dish_this_session),
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-            )
-            if (ui.hasCustomAudioOverrides) {
-                DishTextButton(
-                    text = stringResource(id = R.string.dish_reset_to_default),
-                    onClick = callbacks.onResetAudioDefaults,
-                )
-            }
-        }
-        DishResponsiveRow(horizontalSpacing = DishSpace.s3, modifier = Modifier.fillMaxWidth()) {
-            if (ui.canSaveForGame) {
-                DishTonalButton(
-                    text = stringResource(id = R.string.dish_save_for_this_game),
-                    onClick = callbacks.onSaveForGame,
-                )
-            }
-            if (ui.canSaveForPc) {
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.dish_save_for_this_pc),
-                    onClick = callbacks.onSaveForPc,
-                )
-            }
-        }
-    }
-}
+private fun noopAudioOverlayClick() = Unit
 
 private val AUDIO_WIDE_OVERLAY_THRESHOLD = 600.dp
 private const val AUDIO_PORTRAIT_SHEET_MAX_FRACTION = 0.78f

@@ -517,7 +517,6 @@
     <string name="binding_action_configure">Uredi povezivanje</string>
     <string name="binding_activity_title">Uredi povezivanje</string>
     <string name="binding_activity_apply">Primijeni</string>
-    <string name="binding_apply_success_title">Povezivanje primijenjeno</string>
     <string name="binding_apply_success_detail">%1$s je aktivan na %2$s.</string>
 
     <string name="settings_diagnostics_title">Dijagnostika</string>
@@ -1024,8 +1023,6 @@
         <item quantity="other">%1$s ms (%2$d okvira)</item>
     </plurals>
     <string name="play_audio_underruns_label">Prekidi bafera</string>
-    <string name="play_audio_route_eyebrow">Zvuk streama</string>
-    <string name="play_audio_route_with_screen">Sa ekranom</string>
     <string name="play_audio_route_off">Isključeno</string>
     <string name="play_audio_route_help">Sa ekranom reprodukuje zvuk PC-a ovdje tokom gledanja. Isključeno zaustavlja slanje zvuka sa PC-a.</string>
     <string name="play_audio_local_eyebrow">Ovaj uređaj</string>
@@ -1057,13 +1054,10 @@
     <string name="stream_bitrate_explain_moonlight_manual">Fiksni cilj od %1$d Mbps za Moonlight. Promjene stupaju na snagu pri ponovnom povezivanju.</string>
     <string name="stream_bitrate_guide_show">Šta svaki bitrate znači</string>
     <string name="stream_bitrate_guide_hide">Sakrij vodič za bitrate</string>
-    <string name="stream_bitrate_guide_auto">Automatski: Prilagodljivo od 2 do 150 Mbps. Počinje prema ekranu i prati mrežu.</string>
-    <string name="stream_bitrate_guide_low">5 do 20 Mbps: Ograničenje malog protoka za slab Wi-Fi ili mobilne tačke.</string>
-    <string name="stream_bitrate_guide_mid">35 do 50 Mbps: Uravnoteženo ograničenje za 1080p do 1440p pri 60 do 120 Hz.</string>
-    <string name="stream_bitrate_guide_high">80 do 150 Mbps: Ograničenje visokih detalja za 4K HDR ili visoko osvježavanje na brzom Wi-Fi-ju ili LAN-u.</string>
-    <string name="stream_bitrate_guide_ultra">200 do 250 Mbps: Podiže granicu iznad automatskih 150 Mbps za žičani Ethernet i 4:4:4.</string>
     <string name="conn_error_title_pairing_window_closed">%1$s ne prihvata zahtjeve za uparivanje</string>
-    <string name="conn_error_pairing_window_closed">Prvo kliknite Upari uređaj na računaru ili unesite PIN sa računara.</string>
+    <string name="conn_error_pairing_window_closed">Prvo kliknite Otvori prozor za uparivanje u Satelliteu na računaru ili unesite njegov PIN.</string>
     <string name="conn_error_pairing_rate_limited">Previše pokušaja uparivanja. Pokušajte ponovo uskoro.</string>
     <string name="conn_error_pairing_rate_limited_d">Previše pokušaja uparivanja. Pokušajte ponovo za %1$s sekundi.</string>
+    <string name="overlay_back_again_to_leave">Pritisnite Nazad ponovo za izlaz</string>
+    <string name="settings_section_streaming">Prijenos</string>
 </resources>

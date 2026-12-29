@@ -161,6 +161,7 @@ TEST(CodecKeys, DroppingOperatingRateKeepsLowLatencyAndVendorKeysWhilePlainDrops
     EXPECT_EQ(hdr.range, COLOR_RANGE_LIMITED);
     EXPECT_EQ(hdr.transfer, COLOR_TRANSFER_ST2084);
     EXPECT_EQ(hdr.dataSpace, DATA_SPACE_BT2020_PQ);
+    EXPECT_EQ(DATA_SPACE_BT2020_PQ, 0x11C60000);
 
     // Pre-API 24 falls back safely to SDR BT.709 colorimetry.
     const ColorFormatKeys legacyHdr = colorFormatFor(true, 23);

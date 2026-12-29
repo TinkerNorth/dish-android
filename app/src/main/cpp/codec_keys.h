@@ -164,7 +164,8 @@ inline constexpr int32_t COLOR_RANGE_LIMITED = 2;
 inline constexpr int32_t COLOR_TRANSFER_SDR_VIDEO = 3;
 inline constexpr int32_t COLOR_TRANSFER_ST2084 = 6;
 inline constexpr int32_t DATA_SPACE_BT709 = 281083904;
-inline constexpr int32_t DATA_SPACE_BT2020_PQ = 163971072;
+// STANDARD_BT2020 (6 << 16) | TRANSFER_ST2084 (7 << 22) | RANGE_LIMITED (2 << 27) = 0x11C60000.
+inline constexpr int32_t DATA_SPACE_BT2020_PQ = 298188800;
 inline constexpr int FIRST_API_WITH_HDR10_FORMAT = 24;
 inline constexpr int FIRST_API_WITH_DATASPACE = 28;
 

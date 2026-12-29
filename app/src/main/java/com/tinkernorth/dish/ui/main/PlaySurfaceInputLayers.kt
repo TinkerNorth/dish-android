@@ -228,6 +228,7 @@ internal class PlaySurfaceInputLayers(
 
     private fun applyControlPreferences(prefs: PlayControlPreferences) {
         binding.playGamepadLayer.overlayOpacity = prefs.padOverlayOpacity
+        binding.playGamepadLayer.overlayScale = prefs.padOverlayScale
         binding.playGamepadLayer.stickBehavior = prefs.stickBehavior
         binding.playGamepadLayer.hapticsEnabled = prefs.padHapticsEnabled
         binding.playGamepadLayer.hybridLeftOnly =

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.SoundRoute
@@ -33,6 +34,7 @@ data class PlayOverlayMediaSnapshot(
     val video: StreamVideo?,
     val runningApp: ScreenApp?,
     val soundActive: Boolean,
+    val audioChannels: Int = SOUND_CHANNELS,
 )
 
 /** Sound toggle presentation inside the D-96 Command Overlay. */

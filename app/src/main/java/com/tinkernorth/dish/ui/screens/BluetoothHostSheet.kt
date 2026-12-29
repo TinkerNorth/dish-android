@@ -11,25 +11,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +35,7 @@ import com.tinkernorth.dish.ui.connections.remainingDiscoverableSeconds
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishDivider
 import com.tinkernorth.dish.ui.kit.DishIcon
+import com.tinkernorth.dish.ui.kit.DishModalBottomSheet
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
@@ -56,10 +44,8 @@ import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.DishTransitionDirection
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
-import com.tinkernorth.dish.ui.kit.dishBoundedSheetHeight
 import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
-import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -72,60 +58,44 @@ import kotlinx.coroutines.delay
  * - Step 1: pick HID profile (`Xbox` or `PlayStation`) with pinned Cancel + Continue footer.
  * - Step 2: delegate host/adapter/permission checks and device selection to [HostPairingContent].
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BluetoothHostSheet(
     ui: BluetoothHostSheetUi,
     actions: BluetoothHostSheetActions,
 ) {
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = BT_SHEET_ENABLED_VALUES,
-        )
-    ModalBottomSheet(
+    DishModalBottomSheet(
         onDismissRequest = actions::onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = DishLayout.sheetMaxWidth,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         containerColor = DishTheme.colors.surface,
+        shouldDismissOnBackPress = ui.step == BluetoothHostStep.PROFILE_PICKER,
+        scrollable = false,
     ) {
-        val insets =
-            WindowInsets.statusBars
-                .only(WindowInsetsSides.Horizontal)
-                .union(WindowInsets.navigationBars)
-                .union(WindowInsets.displayCutout)
-                .union(WindowInsets.ime)
         val reduceMotion = LocalDishReduceMotion.current
-        BackHandler(enabled = ui.step == BluetoothHostStep.PROFILE_PICKER, onBack = actions::onDismiss)
         BackHandler(enabled = ui.step == BluetoothHostStep.HOST_PAIRING, onBack = actions::onBackStep)
-        Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(insets)) {
-            AnimatedContent(
-                targetState = ui.step,
-                transitionSpec = {
-                    val direction =
-                        if (targetState == BluetoothHostStep.HOST_PAIRING) {
-                            DishTransitionDirection.FORWARD
-                        } else {
-                            DishTransitionDirection.BACKWARD
-                        }
-                    dishContentTransform(direction = direction, reduceMotion = reduceMotion)
-                },
-                label = "bt_host_sheet_step",
-                modifier = Modifier.fillMaxWidth().dishBoundedSheetHeight(),
-            ) { step ->
-                when (step) {
-                    BluetoothHostStep.PROFILE_PICKER ->
-                        ProfilePickerContent(
-                            selected = ui.selectedProfile,
-                            actions = actions,
-                        )
-                    BluetoothHostStep.HOST_PAIRING ->
-                        HostPairingContent(
-                            ui = ui,
-                            actions = actions,
-                        )
-                }
+        AnimatedContent(
+            targetState = ui.step,
+            transitionSpec = {
+                val direction =
+                    if (targetState == BluetoothHostStep.HOST_PAIRING) {
+                        DishTransitionDirection.FORWARD
+                    } else {
+                        DishTransitionDirection.BACKWARD
+                    }
+                dishContentTransform(direction = direction, reduceMotion = reduceMotion)
+            },
+            label = "bt_host_sheet_step",
+            modifier = Modifier.fillMaxWidth(),
+        ) { step ->
+            when (step) {
+                BluetoothHostStep.PROFILE_PICKER ->
+                    ProfilePickerContent(
+                        selected = ui.selectedProfile,
+                        actions = actions,
+                    )
+                BluetoothHostStep.HOST_PAIRING ->
+                    HostPairingContent(
+                        ui = ui,
+                        actions = actions,
+                    )
             }
         }
     }
@@ -293,7 +263,5 @@ private fun DiscoverableCountdownText(untilElapsedMs: Long) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-private val BT_SHEET_ENABLED_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
 private val BodyTabularStyle = DishType.body.dishTabular()
 private const val DISCOVERABLE_TICK_MS = 1_000L

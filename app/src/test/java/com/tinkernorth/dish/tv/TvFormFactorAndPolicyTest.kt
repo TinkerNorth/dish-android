@@ -115,14 +115,11 @@ class TvFormFactorAndPolicyTest {
     fun `DishPlatformPolicy encodes D-97 unified TV controller and multi-protocol capabilities alongside TV-only omissions`() {
         val tv = DishPlatformPolicy.Television
         val phone = DishPlatformPolicy.Phone
-        val handheld = DishPlatformPolicy.Handheld
 
         assertTrue(tv.isTelevision)
         assertFalse(phone.isTelevision)
-        assertFalse(handheld.isTelevision)
         assertEquals(4, tv.playTileLimit)
         assertEquals(3, phone.playTileLimit)
-        assertEquals(4, handheld.playTileLimit)
 
         // D-97 / D-98: TV natively forwards Bluetooth & USB-Direct controllers and connects to Moonlight/Sunshine/Apollo/Wolf.
         assertTrue(tv.showsControllersPlace)

@@ -35,6 +35,22 @@ inline constexpr uint8_t VIDEO_FEC_GF16 = 0x10;
 inline constexpr uint8_t VIDEO_INTRA_ONLY = 0x20;
 inline constexpr uint8_t AUDIO_REDUNDANT = 0x01;
 inline constexpr uint8_t AUDIO_PCM16 = 0x02;
+inline constexpr uint8_t AUDIO_CH_SHIFT = 2U;
+inline constexpr uint8_t AUDIO_CH_MASK = 0x0CU;
+
+// Returns 0 for legacy packets (bits 2..3 == 0), else 2, 6, or 8.
+constexpr uint8_t decodeAudioChannelFlags(const uint8_t flags) noexcept {
+    switch ((static_cast<uint32_t>(flags) & AUDIO_CH_MASK) >> AUDIO_CH_SHIFT) {
+    case 1U:
+        return 2U;
+    case 2U:
+        return 6U;
+    case 3U:
+        return 8U;
+    default:
+        return 0U;
+    }
+}
 inline constexpr uint8_t CURSOR_VISIBLE = 0x01;
 inline constexpr uint8_t CURSOR_HAS_SHAPE = 0x02;
 inline constexpr uint8_t CURSOR_STANDARD_SHAPE = 0x04;
@@ -265,6 +281,7 @@ inline size_t encodeCursorHeader(uint8_t* out, const CursorHeader& h) noexcept {
 
 struct AudioHeader {
     bool pcm16 = false;
+    uint8_t channels = 0;
     uint32_t seq = 0;
     uint32_t sendTimeUs = 0;
     uint32_t captureAgeUs = 0;
@@ -282,6 +299,7 @@ inline bool decodeAudio(const uint8_t* inner, const size_t len, AudioHeader& out
     const size_t packets = len - AUDIO_HEADER_BYTES;
     if (primaryBytes == 0 || primaryBytes > packets) return false;
     out.pcm16 = b::anyBit(inner[1], AUDIO_PCM16);
+    out.channels = decodeAudioChannelFlags(inner[1]);
     out.seq = b::loadBe32(inner + 4);
     out.sendTimeUs = b::loadBe32(inner + 8);
     out.captureAgeUs = b::loadBe32(inner + 12);

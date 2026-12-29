@@ -126,7 +126,7 @@ class PhysicalBatterySource
                 context,
                 receiver,
                 IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
+                ContextCompat.RECEIVER_EXPORTED,
             )
             chargingReceiver = receiver
         }

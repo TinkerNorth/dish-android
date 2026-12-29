@@ -31,14 +31,14 @@ class PlaybackBuffer {
     explicit PlaybackBuffer(const size_t channels = SOUND_CHANNELS) noexcept
         : channels_(channels == 6 || channels == 8 ? channels : SOUND_CHANNELS) {}
 
-    size_t channels() const noexcept { return channels_; }
+    size_t channels() const noexcept { return channels_.load(std::memory_order_acquire); }
 
     // The callback's side: copies what there is and pads with silence. Never waits.
     void play(int16_t* out, const size_t frames) noexcept {
         if (frames > mostAsked_.load(std::memory_order_relaxed)) {
             mostAsked_.store(static_cast<uint32_t>(frames), std::memory_order_relaxed);
         }
-        const size_t ch = channels_;
+        const size_t ch = channels_.load(std::memory_order_acquire);
         const size_t waiting = samples_.depth() / ch;
         const uint32_t depth = wantedFrames();
         if (filling_ && waiting < std::max<size_t>(depth, frames) && waited_ < depth) {
@@ -58,9 +58,11 @@ class PlaybackBuffer {
 
     // The decoding side. What does not fit is dropped; there is room for several times the depth.
     void add(const int16_t* samples, const size_t frames) noexcept {
-        samples_.push(samples, frames * channels_);
+        samples_.push(samples, frames * channels_.load(std::memory_order_acquire));
     }
-    size_t waitingFrames() const noexcept { return samples_.depth() / channels_; }
+    size_t waitingFrames() const noexcept {
+        return samples_.depth() / channels_.load(std::memory_order_acquire);
+    }
     uint32_t wantedFrames() const noexcept { return wanted_.load(std::memory_order_relaxed); }
     void want(const uint32_t frames) noexcept { wanted_.store(frames, std::memory_order_relaxed); }
     // The most the callback has asked for at once.
@@ -74,17 +76,26 @@ class PlaybackBuffer {
 
     // Only while nothing plays.
     void clear() noexcept {
+        const size_t ch = channels_.load(std::memory_order_acquire);
         std::array<int16_t, SOUND_PACKET_FRAMES * MAX_SOUND_CHANNELS> scrap{};
-        while (samples_.pop(scrap.data(), SOUND_PACKET_FRAMES * channels_) != 0) {}
+        while (samples_.pop(scrap.data(), SOUND_PACKET_FRAMES * ch) != 0) {}
         filling_ = true;
         waited_ = 0;
+    }
+
+    // Only while nothing plays (strictly after output_->stop() and callback detach).
+    void setChannels(const size_t channels) noexcept {
+        clear();
+        const size_t clamped = channels == 6 || channels == 8 ? channels : SOUND_CHANNELS;
+        channels_.store(clamped, std::memory_order_release);
+        mostAsked_.store(0, std::memory_order_relaxed);
     }
 
   private:
     // 170 ms at 4 ch / 85 ms at 8 ch (341 ms at stereo).
     static constexpr size_t SAMPLES = 32768;
 
-    size_t channels_ = SOUND_CHANNELS;
+    std::atomic<size_t> channels_{SOUND_CHANNELS};
     dish_hot::SpscRing<int16_t, SAMPLES> samples_;
     std::atomic<uint32_t> wanted_{MIN_DEPTH_FRAMES};
     std::atomic<uint32_t> ranDry_{0};

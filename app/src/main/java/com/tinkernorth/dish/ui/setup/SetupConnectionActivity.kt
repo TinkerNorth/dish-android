@@ -539,7 +539,7 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
         if (!isMoonlight && pairing.showError(message)) return
         setupErrorDialog?.dismiss()
         val retry = if (isMoonlight) ::retryMoonlightDiscovery else ::retrySatelliteDiscovery
-        setupErrorDialog = showSetupError(this, nav, message, retry)
+        setupErrorDialog = showSetupError(this, nav, onboarding, message, retry)
     }
 
     private fun retrySatelliteDiscovery() = withLocalNetwork(viewModel::startDiscovery)

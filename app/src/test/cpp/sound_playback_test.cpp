@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Dish contributors.
 
 #include "aaudio_output.h"
+#include "aaudio_sizing.h"
 #include "sound_decoder.h"
 #include "sound_thread.h"
 
 #include <gtest/gtest.h>
 
 #include <opus.h>
+#include <opus_multistream.h>
 
 #include <atomic>
 #include <chrono>
@@ -422,4 +424,156 @@ TEST(AAudioFallback, RetriesSharedLowLatencyThenSharedNoneInOrderBeforeFailing) 
     });
     EXPECT_FALSE(allFailed);
     EXPECT_EQ(tried.size(), 3u);
+}
+
+TEST(AAudioSizing, DeepensBufferForNonLowLatencyOrSurroundWhileKeepingStereoLowLatencyTight) {
+    // Shield DirectOutputThread: PERFORMANCE_MODE_NONE, burst=256, capacity=2048, 8ch.
+    const AAudioBufferPlan shield71 = planAAudioBuffer(256, 2048, 8, false);
+    EXPECT_EQ(shield71.requestedCapacityFrames, 2048);
+    EXPECT_GE(shield71.initialBufferFrames, 1024);
+    EXPECT_EQ(shield71.initialBursts, 4);
+    EXPECT_EQ(shield71.maxBursts, 6);
+
+    // Stereo on DirectOutputThread (PERFORMANCE_MODE_NONE) also gets >= 1024 frame floor.
+    const AAudioBufferPlan shield20 = planAAudioBuffer(256, 2048, 2, false);
+    EXPECT_EQ(shield20.requestedCapacityFrames, 2048);
+    EXPECT_GE(shield20.initialBufferFrames, 1024);
+
+    // Stereo low-latency on phones preserves tight 2-burst buffer.
+    const AAudioBufferPlan phone20 = planAAudioBuffer(96, 1024, 2, true);
+    EXPECT_EQ(phone20.requestedCapacityFrames, 0);
+    EXPECT_EQ(phone20.initialBufferFrames, 192);
+    EXPECT_EQ(phone20.initialBursts, 2);
+    EXPECT_EQ(phone20.maxBursts, 4);
+}
+
+TEST(SoundDecoder, Pcm16SurroundRemapsVorbisToAndroidChannelOrder) {
+    // 5.1 Vorbis [FL, FC, FR, RL, RR, LFE] -> Android [FL, FR, FC, LFE, RL, RR] (ERR-WIRE-02).
+    PlaybackBuffer buf51(6);
+    SoundDecoder dec51(buf51);
+    std::array<int16_t, SOUND_PACKET_FRAMES * 6> pcm51{};
+    for (size_t f = 0; f < SOUND_PACKET_FRAMES; ++f) {
+        pcm51[f * 6 + 0] = 100; // FL
+        pcm51[f * 6 + 1] = 200; // FC
+        pcm51[f * 6 + 2] = 300; // FR
+        pcm51[f * 6 + 3] = 400; // RL
+        pcm51[f * 6 + 4] = 500; // RR
+        pcm51[f * 6 + 5] = 600; // LFE
+    }
+    SoundPacket pkt51;
+    pkt51.seq = 1;
+    pkt51.sendTimeUs = 5000;
+    pkt51.pcm16 = true;
+    pkt51.channels = 6;
+    // Note: 240 * 6 * 2 = 2880 > MAX_SOUND_PACKET_BYTES, so verify 5.1/7.1 via OpusDecoderBank
+    // switch + verify direct remapVorbisSurroundToAndroid on 6ch and 8ch.
+    remapVorbisSurroundToAndroid(pcm51.data(), SOUND_PACKET_FRAMES, 6);
+    EXPECT_EQ(pcm51[0], 100); // FL
+    EXPECT_EQ(pcm51[1], 300); // FR
+    EXPECT_EQ(pcm51[2], 200); // FC
+    EXPECT_EQ(pcm51[3], 600); // LFE
+    EXPECT_EQ(pcm51[4], 400); // RL
+    EXPECT_EQ(pcm51[5], 500); // RR
+
+    std::array<int16_t, 8> pcm71 = {10, 20, 30, 40, 50, 60, 70, 80};
+    remapVorbisSurroundToAndroid(pcm71.data(), 1, 8);
+    EXPECT_EQ(pcm71[0], 10); // FL
+    EXPECT_EQ(pcm71[1], 30); // FR
+    EXPECT_EQ(pcm71[2], 20); // FC
+    EXPECT_EQ(pcm71[3], 80); // LFE
+    EXPECT_EQ(pcm71[4], 60); // RL
+    EXPECT_EQ(pcm71[5], 70); // RR
+    EXPECT_EQ(pcm71[6], 40); // SL
+    EXPECT_EQ(pcm71[7], 50); // SR
+}
+
+TEST(SoundThread, SwitchesChannelsLive71To51To20WithoutOverlappingOpens) {
+    struct StrictOutput final : public SoundOutput {
+        struct State {
+            std::atomic<int> openNow{0};
+            std::atomic<int> maxOpen{0};
+            std::atomic<int> starts{0};
+            std::atomic<int> stops{0};
+            std::atomic<uint32_t> lastChannels{0};
+            std::atomic<PlaybackBuffer*> buffer{nullptr};
+        };
+        explicit StrictOutput(State& s) : state(s) {}
+        bool start(PlaybackBuffer& buffer, dish_hot::WorkerWake&) override {
+            const int now = state.openNow.fetch_add(1) + 1;
+            int prev = state.maxOpen.load();
+            while (now > prev && !state.maxOpen.compare_exchange_weak(prev, now)) {}
+            state.lastChannels.store(static_cast<uint32_t>(buffer.channels()));
+            state.buffer.store(&buffer);
+            state.starts.fetch_add(1);
+            return true;
+        }
+        void stop() override {
+            state.buffer.store(nullptr);
+            state.openNow.fetch_sub(1);
+            state.stops.fetch_add(1);
+        }
+        bool isLost() const override { return false; }
+        uint32_t burstFrames() const override { return 96; }
+        State& state;
+    };
+
+    auto encodeMulti = [](const size_t ch) {
+        int err = OPUS_OK;
+        const int streams = ch == 8 ? 5 : 4;
+        const int coupled = ch == 8 ? 3 : 2;
+        const std::array<unsigned char, 8> map71 = {0, 6, 1, 2, 3, 4, 5, 7};
+        const std::array<unsigned char, 6> map51 = {0, 4, 1, 2, 3, 5};
+        OpusMSEncoder* enc = opus_multistream_encoder_create(
+            48000, static_cast<int>(ch), streams, coupled, ch == 8 ? map71.data() : map51.data(),
+            OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+        EXPECT_EQ(err, OPUS_OK);
+        std::vector<int16_t> pcm(SOUND_PACKET_FRAMES * ch, 1200);
+        std::vector<uint8_t> out(600);
+        const int n =
+            opus_multistream_encode(enc, pcm.data(), static_cast<int>(SOUND_PACKET_FRAMES),
+                                    out.data(), static_cast<int>(out.size()));
+        opus_multistream_encoder_destroy(enc);
+        out.resize(static_cast<size_t>(std::max(0, n)));
+        return out;
+    };
+
+    SoundLink link;
+    StrictOutput::State st;
+    SoundThread sound(link, std::make_unique<StrictOutput>(st), 8);
+    ASSERT_TRUE(sound.start(true));
+
+    const std::vector<uint8_t> pkt71 = encodeMulti(8);
+    const std::vector<uint8_t> pkt51 = encodeMulti(6);
+    Tone stereoTone;
+    const std::vector<uint8_t> pkt20 = stereoTone.next();
+
+    auto pushCh = [&](const uint32_t seq, const uint8_t ch, const std::vector<uint8_t>& bytes) {
+        SoundPacket p = packetOf(seq, bytes);
+        p.channels = ch;
+        ASSERT_TRUE(link.packets.tryPush(p));
+        sound.wake();
+    };
+
+    pushCh(1, 8, pkt71);
+    ASSERT_TRUE(eventually([&] { return st.starts.load() == 1 && st.lastChannels.load() == 8u; }));
+    EXPECT_EQ(sound.read().channels, 8u);
+
+    // Live switch 8 -> 6 via packet channel bits.
+    pushCh(2, 6, pkt51);
+    ASSERT_TRUE(eventually([&] { return st.starts.load() == 2 && st.lastChannels.load() == 6u; }));
+    EXPECT_EQ(sound.read().channels, 6u);
+
+    // Live switch 6 -> 2 via packet channel bits.
+    pushCh(3, 2, pkt20);
+    ASSERT_TRUE(eventually([&] { return st.starts.load() == 3 && st.lastChannels.load() == 2u; }));
+    EXPECT_EQ(sound.read().channels, 2u);
+
+    // Live switch 2 -> 8 via API setChannels + 8-ch packet.
+    sound.setChannels(8);
+    ASSERT_TRUE(eventually([&] { return st.starts.load() == 4 && st.lastChannels.load() == 8u; }));
+    pushCh(4, 8, pkt71);
+    ASSERT_TRUE(eventually([&] { return link.packets.empty(); }));
+    EXPECT_EQ(st.maxOpen.load(), 1);
+    sound.stop();
+    EXPECT_EQ(st.openNow.load(), 0);
 }

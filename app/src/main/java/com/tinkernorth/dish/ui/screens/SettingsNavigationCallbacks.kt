@@ -41,7 +41,6 @@ internal fun dispatchSettingsIntent(
         is SettingsIntent.SetDeviceName -> viewModel.setDeviceName(intent.name)
         SettingsIntent.ResetDeviceName -> viewModel.resetDeviceName()
         is SettingsIntent.SetThemeMode -> viewModel.setThemeMode(intent.mode)
-        is SettingsIntent.SetLayoutMode -> viewModel.setLayoutMode(intent.mode)
         is SettingsIntent.SetGlobalStreamSettings -> viewModel.setGlobalStreamSettings(intent.settings)
         SettingsIntent.ResetGlobalStreamSettings -> viewModel.resetGlobalStreamSettings()
         is SettingsIntent.SetGlobalMotion -> viewModel.setGlobalMotion(intent.enabled)

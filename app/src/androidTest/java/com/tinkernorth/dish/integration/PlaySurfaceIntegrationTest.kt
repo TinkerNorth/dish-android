@@ -269,11 +269,18 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
         }
         clickUiLabel(optionLabel)
         // Selecting a mode collapses PlayQuickPillDock asynchronously on the next Compose frame;
-        // wait for the collapsed handle so the next switch never races an in-flight collapse.
-        assertTrue(
-            "controls pill should collapse after selecting '$optionLabel' (visible=${dumpVisibleText(context.packageName)})",
-            await { hasUiText(handleLabel) },
-        )
+        // NONE hides the collapsed handle too so zero persistent chrome sits over clean video.
+        if (optionRes == R.string.play_mode_none) {
+            assertTrue(
+                "controls pill and handle should hide after selecting '$optionLabel' (visible=${dumpVisibleText(context.packageName)})",
+                await { !hasUiText(optionLabel) && !hasUiText(handleLabel) },
+            )
+        } else {
+            assertTrue(
+                "controls pill should collapse after selecting '$optionLabel' (visible=${dumpVisibleText(context.packageName)})",
+                await { hasUiText(handleLabel) },
+            )
+        }
     }
 
     private fun summonAndOpenControlsOnMain(playActivity: PlaySurfaceActivity) {

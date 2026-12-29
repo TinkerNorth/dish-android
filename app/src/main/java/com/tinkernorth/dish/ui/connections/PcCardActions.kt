@@ -30,7 +30,8 @@ private fun satelliteSpecialAction(row: SatelliteRow.Known): PcActionDisplay? =
             PcActionDisplay(R.string.pc_action_cancel, CardButtonEmphasis.TONAL, kind = PcActionKind.CANCEL)
         row.busy503 ->
             PcActionDisplay(R.string.dish_try_again, CardButtonEmphasis.FILLED, kind = PcActionKind.RECONNECT)
-        row.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED ->
+        row.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED ||
+            (row.closeReason == SatelliteConnection.CLOSE_REASON_KICKED && row.summary.live != LinkState.Connected) ->
             PcActionDisplay(R.string.pc_action_reconnect, CardButtonEmphasis.FILLED, kind = PcActionKind.RECONNECT)
         row.retryRemainingSec != null ->
             PcActionDisplay(R.string.dish_reconnect_now, CardButtonEmphasis.FILLED, kind = PcActionKind.RECONNECT)

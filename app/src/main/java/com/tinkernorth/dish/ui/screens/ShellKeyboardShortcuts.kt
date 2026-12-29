@@ -93,8 +93,33 @@ internal fun handleShellPreviewKeyEvent(
     isTextFieldFocused: Boolean,
     hasOpenModal: Boolean,
     onIntent: (ShellIntent) -> Unit,
+    includeEscape: Boolean = true,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
+    val action =
+        resolveShellKeyboardShortcut(
+            key = event.key,
+            isCtrlPressed = event.isCtrlPressed,
+            isAltPressed = event.isAltPressed,
+            isShiftPressed = event.isShiftPressed,
+            isTextFieldFocused = isTextFieldFocused,
+            hasOpenModal = hasOpenModal,
+        ) ?: return false
+    if (!includeEscape && isPlainEscapeKey(event)) return false
+    onIntent(mapShellShortcutToIntent(action))
+    return true
+}
+
+private fun isPlainEscapeKey(event: androidx.compose.ui.input.key.KeyEvent): Boolean =
+    event.key == Key.Escape && !event.isAltPressed && !event.isCtrlPressed
+
+internal fun handleShellBottomUpEscapeKey(
+    event: androidx.compose.ui.input.key.KeyEvent,
+    isTextFieldFocused: Boolean,
+    hasOpenModal: Boolean,
+    onIntent: (ShellIntent) -> Unit,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) return false
     val action =
         resolveShellKeyboardShortcut(
             key = event.key,

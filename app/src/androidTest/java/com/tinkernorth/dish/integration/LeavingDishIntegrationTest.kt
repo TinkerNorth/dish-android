@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -27,11 +28,10 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
-import com.tinkernorth.dish.ui.connections.ConnectionsActivity
+import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
-import com.tinkernorth.dish.ui.settings.SettingsActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,28 +130,18 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         return mains.any(Activity::isInPictureInPictureMode)
     }
 
-    private fun closeSettings() {
+    private fun closeDiagnostics() {
         instrumentation.runOnMainSync {
             ActivityLifecycleMonitorRegistry
                 .getInstance()
                 .getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<SettingsActivity>()
-                .forEach(Activity::finish)
-        }
-    }
-
-    private fun closeConnections() {
-        instrumentation.runOnMainSync {
-            ActivityLifecycleMonitorRegistry
-                .getInstance()
-                .getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<ConnectionsActivity>()
+                .filterIsInstance<DiagnosticsActivity>()
                 .forEach(Activity::finish)
         }
     }
 
     private fun tapConnectOnConnectionsScreen(): Boolean {
-        if (!resumedScreens().any { it is ConnectionsActivity }) return false
+        if (!resumedScreens().any { it is MainActivity }) return false
         return tapComposeAction(context.getString(R.string.pc_action_connect))
     }
 
@@ -250,12 +240,18 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue("background play should end", await { !isStreaming() })
             comeBackToDish()
 
-            scenario.onActivity { it.startActivity(Intent(it, ConnectionsActivity::class.java)) }
-            assertTrue("Connections should open", await { resumedScreens().any { it is ConnectionsActivity } })
+            scenario.onActivity {
+                it.startActivity(
+                    Intent(it, MainActivity::class.java)
+                        .setAction(Intent.ACTION_VIEW)
+                        .setData(Uri.parse("dish://connections"))
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            }
+            assertTrue("Connections should open", await { resumedScreens().any { it is MainActivity } })
             assertTrue("the PC card should offer Connect after Stop", await(condition = ::tapConnectOnConnectionsScreen))
 
             val playsAgain = await(condition = ::isPlaying)
-            closeConnections()
             assertTrue("the pad should play again; its link reads ${AppSingletons.hub.boundConnection(DIRECT_SLOT)?.live}", playsAgain)
         }
     }
@@ -660,12 +656,12 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
 
-            scenario.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
+            scenario.onActivity { it.startActivity(Intent(it, DiagnosticsActivity::class.java)) }
 
-            assertTrue("Settings should open", await { resumedScreens().any { it is SettingsActivity } })
+            assertTrue("Diagnostics should open", await { resumedScreens().any { it is DiagnosticsActivity } })
             Thread.sleep(QUIET_MS)
             val floated = mainScreenIsATile()
-            closeSettings()
+            closeDiagnostics()
             assertTrue("the main screen should come back to the front", await { resumedScreens().any { it is MainActivity } })
             assertFalse("the screen left behind must not float", floated)
             assertEquals(DishPresence.ON_SCREEN, presence())

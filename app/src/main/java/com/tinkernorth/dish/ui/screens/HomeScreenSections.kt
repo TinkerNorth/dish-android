@@ -138,6 +138,7 @@ internal fun HomePlayCardItem(
         onSoundToggle = { onIntent(HomeIntent.PlaySoundToggle(card.id, card.soundAction?.on == true)) },
         onStopClick = { onIntent(HomeIntent.PlayStop(card.id)) },
         onFixClick = { onIntent(HomeIntent.PlayFix(card.id)) },
+        onLiveActionClick = { actionId -> onIntent(HomeIntent.PlayLiveAction(card.id, actionId)) },
         onDestinationClick = { onIntent(HomeIntent.OpenPlayDestination(card.id)) },
         hasContextMenu = resolveMenu != null,
         onResolveMenuItems = resolveMenu,

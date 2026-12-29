@@ -80,7 +80,7 @@ class NotificationAccessSource
                     addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
                     addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
                 }
-            ContextCompat.registerReceiver(context, blockChanges, changes, ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, blockChanges, changes, ContextCompat.RECEIVER_EXPORTED)
         }
 
         private inner class BlockChanges : BroadcastReceiver() {

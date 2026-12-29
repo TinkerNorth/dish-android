@@ -58,7 +58,9 @@ object ScreenNative {
     const val OPEN_IS_HDR10 = 8
     const val OPEN_ALLOW_HDR10 = 9
     const val OPEN_AUDIO_CHANNELS = 10
-    const val OPEN_COUNT = 11
+    const val OPEN_MAX_WIDTH = 11
+    const val OPEN_MAX_HEIGHT = 12
+    const val OPEN_COUNT = 13
 
     const val CODEC_H264 = 0
     const val CODEC_HEVC = 1
@@ -112,6 +114,12 @@ object ScreenNative {
     external fun setSound(
         handle: Int,
         on: Boolean,
+    )
+
+    // Switches active audio channel layout (2, 6, or 8) mid-stream without tearing down the media lane.
+    external fun setAudioChannels(
+        handle: Int,
+        channels: Int,
     )
 
     // Updates live frame pacing mode (0 = lowest latency, 1 = balanced, 2 = smooth) via lock-free mailbox.

@@ -9,7 +9,6 @@ import com.tinkernorth.dish.source.store.GlobalLightBarMode
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.UsbDefaultPath
-import com.tinkernorth.dish.source.system.LayoutModePreference
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals
@@ -17,7 +16,7 @@ import org.junit.Test
 
 class SettingsIntentExhaustiveTest {
     @Test
-    fun `dispatchSettingsIntent routes every SettingsIntent including layout mode and stream defaults`() {
+    fun `dispatchSettingsIntent routes every SettingsIntent including stream defaults`() {
         val vm = mockk<DishSettingsViewModel>(relaxed = true)
         val navCalls = mutableListOf<String>()
         val callbacks = RecordingSettingsNavCallbacks(navCalls)
@@ -28,7 +27,6 @@ class SettingsIntentExhaustiveTest {
                 SettingsIntent.SetDeviceName("Shield"),
                 SettingsIntent.ResetDeviceName,
                 SettingsIntent.SetThemeMode(ThemeMode.DARK),
-                SettingsIntent.SetLayoutMode(LayoutModePreference.HANDHELD),
                 SettingsIntent.SetGlobalStreamSettings(streamSettings),
                 SettingsIntent.ResetGlobalStreamSettings,
                 SettingsIntent.SetGlobalMotion(true),
@@ -58,7 +56,6 @@ class SettingsIntentExhaustiveTest {
             dispatchSettingsIntent(intent, vm, callbacks)
         }
 
-        verify(exactly = 1) { vm.setLayoutMode(LayoutModePreference.HANDHELD) }
         verify(exactly = 1) { vm.setGlobalStreamSettings(streamSettings) }
         verify(exactly = 1) { vm.resetGlobalStreamSettings() }
         verify(exactly = 1) { vm.setDeviceName("Shield") }

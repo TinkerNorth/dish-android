@@ -16,20 +16,13 @@ namespace dish_screen {
 
 namespace {
 
-// AMediaCodec_setAsyncNotifyCallback and AMediaFormat_getRect (API 28+), opened dynamically so
-// API 24-27 devices keep linking cleanly.
+// AMediaCodec_setAsyncNotifyCallback (API 28+), opened dynamically so API 24-27 devices keep
+// linking cleanly.
 using SetCallback = media_status_t (*)(AMediaCodec*, AMediaCodecOnAsyncNotifyCallback, void*);
-using GetRect = bool (*)(AMediaFormat*, const char*, int32_t*, int32_t*, int32_t*, int32_t*);
 
 SetCallback findSetCallback() {
     static const auto found =
         reinterpret_cast<SetCallback>(dlsym(RTLD_DEFAULT, "AMediaCodec_setAsyncNotifyCallback"));
-    return found;
-}
-
-GetRect findGetRect() {
-    static const auto found =
-        reinterpret_cast<GetRect>(dlsym(RTLD_DEFAULT, "AMediaFormat_getRect"));
     return found;
 }
 
@@ -42,48 +35,19 @@ void onInput(AMediaCodec*, void* userdata, const int32_t index) {
 void onOutput(AMediaCodec*, void* userdata, const int32_t index, AMediaCodecBufferInfo* info) {
     const bool isConfig = (info->flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) != 0;
     const bool isEndOfStream = (info->flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
-    eventsOf(userdata).outputReady(
-        outputOf(index, info->presentationTimeUs, info->size, isConfig, isEndOfStream));
+    DecoderEvents& events = eventsOf(userdata);
+    const uint32_t stepUs = events.ptsStepUs.load(std::memory_order_relaxed);
+    events.outputReady(
+        outputOf(index, info->presentationTimeUs, info->size, isConfig, isEndOfStream, stepUs));
 }
 
 // Propagates live in-band resolution and color-transfer changes (SDR <-> HDR10) lock-free into
 // DecoderEvents so the Play surface refits aspect ratio, colorMode, and preferredDisplayModeId.
-// Reads the NDK "crop" rect (API 28+) before falling back to Java-style "crop-*" int32 keys or
-// raw padded buffer dimensions (e.g. 3840x2176 HEVC CTU alignment -> 3840x2160 visible crop).
 void onFormat(AMediaCodec*, void* userdata, AMediaFormat* format) {
     if (userdata == nullptr || format == nullptr) return;
-    int32_t width = 0;
-    int32_t height = 0;
-    int32_t cropLeft = 0;
-    int32_t cropRight = 0;
-    int32_t cropTop = 0;
-    int32_t cropBottom = 0;
-    bool hasCropRect = false;
-    if (const GetRect getRect = findGetRect(); getRect != nullptr) {
-        hasCropRect = getRect(format, "crop", &cropLeft, &cropTop, &cropRight, &cropBottom) &&
-                      cropRight >= cropLeft && cropBottom >= cropTop;
-    }
-    if (hasCropRect) {
-        width = cropRight - cropLeft + 1;
-        height = cropBottom - cropTop + 1;
-    } else {
-        if (AMediaFormat_getInt32(format, "crop-left", &cropLeft) &&
-            AMediaFormat_getInt32(format, "crop-right", &cropRight) && cropRight >= cropLeft) {
-            width = cropRight - cropLeft + 1;
-        } else {
-            AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_WIDTH, &width);
-        }
-        if (AMediaFormat_getInt32(format, "crop-top", &cropTop) &&
-            AMediaFormat_getInt32(format, "crop-bottom", &cropBottom) && cropBottom >= cropTop) {
-            height = cropBottom - cropTop + 1;
-        } else {
-            AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_HEIGHT, &height);
-        }
-    }
-    int32_t transfer = 0;
-    const bool hasTransfer = AMediaFormat_getInt32(format, "color-transfer", &transfer);
-    const bool isHdr10 = hasTransfer && transfer == COLOR_TRANSFER_ST2084;
-    eventsOf(userdata).formatChanged(width, height, hasTransfer, isHdr10);
+    const ParsedOutputFormat parsed = extractOutputFormat(format);
+    eventsOf(userdata).formatChanged(parsed.width, parsed.height, parsed.hasTransfer,
+                                     parsed.isHdr10);
 }
 
 void onError(AMediaCodec*, void* userdata, const media_status_t error, const int32_t action,
@@ -103,7 +67,8 @@ class CodecDecoder final : public PictureDecoder {
     uint32_t steps() const override { return codec_.steps(); }
 
     bool start(const uint32_t step, ANativeWindow* window, DecoderEvents& events) override {
-        const auto listen = [&events](AMediaCodec* codec) {
+        const auto listen = [this, &events](AMediaCodec* codec) {
+            events.ptsStepUs.store(codec_.ptsStepUs(), std::memory_order_release);
             const AMediaCodecOnAsyncNotifyCallback callback = {onInput, onOutput, onFormat,
                                                                onError};
             return findSetCallback()(codec, callback, &events) == AMEDIA_OK;
