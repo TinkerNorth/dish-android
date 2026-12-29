@@ -47,56 +47,6 @@ void bindPhysicalSlotBridge(JNIEnv* const env, const jint deviceId, const jstrin
     dish_jni::slotTable().bindBridge(deviceId, std::move(id), kind, controllerIndex);
 }
 
-// The claim is a Kotlin UsbInterfaceClaim; its fields are read by name (proguard-rules.pro keeps
-// them). A missing field means the two sides disagree, which is a build defect, not a device
-// condition: the attach is refused rather than guessed at.
-struct ClaimFields {
-    jint interfaceNumber = -1;
-    jint epIn = 0;
-    jint epInMaxPacket = 0;
-    jint epOut = 0;
-    jint ifClass = 0;
-    jint ifSubclass = 0;
-    jint ifProtocol = 0;
-    jboolean receiverSlot = JNI_FALSE;
-};
-
-bool readClaimField(JNIEnv* env, jclass cls, jobject claim, const char* name, jint* out) {
-    jfieldID const id = env->GetFieldID(cls, name, "I");
-    if (id == nullptr) {
-        env->ExceptionClear();
-        dish_log::error("attachUsbDevice: UsbInterfaceClaim.%s missing", name);
-        return false;
-    }
-    *out = env->GetIntField(claim, id);
-    return true;
-}
-
-bool readClaimFlag(JNIEnv* env, jclass cls, jobject claim, const char* name, jboolean* out) {
-    jfieldID const id = env->GetFieldID(cls, name, "Z");
-    if (id == nullptr) {
-        env->ExceptionClear();
-        dish_log::error("attachUsbDevice: UsbInterfaceClaim.%s missing", name);
-        return false;
-    }
-    *out = env->GetBooleanField(claim, id);
-    return true;
-}
-
-bool readClaim(JNIEnv* env, jobject claim, ClaimFields* out) {
-    jclass const cls = env->GetObjectClass(claim);
-    const bool ok = readClaimField(env, cls, claim, "interfaceNumber", &out->interfaceNumber) &&
-                    readClaimField(env, cls, claim, "endpointIn", &out->epIn) &&
-                    readClaimField(env, cls, claim, "endpointInMaxPacket", &out->epInMaxPacket) &&
-                    readClaimField(env, cls, claim, "endpointOut", &out->epOut) &&
-                    readClaimField(env, cls, claim, "interfaceClass", &out->ifClass) &&
-                    readClaimField(env, cls, claim, "interfaceSubclass", &out->ifSubclass) &&
-                    readClaimField(env, cls, claim, "interfaceProtocol", &out->ifProtocol) &&
-                    readClaimFlag(env, cls, claim, "receiverSlot", &out->receiverSlot);
-    env->DeleteLocalRef(cls);
-    return ok;
-}
-
 } // namespace
 
 extern "C" {
@@ -237,19 +187,23 @@ Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_getDeviceInputEventCount(J
 }
 
 JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_attachUsbDevice(
-    JNIEnv* env, jobject, jint fd, jint vid, jint pid, jobject claim) {
-    ClaimFields c{};
-    if (claim == nullptr || !readClaim(env, claim, &c)) return 0;
+    JNIEnv* env, jobject, jint fd, jint vid, jint pid, jintArray claimFields8) {
+    if (claimFields8 == nullptr || env->GetArrayLength(claimFields8) < 8) return 0;
+    jint c[8];
+    env->GetIntArrayRegion(claimFields8, 0, 8, c);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return 0;
+    }
     const int dupFd = dup(fd);
     if (dupFd < 0) {
         dish_log::error("attachUsbDevice: dup(%d) failed: %s", fd, std::strerror(errno));
         return 0;
     }
     const usbhost::AttachResult r = usbhost::attachDevice(
-        dupFd, dish_bits::low16(vid), dish_bits::low16(pid), c.interfaceNumber,
-        dish_bits::lowByte(c.epIn), dish_bits::low16(c.epInMaxPacket), dish_bits::lowByte(c.epOut),
-        dish_bits::lowByte(c.ifClass), dish_bits::lowByte(c.ifSubclass),
-        dish_bits::lowByte(c.ifProtocol), c.receiverSlot == JNI_TRUE);
+        dupFd, dish_bits::low16(vid), dish_bits::low16(pid), c[0], dish_bits::lowByte(c[1]),
+        dish_bits::low16(c[2]), dish_bits::lowByte(c[3]), dish_bits::lowByte(c[4]),
+        dish_bits::lowByte(c[5]), dish_bits::lowByte(c[6]), c[7] != 0);
     return r.ok ? static_cast<jint>(r.syntheticDeviceId) : 0;
 }
 

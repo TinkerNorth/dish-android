@@ -177,7 +177,7 @@ class MoonlightControlSessionTest {
                 .putShort(10)
                 .put(body.array())
                 .array()
-        val hostPacket = MoonlightControlPacket(key)
+        val hostPacket = MoonlightHotSealer(key)
         transport.inbound.addLast(hostReliable(seq = 1, sealed = hostPacket.sealWithSeq(0, plaintext)))
 
         session.pump()
@@ -234,7 +234,7 @@ class MoonlightControlSessionTest {
                 .putShort(RUMBLE_BODY_LEN.toShort())
                 .put(body.array())
                 .array()
-        return MoonlightControlPacket(key).sealWithSeq(seq, plaintext)
+        return MoonlightHotSealer(key).sealWithSeq(seq, plaintext)
     }
 
     // Every datagram the client sends carries the sent-time header, so the command byte is the fifth.
@@ -248,7 +248,7 @@ class MoonlightControlSessionTest {
     private fun controlTypeOf(sealedReliableDatagram: ByteArray): Int {
         val payloadStart = EnetProtocol.FULL_HEADER_LEN + EnetProtocol.SEND_RELIABLE_HEADER_LEN
         val sealed = sealedReliableDatagram.copyOfRange(payloadStart, sealedReliableDatagram.size)
-        val plaintext = MoonlightControlPacket(key).open(sealed)!!
+        val plaintext = MoonlightHotSealer(key).open(sealed)!!
         return ByteBuffer
             .wrap(plaintext)
             .order(ByteOrder.LITTLE_ENDIAN)
@@ -409,7 +409,7 @@ class MoonlightControlSessionTest {
     private fun plaintextOf(sealedReliableDatagram: ByteArray): ByteArray {
         val payloadStart = EnetProtocol.FULL_HEADER_LEN + EnetProtocol.SEND_RELIABLE_HEADER_LEN
         val sealed = sealedReliableDatagram.copyOfRange(payloadStart, sealedReliableDatagram.size)
-        return MoonlightControlPacket(key).open(sealed)!!
+        return MoonlightHotSealer(key).open(sealed)!!
     }
 
     // A controller packet goes first so a mouse packet sealed after it, in a shorter message,

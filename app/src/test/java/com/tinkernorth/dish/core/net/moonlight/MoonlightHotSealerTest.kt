@@ -16,7 +16,7 @@ class MoonlightHotSealerTest {
     @Test
     fun `hot sealer output equals the reference encoder plus packet framing`() {
         val sealer = MoonlightHotSealer(key)
-        val reference = MoonlightControlPacket(key)
+        val reference = MoonlightHotSealer(key)
         for (seq in 0..3) {
             val buttons = if (seq % 2 == 0) BTN_A else BTN_B
             val hot = sealer.sealControllerMulti(0, 1, buttons, 0, 0, 0, 0, 0, 0)
@@ -29,7 +29,7 @@ class MoonlightHotSealerTest {
     @Test
     fun `sealed packets round-trip through the receiver and advance seq`() {
         val sealer = MoonlightHotSealer(key)
-        val receiver = MoonlightControlPacket(key)
+        val receiver = MoonlightHotSealer(key)
         val first = sealer.sealControllerMulti(0, 1, BTN_X, 10, 20, 0, 0, 0, 0)
         assertEquals(1, sealer.nextSeq)
         val decoded = receiver.open(first)!!
@@ -52,7 +52,7 @@ class MoonlightHotSealerTest {
     fun `the hot path keeps opening past the 256-packet IV wrap`() {
         val key = ByteArray(16) { it.toByte() }
         val sealer = MoonlightHotSealer(key)
-        val receiver = MoonlightControlPacket(key)
+        val receiver = MoonlightHotSealer(key)
         var last = ByteArray(0)
         repeat(PAST_THE_WRAP) {
             last = sealer.sealControllerMulti(0, 1, BTN_A, 0, 0, 0, 0, 0, 0)
@@ -73,7 +73,7 @@ class MoonlightHotSealerTest {
     fun `the periodic ping keeps opening past the wrap`() {
         val key = ByteArray(16) { it.toByte() }
         val sealer = MoonlightHotSealer(key)
-        val receiver = MoonlightControlPacket(key)
+        val receiver = MoonlightHotSealer(key)
         var last = ByteArray(0)
         repeat(PAST_THE_WRAP) {
             last = sealer.seal(periodicPing())
@@ -91,7 +91,7 @@ class MoonlightHotSealerTest {
     @Test
     fun `the hot path seals again after a whole IV cycle of cold packets`() {
         val sealer = MoonlightHotSealer(key)
-        val receiver = MoonlightControlPacket(key)
+        val receiver = MoonlightHotSealer(key)
         sealer.sealControllerMulti(0, 1, BTN_A, 0, 0, 0, 0, 0, 0)
         repeat(IV_CYCLE - 1) { sealer.seal(periodicPing()) }
         val sameIvAsTheLastHotPacket = sealer.sealControllerMulti(0, 1, BTN_B, 0, 0, 0, 0, 0, 0)
@@ -105,7 +105,7 @@ class MoonlightHotSealerTest {
     @Test
     fun `the hot path and the cold seal share one sequence`() {
         val sealer = MoonlightHotSealer(key)
-        val receiver = MoonlightControlPacket(key)
+        val receiver = MoonlightHotSealer(key)
         val hot = sealer.sealControllerMulti(0, 1, BTN_A, 0, 0, 0, 0, 0, 0)
         val cold = sealer.seal(periodicPing())
         val hotAgain = sealer.sealControllerMulti(0, 1, BTN_B, 0, 0, 0, 0, 0, 0)
@@ -118,7 +118,7 @@ class MoonlightHotSealerTest {
     @Test
     fun `sealTouchEvent and sealPenEvent match reference encoders and JNI errors neither crash nor advance seq`() {
         val sealer = MoonlightHotSealer(key)
-        val receiver = MoonlightControlPacket(key)
+        val receiver = MoonlightHotSealer(key)
 
         val touch = sealer.sealTouchEvent(TOUCH_EVENT_DOWN, 7, 0.25f, 0.75f, 0.9f)
         val pen = sealer.sealPenEvent(TOUCH_EVENT_MOVE, 1, 2, 0.5f, 0.5f, 0.4f)

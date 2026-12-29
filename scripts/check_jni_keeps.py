@@ -5,11 +5,11 @@
 
 Usage: check_jni_keeps.py <app.apk | app.aab> [<app/src/main/cpp>]
 
-Reads every lookup app/src/main/cpp makes by name (a bridge's resolveStaticMethod, the attach's
-UsbInterfaceClaim fields), the same ones NativeLookupKeepRulesTest ties to proguard-rules.pro,
-and checks with the SDK's dexdump (DEXDUMP, or the newest build-tools under ANDROID_HOME) that
-each is in the APK under its own class, name and descriptor. A release build that fails here
-would run with a silent bridge, so it must not ship.
+Reads every lookup app/src/main/cpp makes by name (each bridge's resolveStaticMethod),
+the same ones NativeLookupKeepRulesTest ties to proguard-rules.pro, and checks with the
+SDK's dexdump (DEXDUMP, or the newest build-tools under ANDROID_HOME) that each is in the
+APK under its own class, name and descriptor. A release build that fails here would run
+with a silent bridge, so it must not ship.
 """
 
 import os
@@ -22,10 +22,7 @@ from pathlib import Path
 
 INSTALL_EXPORT = re.compile(r"Java_(com_tinkernorth_dish(?:_[a-z0-9]+)*)_([A-Z][A-Za-z0-9]*)_nativeInstall\b")
 STATIC_METHOD = re.compile(r'resolveStaticMethod\(\s*env,\s*\w+,\s*"(\w+)",\s*"(\w+)",\s*"([^"]+)"\s*\)')
-CLAIM_INT = re.compile(r'readClaimField\(\s*env,\s*cls,\s*claim,\s*"(\w+)"')
-CLAIM_FLAG = re.compile(r'readClaimFlag\(\s*env,\s*cls,\s*claim,\s*"(\w+)"')
-CLAIM_CLASS = "com.tinkernorth.dish.core.jni.UsbInterfaceClaim"
-FEWEST_LOOKUPS = 20
+FEWEST_LOOKUPS = 14
 
 DEX_ENTRY = re.compile(r"^(?:base/dex/)?classes\d*\.dex$")
 CLASS_LINE = re.compile(r"^\s*Class descriptor\s*:\s*'L([^;]+);'")
@@ -36,10 +33,7 @@ TYPE_LINE = re.compile(r"^\s*type\s*:\s*'([^']+)'")
 def native_lookups(cpp_dir: Path) -> list:
     text = "\n".join(p.read_text() for p in sorted(cpp_dir.rglob("*")) if p.suffix in (".cpp", ".h"))
     classes = {m.group(2): m.group(1).replace("_", ".") + "." + m.group(2) for m in INSTALL_EXPORT.finditer(text)}
-    lookups = [(classes[m.group(1)], m.group(2), m.group(3)) for m in STATIC_METHOD.finditer(text)]
-    lookups += [(CLAIM_CLASS, m.group(1), "I") for m in CLAIM_INT.finditer(text)]
-    lookups += [(CLAIM_CLASS, m.group(1), "Z") for m in CLAIM_FLAG.finditer(text)]
-    return lookups
+    return [(classes[m.group(1)], m.group(2), m.group(3)) for m in STATIC_METHOD.finditer(text)]
 
 
 def dexdump_path() -> str:

@@ -14,6 +14,7 @@
 #include "bridge_queue.h"
 #include "direct_feedback_router.h"
 #include "feedback_queue.h"
+#include "jni_marshal.h"
 #include "receive_path.h"
 #include "session_table.h"
 #include "slot_table.h"
@@ -25,35 +26,8 @@
 // physical_usb_jni.cpp, model_instrumentation_jni.cpp).
 namespace dish_jni {
 
-inline std::string textOf(JNIEnv* const env, const jstring value) {
-    if (value == nullptr) return {};
-    const char* const chars = env->GetStringUTFChars(value, nullptr);
-    if (chars == nullptr) {
-        if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
-        return {};
-    }
-    if (env->ExceptionCheck() != JNI_FALSE) {
-        env->ReleaseStringUTFChars(value, chars);
-        env->ExceptionClear();
-        return {};
-    }
-    std::string text(chars);
-    env->ReleaseStringUTFChars(value, chars);
-    return text;
-}
-
-inline bool copyExactBytes(JNIEnv* const env, const jbyteArray array, uint8_t* const dst,
-                           const size_t expectedLen) {
-    if (array == nullptr || dst == nullptr) return false;
-    const auto want = static_cast<jsize>(expectedLen);
-    if (env->GetArrayLength(array) != want) return false;
-    env->GetByteArrayRegion(array, 0, want, reinterpret_cast<jbyte*>(dst));
-    if (env->ExceptionCheck() != JNI_FALSE) {
-        env->ExceptionClear();
-        return false;
-    }
-    return true;
-}
+using dish_jni_marshal::copyExactBytes;
+using dish_jni_marshal::textOf;
 
 // The on-screen pad and the captured touchpad send from the UI thread and heal from their own
 // resend threads through the same entry points; the UI thread is the process's first, tid == pid.

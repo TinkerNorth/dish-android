@@ -148,7 +148,7 @@ class PhysicalInputNative
             vendorId: Int,
             productId: Int,
             claim: UsbInterfaceClaim,
-        ): Int = UsbDirectNative.attachUsbDevice(fd, vendorId, productId, claim)
+        ): Int = UsbDirectNative.attachUsbDevice(fd, vendorId, productId, claim.toNativeFields())
 
         fun detachUsbDevice(syntheticDeviceId: Int) {
             UsbDirectNative.detachUsbDevice(syntheticDeviceId)

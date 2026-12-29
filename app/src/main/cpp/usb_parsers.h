@@ -285,6 +285,25 @@ bool parserHasHapticLanes(Parser p);    // DualSense HD-haptics lanes on its USB
 bool parserHasTriggerRumble(Parser p);  // Xbox One GIP impulse-trigger motors
 bool parserHasMicMuteLed(Parser p);     // DualSense mic-mute lamp (and its mic amp)
 
+// 15-bit capability bitmask for ModelTableNative.lookupModelCapabilities(vid, pid):
+// bits 0..12 = boolean flags, bits 13..14 = SteamTrackpads (0..2).
+inline constexpr uint32_t MODEL_CAP_FAST_LANE = 1U << 0U;
+inline constexpr uint32_t MODEL_CAP_IMU = 1U << 1U;
+inline constexpr uint32_t MODEL_CAP_EXPECTS_FRAMEWORK_GAMEPAD = 1U << 2U;
+inline constexpr uint32_t MODEL_CAP_EXTENDED_BUTTONS = 1U << 3U;
+inline constexpr uint32_t MODEL_CAP_RUMBLE = 1U << 4U;
+inline constexpr uint32_t MODEL_CAP_LIGHTBAR = 1U << 5U;
+inline constexpr uint32_t MODEL_CAP_PLAYER_LEDS = 1U << 6U;
+inline constexpr uint32_t MODEL_CAP_TRIGGER_EFFECTS = 1U << 7U;
+inline constexpr uint32_t MODEL_CAP_MIC_MUTE_LED = 1U << 8U;
+inline constexpr uint32_t MODEL_CAP_HAPTIC_LANES = 1U << 9U;
+inline constexpr uint32_t MODEL_CAP_TRIGGER_RUMBLE = 1U << 10U;
+inline constexpr uint32_t MODEL_CAP_TOUCHPAD = 1U << 11U;
+inline constexpr uint32_t MODEL_CAP_FRAMEWORK_RUMBLE_UNRELIABLE = 1U << 12U;
+inline constexpr unsigned MODEL_CAP_STEAM_TRACKPADS_SHIFT = 13U;
+
+uint32_t modelCapabilities(uint16_t vid, uint16_t pid);
+
 inline constexpr int TRIGGER_EFFECT_BLOCK_LEN = 11; // DS5 mode byte + 10 params
 
 // MSG_MIC_LED's states, which are also the DualSense's own mute-lamp values.

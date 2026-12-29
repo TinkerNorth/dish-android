@@ -17,19 +17,6 @@
 #include "send_path.h"
 #include "usb_parsers.h"
 
-namespace {
-
-// Every model predicate reads the same way: look the pad up; an unknown model has nothing.
-jboolean modelPredicate(const jint vid, const jint pid,
-                        bool (*const predicate)(usbparsers::Parser)) {
-    const usbparsers::KnownDevice* const k =
-        usbparsers::lookupModel(dish_bits::low16(vid), dish_bits::low16(pid));
-    if (k == nullptr) return JNI_FALSE;
-    return predicate(k->parser) ? JNI_TRUE : JNI_FALSE;
-}
-
-} // namespace
-
 extern "C" {
 
 JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_lookupKnownModelName(
@@ -85,87 +72,11 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_setSe
     usbparsers::setServedDevices(rows.data(), rows.size());
 }
 
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_isKnownFastLaneModel(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return usbparsers::isVerifiedFastLane(dish_bits::low16(vid), dish_bits::low16(pid)) ? JNI_TRUE
-                                                                                        : JNI_FALSE;
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasImu(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasImu);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelExpectsFrameworkGamepad(JNIEnv*, jobject,
-                                                                                 jint vid,
-                                                                                 jint pid) {
-    return usbparsers::modelExpectsFrameworkGamepad(dish_bits::low16(vid), dish_bits::low16(pid))
-               ? JNI_TRUE
-               : JNI_FALSE;
-}
-
-JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelSteamTrackpads(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return static_cast<jint>(
-        usbparsers::modelSteamTrackpads(dish_bits::low16(vid), dish_bits::low16(pid)));
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasExtendedButtons(JNIEnv*, jobject,
+JNIEXPORT jint JNICALL
+Java_com_tinkernorth_dish_core_jni_ModelTableNative_lookupModelCapabilities(JNIEnv*, jobject,
                                                                             jint vid, jint pid) {
-    return usbparsers::modelHasExtendedButtons(dish_bits::low16(vid), dish_bits::low16(pid))
-               ? JNI_TRUE
-               : JNI_FALSE;
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasRumble(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasRumble);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasLightbar(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasLightbar);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasPlayerLeds(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasPlayerLeds);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasTriggerEffects(JNIEnv*, jobject,
-                                                                           jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasTriggerEffects);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasMicMuteLed(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasMicMuteLed);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasHapticLanes(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasHapticLanes);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasTriggerRumble(JNIEnv*, jobject,
-                                                                          jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasTriggerRumble);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasTouchpad(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasTouchpad);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelFrameworkRumbleUnreliable(JNIEnv*, jobject,
-                                                                                   jint vid,
-                                                                                   jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserFrameworkRumbleUnreliable);
+    return static_cast<jint>(
+        usbparsers::modelCapabilities(dish_bits::low16(vid), dish_bits::low16(pid)));
 }
 
 // Opt-in hot-path latency benchmark (stage 1 USB-direct + stage 2 heartbeat RTT).

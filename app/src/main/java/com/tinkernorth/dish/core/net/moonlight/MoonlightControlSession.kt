@@ -66,11 +66,10 @@ class MoonlightControlSession(
 
     private val enet = EnetClient(enetConnectData, clock, enetRandom)
     private val sealer = MoonlightHotSealer(rikey, useV2Iv = useV2Iv)
-    private val opener = MoonlightControlPacket(rikey, useV2Iv = useV2Iv)
     private val outbound = MoonlightOutboundRing()
     private val recvScratch = ByteArray(MAX_RECV_DATAGRAM)
 
-    // Non-blocking ownership guard over `enet`/`sealer`/`opener`, NEVER held across transport I/O.
+    // Non-blocking ownership guard over `enet`/`sealer`, NEVER held across transport I/O.
     private val protocolOwner = AtomicBoolean(false)
     private val stopRequested = AtomicBoolean(false)
     private val stoppedOnce = AtomicBoolean(false)
@@ -560,7 +559,7 @@ class MoonlightControlSession(
     private fun drainEvents(into: MutableList<MoonlightEvent>) {
         while (enet.received.isNotEmpty()) {
             val payload = enet.received.removeFirst()
-            val plaintext = runCatching { opener.open(payload) }.getOrNull() ?: continue
+            val plaintext = runCatching { sealer.open(payload) }.getOrNull() ?: continue
             decodeMoonlightEvent(plaintext)?.let(into::add)
         }
     }
@@ -615,7 +614,6 @@ class MoonlightControlSession(
             state = State.CLOSED
             publishSnapshots()
             bestEffort(sealer::close)
-            bestEffort(opener::close)
         }
         termDatagram?.let { bestEffort { transport.send(it) } }
         disconnectDatagram?.let { bestEffort { transport.send(it) } }

@@ -337,6 +337,29 @@ bool parserHasTriggerRumble(const Parser p) { return p == Parser::XBOX_ONE_GIP; 
 
 bool parserHasMicMuteLed(const Parser p) { return p == Parser::DUALSENSE; }
 
+uint32_t modelCapabilities(const uint16_t vid, const uint16_t pid) {
+    uint32_t mask = 0U;
+    if (isVerifiedFastLane(vid, pid)) mask |= MODEL_CAP_FAST_LANE;
+    if (modelExpectsFrameworkGamepad(vid, pid)) mask |= MODEL_CAP_EXPECTS_FRAMEWORK_GAMEPAD;
+    if (modelHasExtendedButtons(vid, pid)) mask |= MODEL_CAP_EXTENDED_BUTTONS;
+    const uint32_t trackpads = static_cast<uint32_t>(modelSteamTrackpads(vid, pid)) & 0x3U;
+    mask |= trackpads << MODEL_CAP_STEAM_TRACKPADS_SHIFT;
+    const KnownDevice* const k = lookupModel(vid, pid);
+    if (k == nullptr) return mask;
+    const Parser p = k->parser;
+    if (parserHasImu(p)) mask |= MODEL_CAP_IMU;
+    if (parserHasRumble(p)) mask |= MODEL_CAP_RUMBLE;
+    if (parserHasLightbar(p)) mask |= MODEL_CAP_LIGHTBAR;
+    if (parserHasPlayerLeds(p)) mask |= MODEL_CAP_PLAYER_LEDS;
+    if (parserHasTriggerEffects(p)) mask |= MODEL_CAP_TRIGGER_EFFECTS;
+    if (parserHasMicMuteLed(p)) mask |= MODEL_CAP_MIC_MUTE_LED;
+    if (parserHasHapticLanes(p)) mask |= MODEL_CAP_HAPTIC_LANES;
+    if (parserHasTriggerRumble(p)) mask |= MODEL_CAP_TRIGGER_RUMBLE;
+    if (parserHasTouchpad(p)) mask |= MODEL_CAP_TOUCHPAD;
+    if (parserFrameworkRumbleUnreliable(p)) mask |= MODEL_CAP_FRAMEWORK_RUMBLE_UNRELIABLE;
+    return mask;
+}
+
 bool decodeReport(const Parser p, const uint8_t* buf, const size_t len, DeviceState& s,
                   ParserState* sticks) {
     switch (p) {

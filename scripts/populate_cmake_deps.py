@@ -79,19 +79,6 @@ def download_verified(name, urls, expected_sha256, fetch=fetch_url):
     raise RuntimeError(f"failed to fetch {name}: {detail}")
 
 
-def _validate_member_path(dest_root, rel_parts):
-    if not rel_parts:
-        return None
-    for part in rel_parts:
-        if part in ("", ".", ".."):
-            raise ValueError(f"unsafe archive member path component: {part!r}")
-    target = (dest_root / Path(*rel_parts)).resolve()
-    root_resolved = dest_root.resolve()
-    if target != root_resolved and root_resolved not in target.parents:
-        raise ValueError(f"archive member escapes destination: {target}")
-    return target
-
-
 def _strip_leading_dot_slash(raw_name):
     while raw_name.startswith("./"):
         raw_name = raw_name[2:]
@@ -99,65 +86,42 @@ def _strip_leading_dot_slash(raw_name):
 
 
 def safe_extract_tar_bytes(data, dest_dir):
-    """Safely extract tar.gz bytes into dest_dir, stripping a single common top-level directory."""
+    """Safely extract tar.gz bytes into dest_dir using PEP 706 data_filter, stripping a single common root dir."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
         members = tf.getmembers()
-        normalized = []
-        top_levels = set()
-        for member in members:
-            raw_path = Path(member.name)
-            if raw_path.is_absolute() or ".." in raw_path.parts:
-                raise ValueError(f"unsafe archive member path: {member.name!r}")
-            cleaned = _strip_leading_dot_slash(member.name)
-            if not cleaned or cleaned == ".":
-                continue
-            parts = [p for p in Path(cleaned).parts if p not in ("", ".")]
-            if not parts:
-                continue
-            if ".." in parts:
-                raise ValueError(f"unsafe archive member path: {member.name!r}")
-            top_levels.add(parts[0])
-            normalized.append((member, parts))
+        normalized = [
+            (m, parts)
+            for m in members
+            if (parts := [p for p in Path(_strip_leading_dot_slash(m.name)).parts if p not in ("", ".")])
+        ]
+        top_levels = {parts[0] for _, parts in normalized}
+        strip_top = len(top_levels) == 1 and all(len(parts) > 1 or m.isdir() for m, parts in normalized)
+        top = next(iter(top_levels)) if strip_top else ""
+        prefix = f"{top}/"
 
-        strip_top = len(top_levels) == 1 and all(len(parts) > 1 or member.isdir() for member, parts in normalized)
-        root_resolved = dest_dir.resolve()
-        for member, parts in normalized:
-            rel_parts = parts[1:] if strip_top else parts
-            target = _validate_member_path(dest_dir, rel_parts)
-            if target is None:
-                continue
-            if member.isdir():
-                target.mkdir(parents=True, exist_ok=True)
-            elif member.isfile():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                extracted = tf.extractfile(member)
-                if extracted is None:
-                    raise ValueError(f"cannot read archive member: {member.name}")
-                with extracted, open(target, "wb") as out:
-                    shutil.copyfileobj(extracted, out)
-                if member.mode & 0o111:
-                    os.chmod(target, 0o755)
-            elif member.issym():
-                link_target = (target.parent / member.linkname).resolve()
-                if link_target != root_resolved and root_resolved not in link_target.parents:
-                    raise ValueError(f"unsafe symlink target in archive: {member.name} -> {member.linkname}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.symlink(member.linkname, target)
-            elif member.islnk():
-                link_raw = Path(member.linkname)
-                if link_raw.is_absolute() or ".." in link_raw.parts:
-                    raise ValueError(f"unsafe hardlink target in archive: {member.name} -> {member.linkname}")
-                link_parts = [p for p in Path(_strip_leading_dot_slash(member.linkname)).parts if p not in ("", ".")]
-                if strip_top and link_parts and link_parts[0] in top_levels:
-                    link_parts = link_parts[1:]
-                link_target = _validate_member_path(dest_dir, link_parts)
-                if link_target is None:
-                    raise ValueError(f"unsafe hardlink target in archive: {member.name} -> {member.linkname}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.link(link_target, target)
-            else:
-                raise ValueError(f"unsupported archive member type: {member.name}")
+        def strip_and_filter(member, dest_path):
+            try:
+                filtered = tarfile.data_filter(member, dest_path)
+            except tarfile.FilterError as exc:
+                raise ValueError(str(exc)) from exc
+            if filtered is None or not strip_top:
+                return filtered
+            cleaned = _strip_leading_dot_slash(filtered.name)
+            if not cleaned or cleaned == top:
+                return None
+            if cleaned.startswith(prefix):
+                filtered = filtered.replace(name=cleaned[len(prefix):])
+            if filtered.islnk():
+                link = _strip_leading_dot_slash(filtered.linkname)
+                if link.startswith(prefix):
+                    filtered = filtered.replace(linkname=link[len(prefix):])
+            try:
+                return tarfile.data_filter(filtered, dest_path)
+            except tarfile.FilterError as exc:
+                raise ValueError(str(exc)) from exc
+
+        tf.extractall(dest_dir, filter=strip_and_filter)
 
 
 def populate(cache_dir, cmake_files=None, fetch=fetch_url):

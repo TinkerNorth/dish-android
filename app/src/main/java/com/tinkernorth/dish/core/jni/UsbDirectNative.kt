@@ -11,13 +11,12 @@ object UsbDirectNative {
         System.loadLibrary("satellite")
     }
 
-    // Returns the synthetic device id, or 0 when the attach failed. Cold path (one call per
-    // plug), so the claim rides as an object that native reads field by field.
+    // Returns the synthetic device id, or 0 when the attach failed.
     external fun attachUsbDevice(
         fd: Int,
         vendorId: Int,
         productId: Int,
-        claim: UsbInterfaceClaim,
+        claimFields8: IntArray,
     ): Int
 
     external fun detachUsbDevice(syntheticDeviceId: Int)

@@ -14,6 +14,7 @@
 
 #include "aaudio_output.h"
 #include "codec_decoder.h"
+#include "jni_marshal.h"
 #include "log_port.h"
 #include "media_crypto.h"
 #include "media_path.h"
@@ -25,35 +26,12 @@
 // by both screen_jni.cpp (Satellite native media lane) and moonlight_jni.cpp (Moonlight RTP lane).
 namespace dish_media_jni {
 
-inline std::string textOf(JNIEnv* const env, const jstring value) {
-    if (value == nullptr) return {};
-    const char* const chars = env->GetStringUTFChars(value, nullptr);
-    if (chars == nullptr) {
-        if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
-        return {};
-    }
-    if (env->ExceptionCheck() != JNI_FALSE) {
-        env->ReleaseStringUTFChars(value, chars);
-        env->ExceptionClear();
-        return {};
-    }
-    std::string text(chars);
-    env->ReleaseStringUTFChars(value, chars);
-    return text;
-}
+using dish_jni_marshal::textOf;
 
 // Copies exact-size byte buffers from Java into native storage; false on null, wrong length, or
 // pending JNI exception.
 template <typename Bytes> bool bytesOf(JNIEnv* const env, const jbyteArray value, Bytes& out) {
-    if (value == nullptr) return false;
-    const auto len = static_cast<jsize>(out.size());
-    if (env->GetArrayLength(value) != len) return false;
-    env->GetByteArrayRegion(value, 0, len, reinterpret_cast<jbyte*>(out.data()));
-    if (env->ExceptionCheck() != JNI_FALSE) {
-        env->ExceptionClear();
-        return false;
-    }
-    return true;
+    return dish_jni_marshal::copyExactBytes(env, value, out.data(), out.size());
 }
 
 // Encodes sensitive bytes into hex inside a self-wiping buffer before allocating a Java string.

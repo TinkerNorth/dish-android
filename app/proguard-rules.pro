@@ -23,12 +23,6 @@
     native <methods>;
 }
 
-# UsbDirectNative.attachUsbDevice reads the claim's fields by name through
-# GetFieldID; the names are the contract, so neither may go nor be renamed.
--keepclassmembers class com.tinkernorth.dish.core.jni.UsbInterfaceClaim {
-    <fields>;
-}
-
 # Java→native callback target for BT-bound physical-gamepad reports. Called
 # from the native BT dispatch worker thread via CallStaticVoidMethod.
 -keep class com.tinkernorth.dish.hotpath.input.BluetoothGamepadBridge { *; }
