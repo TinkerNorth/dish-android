@@ -199,36 +199,36 @@ void UsbReportPipeline::publishBleNotification(const uint8_t reportId, const uin
 void UsbOutputAdapter::rumble(const uint16_t strong, const uint16_t weak) {
     feedback.strong = strong;
     feedback.weak = weak;
-    writeRumble(nowMs());
+    writeRumble(currentTimeMs());
 }
 
 void UsbOutputAdapter::triggerRumble(const uint16_t left, const uint16_t right) {
     if (!usbparsers::parserHasTriggerRumble(parser)) return;
     feedback.leftTrigger = left;
     feedback.rightTrigger = right;
-    writeRumble(nowMs());
+    writeRumble(currentTimeMs());
 }
 
 void UsbOutputAdapter::lightbar(const uint8_t r, const uint8_t g, const uint8_t b) {
     if (transport == nullptr) return;
-    record(usbparsers::runLightbar(*transport, epOut, parser, feedback, r, g, b, nowMs()));
+    record(usbparsers::runLightbar(*transport, epOut, parser, feedback, r, g, b, currentTimeMs()));
 }
 
 void UsbOutputAdapter::playerLeds(const uint8_t ledMask) {
     if (transport == nullptr) return;
-    record(
-        usbparsers::runPlayerLeds(*transport, epOut, parser, feedback, ledMask, outSeq++, nowMs()));
+    record(usbparsers::runPlayerLeds(*transport, epOut, parser, feedback, ledMask, outSeq++,
+                                     currentTimeMs()));
 }
 
 void UsbOutputAdapter::triggerEffects(const uint8_t* const left, const uint8_t* const right) {
     if (transport == nullptr) return;
-    record(
-        usbparsers::runTriggerEffects(*transport, epOut, parser, feedback, left, right, nowMs()));
+    record(usbparsers::runTriggerEffects(*transport, epOut, parser, feedback, left, right,
+                                         currentTimeMs()));
 }
 
 void UsbOutputAdapter::micLed(const uint8_t state) {
     if (transport == nullptr) return;
-    record(usbparsers::runMicMuteLed(*transport, epOut, parser, feedback, state, nowMs()));
+    record(usbparsers::runMicMuteLed(*transport, epOut, parser, feedback, state, currentTimeMs()));
 }
 
 void UsbOutputAdapter::ack(const uint8_t* const bytes, const size_t len) {
@@ -240,9 +240,9 @@ void UsbOutputAdapter::reconnected() {
     feedback.controllerAway = false;
     if (transport == nullptr) return;
     usbparsers::WriteVerdict verdict;
-    usbparsers::runInit(*transport, interfaceNumber, epOut, init, nowMs(), verdict);
+    usbparsers::runInit(*transport, interfaceNumber, epOut, init, currentTimeMs(), verdict);
     record(verdict);
-    feedback.settingsSentMs = nowMs();
+    feedback.settingsSentMs = currentTimeMs();
 }
 
 void UsbOutputAdapter::left() {
@@ -251,24 +251,24 @@ void UsbOutputAdapter::left() {
     feedback.weak = 0;
 }
 
-uint32_t UsbOutputAdapter::refresh(const int64_t atMs) {
-    const usbparsers::RefreshDue due = usbparsers::refreshDue(parser, feedback, atMs);
+uint32_t UsbOutputAdapter::refresh(const int64_t nowMs) {
+    const usbparsers::RefreshDue due = usbparsers::refreshDue(parser, feedback, nowMs);
     if (due.settings) {
         if (transport != nullptr) {
             usbparsers::runSettingsRefresh(*transport, interfaceNumber, parser);
         }
-        feedback.settingsSentMs = atMs;
+        feedback.settingsSentMs = nowMs;
     }
-    if (due.rumble) writeRumble(atMs);
-    return usbparsers::nextRefreshInMs(parser, feedback, atMs);
+    if (due.rumble) writeRumble(nowMs);
+    return usbparsers::nextRefreshInMs(parser, feedback, nowMs);
 }
 
-void UsbOutputAdapter::writeRumble(const int64_t atMs) {
+void UsbOutputAdapter::writeRumble(const int64_t nowMs) {
     if (transport != nullptr) {
         record(usbparsers::runMergedRumble(*transport, interfaceNumber, epOut, parser, feedback,
-                                           outSeq++, atMs));
+                                           outSeq++, nowMs));
     }
-    feedback.rumbleSentMs = atMs;
+    feedback.rumbleSentMs = nowMs;
 }
 
 void UsbOutputAdapter::record(const usbparsers::WriteVerdict& verdict) {
@@ -278,38 +278,38 @@ void UsbOutputAdapter::record(const usbparsers::WriteVerdict& verdict) {
 void BleOutputAdapter::rumble(const uint16_t strong, const uint16_t weak) {
     feedback.strong = strong;
     feedback.weak = weak;
-    writeRumble(nowMs());
+    writeRumble(currentTimeMs());
 }
 
-uint32_t BleOutputAdapter::refresh(const int64_t atMs) {
-    const usbparsers::RefreshDue due = usbparsers::refreshDue(parser, feedback, atMs);
+uint32_t BleOutputAdapter::refresh(const int64_t nowMs) {
+    const usbparsers::RefreshDue due = usbparsers::refreshDue(parser, feedback, nowMs);
     if (due.settings) {
-        writeSettingsRefresh(atMs);
-        feedback.settingsSentMs = atMs;
+        writeSettingsRefresh(nowMs);
+        feedback.settingsSentMs = nowMs;
     }
-    if (due.rumble) writeRumble(atMs);
-    return usbparsers::nextRefreshInMs(parser, feedback, atMs);
+    if (due.rumble) writeRumble(nowMs);
+    return usbparsers::nextRefreshInMs(parser, feedback, nowMs);
 }
 
 bool BleOutputAdapter::sendBle(const usbparsers::BleWrite& w) const {
     return writeBle != nullptr && writeBle(writeBleCtx, padId, w.target, w.bytes, w.len);
 }
 
-void BleOutputAdapter::writeRumble(const int64_t atMs) {
-    feedback.rumbleSentMs = atMs;
+void BleOutputAdapter::writeRumble(const int64_t nowMs) {
+    feedback.rumbleSentMs = nowMs;
     usbparsers::BleWrite w;
     if (!usbparsers::buildSteamBleRumbleWrite(parser, feedback, w)) return;
-    if (!sendBle(w) && atMs - lastRumbleRefusalLogMs_ >= kRefusalLogIntervalMs) {
-        lastRumbleRefusalLogMs_ = atMs;
+    if (!sendBle(w) && nowMs - lastRumbleRefusalLogMs_ >= kRefusalLogIntervalMs) {
+        lastRumbleRefusalLogMs_ = nowMs;
         dish_log::info("dev=%d Bluetooth LE rumble write refused", padId);
     }
 }
 
-void BleOutputAdapter::writeSettingsRefresh(const int64_t atMs) {
+void BleOutputAdapter::writeSettingsRefresh(const int64_t nowMs) {
     usbparsers::BleWrite w;
     if (!usbparsers::buildSteamBleSettingsRefresh(parser, w)) return;
-    if (!sendBle(w) && atMs - lastRefreshRefusalLogMs_ >= kRefusalLogIntervalMs) {
-        lastRefreshRefusalLogMs_ = atMs;
+    if (!sendBle(w) && nowMs - lastRefreshRefusalLogMs_ >= kRefusalLogIntervalMs) {
+        lastRefreshRefusalLogMs_ = nowMs;
         dish_log::info("dev=%d Bluetooth LE settings refresh refused", padId);
     }
 }

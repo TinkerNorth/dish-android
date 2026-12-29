@@ -75,3 +75,36 @@ TEST(DirectFeedbackRouter, ConcurrentGateTogglesAndLookupsAreRaceFree) {
     for (std::thread& r : readers) r.join();
     EXPECT_GE(hits.load(), 0U);
 }
+
+TEST(DirectFeedbackRouter, IndependentGateBitsToggleCleanly) {
+    DirectFeedbackRouter router;
+    const uint32_t allBits[] = {DIRECT_GATE_RUMBLE, DIRECT_GATE_LIGHTBAR, DIRECT_GATE_TRIGGERS,
+                                DIRECT_GATE_PLAYER_LEDS, DIRECT_GATE_MIC_LED};
+    for (const uint32_t bit : allBits) {
+        router.setGates(bit);
+        EXPECT_EQ(router.gates(), bit);
+        for (const uint32_t check : allBits) { EXPECT_EQ(router.gateEnabled(check), check == bit); }
+    }
+    router.setGates(0U);
+    EXPECT_EQ(router.gates(), 0U);
+}
+
+TEST(DirectFeedbackRouter, ShortCircuitsCallbacksWhenGateDisabled) {
+    DirectFeedbackRouter router;
+    router.setGates(0U);
+    bool findCalled = false;
+    bool claimCalled = false;
+    const int32_t target = router.targetDeviceFor(
+        1, 0, DIRECT_GATE_TRIGGERS,
+        [&](int, uint8_t) {
+            findCalled = true;
+            return -1001;
+        },
+        [&](int32_t) {
+            claimCalled = true;
+            return true;
+        });
+    EXPECT_EQ(target, 0);
+    EXPECT_FALSE(findCalled);
+    EXPECT_FALSE(claimCalled);
+}

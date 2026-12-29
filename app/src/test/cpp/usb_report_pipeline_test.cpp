@@ -5,11 +5,14 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <deque>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "usb_transport.h"
@@ -470,4 +473,184 @@ TEST(UsbReportPipeline, UsbOutputAdapterRoutesRumbleAndTracksVerdictsAndRefresh)
     EXPECT_FALSE(out.feedback.controllerAway);
     EXPECT_EQ(out.feedback.settingsSentMs, 900);
     EXPECT_GT(transport.sentPackets.size(), 2U);
+}
+
+TEST(UsbReportPipeline, QueuesGipAckForXboxOneModeButtonReport) {
+    UsbDevice device;
+    UsbReportPipeline pipeline;
+    pipeline.deviceId = -1030;
+    pipeline.parser = usbparsers::Parser::XBOX_ONE_GIP;
+    pipeline.entry = &device;
+
+    struct RecordingOut final : public dish_usb::OutputDevice {
+        void rumble(uint16_t, uint16_t) override {}
+        void triggerRumble(uint16_t, uint16_t) override {}
+        void lightbar(uint8_t, uint8_t, uint8_t) override {}
+        void playerLeds(uint8_t) override {}
+        void triggerEffects(const uint8_t*, const uint8_t*) override {}
+        void micLed(uint8_t) override {}
+        void ack(const uint8_t* bytes, const size_t len) override {
+            acks.emplace_back(bytes, bytes + len);
+            ackCount.fetch_add(1, std::memory_order_release);
+        }
+        void reconnected() override {}
+        void left() override {}
+        uint32_t refresh(int64_t) override { return usbparsers::NO_REFRESH; }
+        std::vector<std::vector<uint8_t>> acks;
+        std::atomic<int> ackCount{0};
+    } recOut;
+
+    device.output.start(-1030, recOut);
+    // GIP guide button report (cmd 0x07, flags 0x30 asking for ack, seq 0x05, len 2).
+    const uint8_t gipModeReport[] = {0x07, 0x30, 0x05, 0x02, 0x01, 0x5B};
+    RecordedCallbacks rec;
+    gamepad::DeviceState scratch{};
+    pipeline.publishReport(gipModeReport, sizeof(gipModeReport), scratch, makeCallbacks(rec));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (recOut.ackCount.load(std::memory_order_acquire) == 0 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    device.output.stop();
+
+    ASSERT_EQ(recOut.acks.size(), 1U);
+    EXPECT_EQ(recOut.acks[0].size(), usbparsers::kGipAckBytes);
+    EXPECT_EQ(recOut.acks[0][2], 0x05U);
+    EXPECT_EQ(recOut.acks[0][5], 0x07U);
+}
+
+TEST(UsbReportPipeline, NonGipParserDoesNotQueueAck) {
+    UsbDevice device;
+    UsbReportPipeline pipeline;
+    pipeline.deviceId = -1032;
+    pipeline.parser = usbparsers::Parser::XINPUT_360;
+    pipeline.entry = &device;
+
+    const uint8_t gipModeReport[] = {0x07, 0x30, 0x05, 0x02, 0x01, 0x5B};
+    RecordedCallbacks rec;
+    gamepad::DeviceState scratch{};
+    pipeline.publishReport(gipModeReport, sizeof(gipModeReport), scratch, makeCallbacks(rec));
+    EXPECT_EQ(device.stats.urbCount.load(), 1U);
+}
+
+TEST(UsbReportPipeline, PublishBleNotificationDropsOversizedAndFramesValidPayload) {
+    UsbDevice device;
+    UsbReportPipeline pipeline;
+    pipeline.deviceId = -1033;
+    pipeline.parser = usbparsers::Parser::STEAM_CONTROLLER_BLE;
+    pipeline.entry = &device;
+
+    RecordedCallbacks rec;
+    gamepad::DeviceState scratch{};
+    std::vector<uint8_t> tooBig(usbparsers::BLE_REPORT_MAX_BYTES + 10, 0x01);
+    pipeline.publishBleNotification(0x03, tooBig.data(), tooBig.size(), scratch,
+                                    makeCallbacks(rec));
+    EXPECT_EQ(device.stats.urbCount.load(), 0U);
+
+    // Valid-sized BLE notification enters publishReport and bumps urbCount.
+    const uint8_t segment[19] = {0xC0, 0x04, 0x00};
+    pipeline.publishBleNotification(0x03, segment, sizeof(segment), scratch, makeCallbacks(rec));
+    EXPECT_EQ(device.stats.urbCount.load(), 1U);
+}
+
+TEST(UsbReportPipeline, ReceiverSlotAutoArrivesOnFirstDecodedInputWhenConnectWasMissed) {
+    UsbDevice device;
+    UsbReportPipeline pipeline;
+    pipeline.deviceId = -1034;
+    pipeline.parser = usbparsers::Parser::XINPUT_360;
+    pipeline.receiverSlot = true;
+    pipeline.linked = false;
+    pipeline.entry = &device;
+    device.stats.linked.store(false);
+
+    uint8_t x360[20] = {};
+    x360[0] = 0x00;
+    x360[1] = 0x14;
+    RecordedCallbacks rec;
+    gamepad::DeviceState scratch{};
+    pipeline.publishReport(x360, sizeof(x360), scratch, makeCallbacks(rec));
+    EXPECT_TRUE(pipeline.linked);
+    EXPECT_TRUE(device.stats.linked.load());
+    EXPECT_EQ(rec.applyFrameCount, 1);
+}
+
+TEST(UsbReportPipeline, UsbOutputAdapterNoOpsSafelyWithNullTransport) {
+    UsbOutputAdapter out;
+    out.transport = nullptr;
+    out.parser = usbparsers::Parser::DUALSENSE;
+    out.rumble(100, 200);
+    out.triggerRumble(100, 200);
+    out.lightbar(1, 2, 3);
+    out.playerLeds(0x0F);
+    const uint8_t block[usbparsers::TRIGGER_EFFECT_BLOCK_LEN] = {};
+    out.triggerEffects(block, block);
+    out.micLed(1);
+    out.ack(block, 4);
+    out.reconnected();
+    EXPECT_EQ(out.refresh(1000), usbparsers::NO_REFRESH);
+}
+
+TEST(UsbReportPipeline, BleOutputAdapterNoOpsWhenCallbackUnset) {
+    BleOutputAdapter ble;
+    ble.padId = -1035;
+    ble.parser = usbparsers::Parser::STEAM_TRITON;
+    ble.feedback.settingsSentMs = 0;
+    ble.rumble(0x4000, 0x2000);
+    EXPECT_GT(ble.refresh(5000), 0U);
+}
+
+TEST(UsbReportPipeline, DeviceInfoJsonStripsControlCharacters) {
+    DeviceInfoSummary info;
+    info.modelName = std::string("Pad\x01\x1FName");
+    info.parserName = "Generic HID gamepad";
+    info.init = usbparsers::InitKind::NONE;
+    info.epInMaxPacket = 32;
+    info.epOut = 0;
+    info.lastUrbStatus = 0;
+    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("\"model\":\"PadName\""),
+              std::string::npos);
+}
+
+TEST(UsbReportPipeline, BatteryOnlyReportUpdatesChargeWithoutPublishingNeutralInput) {
+    UsbDevice device;
+    UsbReportPipeline pipeline;
+    pipeline.deviceId = -1031;
+    pipeline.parser = usbparsers::Parser::STEAM_TRITON;
+    pipeline.entry = &device;
+
+    // Triton battery-only report (id 0x08, 64 bytes, percent at byte 13, charging flag at byte 12).
+    uint8_t battReport[64] = {};
+    battReport[0] = 0x08;
+    battReport[12] = 0x00;
+    battReport[13] = 75;
+
+    RecordedCallbacks rec;
+    gamepad::DeviceState scratch{};
+    pipeline.publishReport(battReport, sizeof(battReport), scratch, makeCallbacks(rec));
+    EXPECT_EQ(rec.applyFrameCount, 0);
+    EXPECT_EQ(rec.applyReportCount, 0);
+    EXPECT_EQ(device.stats.urbCount.load(), 1U);
+}
+
+TEST(UsbReportPipeline, FormatsAllInitKindNamesAndOmitsInvalidFirmware) {
+    DeviceInfoSummary info;
+    info.modelName = "Plain Pad";
+    info.parserName = "Xbox One protocol";
+    info.init = usbparsers::InitKind::XBOX_ONE_POWERON;
+    info.epInMaxPacket = 64;
+    info.epOut = 0;
+    info.lastUrbStatus = 0;
+    info.firmware.valid = false;
+    EXPECT_EQ(dish_usb::formatDeviceInfoJson(info),
+              R"({"model":"Plain Pad","parser":"Xbox One protocol","init":"Xbox One power-on",)"
+              R"("reportBytes":64,"endpointOut":false,"lastUrbStatus":0})");
+
+    info.init = usbparsers::InitKind::XBOX_ONE_S;
+    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("Xbox One S set-mode"), std::string::npos);
+    info.init = usbparsers::InitKind::SWITCH_PRO_HANDSHAKE;
+    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("Switch Pro handshake"), std::string::npos);
+    info.init = usbparsers::InitKind::STEAM_QUIET;
+    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("Steam quiet mode"), std::string::npos);
+    info.init = usbparsers::InitKind::NONE;
+    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("\"init\":\"\""), std::string::npos);
 }

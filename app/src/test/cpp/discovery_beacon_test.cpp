@@ -142,3 +142,34 @@ TEST(DiscoveryBeacon, CancellationStopsDiscoveryPromptly) {
     EXPECT_EQ(json, "[]");
     EXPECT_LT(elapsedMs, 1000);
 }
+
+TEST(DiscoveryBeacon, AcceptsNestedArraysAndEscapedQuotesInValidBeacon) {
+    std::string entry;
+    ASSERT_TRUE(formatDiscoveryEntry(
+        R"({"service":"satellite","name":"\"Gaming\" PC","caps":["v7","hdr"],"nested":{"ok":true}})",
+        "192.168.68.10", entry));
+    EXPECT_EQ(
+        entry,
+        R"({"service":"satellite","name":"\"Gaming\" PC","caps":["v7","hdr"],"nested":{"ok":true},"ip":"192.168.68.10"})");
+}
+
+TEST(DiscoveryBeacon, RejectsExtraClosingBraceOrBracketAndUnterminatedEscape) {
+    std::string entry;
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite"}})", "192.168.1.2", entry));
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","a":]})", "192.168.1.2", entry));
+    EXPECT_FALSE(
+        formatDiscoveryEntry("{\"service\":\"satellite\",\"n\":\"abc\\", "192.168.1.2", entry));
+}
+
+TEST(DiscoveryBeacon, EscapeJsonStringHandlesBackspaceFormfeedAndControlBytes) {
+    std::string raw;
+    raw.push_back('\b');
+    raw.push_back('\f');
+    raw.push_back(static_cast<char>(0x1F));
+    EXPECT_EQ(escapeJsonString(raw), "\\b\\f\\u001f");
+}
+
+TEST(DiscoveryBeacon, DiscoverServersOnInvalidSocketReturnsEmptyArray) {
+    std::atomic<bool> cancelled{false};
+    EXPECT_EQ(discoverServersOnSocket(-1, 50, cancelled), "[]");
+}

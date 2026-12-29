@@ -222,3 +222,94 @@ TEST(UsbParserIo, ReadsDualSenseFirmwareInfoOverFeatureControlTransfer) {
     ASSERT_EQ(transport.controls.size(), 1U);
     EXPECT_EQ(transport.controls[0].request, usbparsers::USB_REQUEST_GET_REPORT);
 }
+
+TEST(UsbParserIo, TeardownAndReceiverStateAndSettingsRefreshDispatchByFamily) {
+    FakeUsbTransport transport;
+
+    // Non-Steam teardown does nothing; Steam 2015 teardown sends restore feature reports.
+    usbparsers::runTeardown(transport, 1, usbparsers::Parser::DUALSENSE);
+    EXPECT_TRUE(transport.controls.empty());
+    usbparsers::runTeardown(transport, 1, usbparsers::Parser::STEAM_CONTROLLER);
+    EXPECT_FALSE(transport.controls.empty());
+
+    // Receiver state request only applies to Steam 2015 receiver.
+    transport.controls.clear();
+    EXPECT_FALSE(usbparsers::runReceiverStateRequest(transport, 1, usbparsers::Parser::DUALSENSE));
+    EXPECT_TRUE(
+        usbparsers::runReceiverStateRequest(transport, 1, usbparsers::Parser::STEAM_CONTROLLER));
+    EXPECT_EQ(transport.controls.size(), 1U);
+
+    // Settings refresh only applies to Steam Triton (2026), with single-attempt transfer.
+    transport.controls.clear();
+    EXPECT_FALSE(usbparsers::runSettingsRefresh(transport, 2, usbparsers::Parser::DUALSENSE));
+    EXPECT_TRUE(usbparsers::runSettingsRefresh(transport, 2, usbparsers::Parser::STEAM_TRITON));
+    EXPECT_EQ(transport.controls.size(), 1U);
+
+    transport.controls.clear();
+    transport.controlReplies.push_back({EPIPE, {}});
+    EXPECT_FALSE(usbparsers::runSettingsRefresh(transport, 2, usbparsers::Parser::STEAM_TRITON));
+    EXPECT_EQ(transport.controls.size(), 1U);
+}
+
+TEST(UsbParserIo, FetchPsCalibrationAndHidLayoutRejectShortOrFailedTransfers) {
+    FakeUsbTransport transport;
+    usbparsers::PsImuCalib calib;
+    transport.controlReplies.push_back({EIO, {}});
+    EXPECT_FALSE(usbparsers::fetchPsCalibration(transport, 3, 0x05, calib));
+    EXPECT_FALSE(calib.valid);
+
+    transport.controlReplies.push_back({0, std::vector<uint8_t>(10, 0)});
+    EXPECT_FALSE(usbparsers::fetchPsCalibration(transport, 3, 0x05, calib));
+
+    usbhid::HidLayout layout;
+    EXPECT_FALSE(usbparsers::fetchHidLayout(transport, -1, layout));
+    transport.controlReplies.push_back({EIO, {}});
+    EXPECT_FALSE(usbparsers::fetchHidLayout(transport, 0, layout));
+}
+
+TEST(UsbParserIo, WriteOutReportRejectsEmptyOrShortBulkTransfer) {
+    FakeUsbTransport transport;
+    const uint8_t pkt[4] = {0x01, 0x02, 0x03, 0x04};
+    EXPECT_FALSE(usbparsers::writeOutReport(transport, 0x02, pkt, 0));
+    EXPECT_FALSE(usbparsers::writeOutReport(transport, 0, pkt, sizeof(pkt)));
+
+    transport.bulkOutResults.push_back({2, 0}); // short write
+    EXPECT_FALSE(usbparsers::writeOutReport(transport, 0x02, pkt, sizeof(pkt)));
+
+    EXPECT_TRUE(usbparsers::writeOutReport(transport, 0x02, pkt, sizeof(pkt)));
+}
+
+TEST(UsbParserIo, TritonQuietInitSendsLizardOffAndRawImuSettings) {
+    FakeUsbTransport transport;
+    usbparsers::WriteVerdict verdict;
+    ASSERT_TRUE(usbparsers::runInit(transport, 2, 0, usbparsers::InitKind::STEAM_TRITON_QUIET, 2222,
+                                    verdict));
+    EXPECT_TRUE(verdict.recorded);
+    EXPECT_TRUE(verdict.ok);
+    EXPECT_EQ(verdict.route, usbparsers::OutputRoute::CONTROL_SET_REPORT);
+    EXPECT_EQ(transport.controls.size(), 2U);
+}
+
+TEST(UsbParserIo, RunSwitchStartStepRecordsEndpointAndVerdictOnSuccessAndFailure) {
+    FakeUsbTransport transport;
+    usbparsers::WriteVerdict verdict;
+    ASSERT_TRUE(usbparsers::runSwitchStartStep(
+        transport, 0x01, usbparsers::SwitchStartStep::HANDSHAKE, 300, verdict));
+    EXPECT_TRUE(verdict.ok);
+    EXPECT_EQ(verdict.endpoint, 0x01U);
+
+    transport.bulkOutResults.push_back({-1, ENODEV});
+    EXPECT_FALSE(usbparsers::runSwitchStartStep(
+        transport, 0x01, usbparsers::SwitchStartStep::ENABLE_IMU, 400, verdict));
+    EXPECT_FALSE(verdict.ok);
+    EXPECT_EQ(verdict.err, ENODEV);
+}
+
+TEST(UsbParserIo, RunInitWithNoneSucceedsWithoutTransfers) {
+    FakeUsbTransport transport;
+    usbparsers::WriteVerdict verdict;
+    EXPECT_TRUE(usbparsers::runInit(transport, 0, 0, usbparsers::InitKind::NONE, 100, verdict));
+    EXPECT_FALSE(verdict.recorded);
+    EXPECT_TRUE(transport.controls.empty());
+    EXPECT_TRUE(transport.bulkOuts.empty());
+}

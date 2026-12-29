@@ -414,14 +414,16 @@ set(SCREEN_SOURCES
     "${SATELLITE_CPP}/waiting_decoder.cpp"
     "${SATELLITE_CPP}/queue_output.cpp"
     "${SATELLITE_CPP}/moonlight_crypto.cpp"
-    "${SATELLITE_CPP}/moonlight_media.cpp"
+    "${SATELLITE_CPP}/moonlight_video_reassembler.cpp"
+    "${SATELLITE_CPP}/moonlight_audio_reassembler.cpp"
 )
 # The socket and its thread sleep on ppoll and an eventfd and read with recvmmsg, as Android can.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND SCREEN_SOURCES
         "${SATELLITE_CPP}/media_socket.cpp"
         "${SATELLITE_CPP}/media_receiver.cpp"
-        "${SATELLITE_CPP}/screen_viewer.cpp")
+        "${SATELLITE_CPP}/screen_viewer.cpp"
+        "${SATELLITE_CPP}/moonlight_viewer.cpp")
 endif()
 add_library(dish_screen STATIC ${SCREEN_SOURCES})
 add_library(dish_screen_lockstats STATIC ${SCREEN_SOURCES})
@@ -451,6 +453,14 @@ foreach(unit_test ${SCREEN_UNIT_TESTS})
     target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(${unit_test} PRIVATE GTest::gtest_main dish_screen)
 endforeach()
+# Shared lock-free ViewerTable (screen_jni + moonlight_jni) verified under TSan and DISH_LOCK_STATS.
+add_executable(viewer_table_test viewer_table_test.cpp)
+set_target_properties(viewer_table_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_include_directories(viewer_table_test PRIVATE "${CMAKE_SOURCE_DIR}")
+target_compile_options(viewer_table_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(viewer_table_test PRIVATE GTest::gtest_main dish_screen_lockstats)
+list(APPEND SCREEN_UNIT_TESTS viewer_table_test)
+
 # The locks and the heap, thread by thread, over a whole stream.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(viewer_laws_test viewer_laws_test.cpp counted_heap.cpp)
@@ -458,6 +468,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_options(viewer_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(viewer_laws_test PRIVATE GTest::gtest_main dish_screen_lockstats)
     list(APPEND SCREEN_UNIT_TESTS viewer_laws_test)
+
+    add_executable(moonlight_viewer_laws_test moonlight_viewer_laws_test.cpp counted_heap.cpp)
+    target_include_directories(moonlight_viewer_laws_test PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_compile_options(moonlight_viewer_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(moonlight_viewer_laws_test PRIVATE GTest::gtest_main dish_screen_lockstats)
+    list(APPEND SCREEN_UNIT_TESTS moonlight_viewer_laws_test)
 endif()
 
 # Deterministic parser fuzz corpus + mutation replay over HID descriptors, all USB/BLE controller
@@ -632,7 +648,8 @@ gtest_discover_tests(audio_codec_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_connection_ids_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(byte_boundaries_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(fuzz_corpus_test DISCOVERY_MODE PRE_TEST)
-set(SERIAL_SCREEN_TESTS media_loopback_test screen_viewer_test viewer_laws_test)
+set(SERIAL_SCREEN_TESTS media_loopback_test screen_viewer_test viewer_laws_test
+    moonlight_viewer_laws_test)
 foreach(unit_test ${SCREEN_UNIT_TESTS})
     if(unit_test IN_LIST SERIAL_SCREEN_TESTS)
         gtest_discover_tests(${unit_test} DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)

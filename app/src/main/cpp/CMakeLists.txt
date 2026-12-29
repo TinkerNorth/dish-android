@@ -191,7 +191,9 @@ add_library(satellite SHARED
     queue_output.cpp
     opensl_output.cpp
     moonlight_crypto.cpp
-    moonlight_media.cpp
+    moonlight_video_reassembler.cpp
+    moonlight_audio_reassembler.cpp
+    moonlight_viewer.cpp
     moonlight_jni.cpp)
 
 include(controller_tables.cmake)

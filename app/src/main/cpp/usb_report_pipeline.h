@@ -103,7 +103,7 @@ class UsbOutputAdapter final : public OutputDevice {
     void* clockCtx = nullptr;
 
   private:
-    int64_t nowMs() const { return clockMs(clockCtx); }
+    int64_t currentTimeMs() const { return clockMs(clockCtx); }
     void writeRumble(int64_t nowMs);
     void record(const usbparsers::WriteVerdict& verdict);
 };
@@ -137,10 +137,10 @@ class BleOutputAdapter final : public OutputDevice {
   private:
     static constexpr int64_t kRefusalLogIntervalMs = 5000;
 
-    int64_t nowMs() const { return clockMs(clockCtx); }
+    int64_t currentTimeMs() const { return clockMs(clockCtx); }
     bool sendBle(const usbparsers::BleWrite& w) const;
-    void writeRumble(int64_t atMs);
-    void writeSettingsRefresh(int64_t atMs);
+    void writeRumble(int64_t nowMs);
+    void writeSettingsRefresh(int64_t nowMs);
 
     int64_t lastRumbleRefusalLogMs_ = -kRefusalLogIntervalMs;
     int64_t lastRefreshRefusalLogMs_ = -kRefusalLogIntervalMs;

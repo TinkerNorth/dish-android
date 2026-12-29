@@ -43,19 +43,23 @@ int64_t monotonicNowNs(void*) {
     return static_cast<int64_t>(ts.tv_sec) * 1'000'000'000LL + ts.tv_nsec;
 }
 
-const dish_usb::ReportPipelineCallbacks kLiveCallbacks{
-    [](void*, const int32_t deviceId) { hotpath::markInputRead(deviceId); },
-    [](void*, const int32_t deviceId, const gamepad::DeviceState& nu) {
-        dispatch::applyUsbReport(deviceId, nu);
-    },
-    [](void*, const int32_t deviceId, const dish_slots::UsbFrame& frame) {
-        dispatch::applyUsbFrame(deviceId, frame);
-    },
-    [](void*, const int32_t deviceId, const bool muted) {
-        dispatch::applyPadMicMute(deviceId, muted);
-    },
-    &monotonicNowNs,
-    nullptr,
+void markInputReadLive(void*, const int32_t deviceId) { hotpath::markInputRead(deviceId); }
+
+void applyUsbReportLive(void*, const int32_t deviceId, const gamepad::DeviceState& nu) {
+    dispatch::applyUsbReport(deviceId, nu);
+}
+
+void applyUsbFrameLive(void*, const int32_t deviceId, const dish_slots::UsbFrame& frame) {
+    dispatch::applyUsbFrame(deviceId, frame);
+}
+
+void applyPadMicMuteLive(void*, const int32_t deviceId, const bool muted) {
+    dispatch::applyPadMicMute(deviceId, muted);
+}
+
+constexpr dish_usb::ReportPipelineCallbacks kLiveCallbacks{
+    &markInputReadLive,   &applyUsbReportLive, &applyUsbFrameLive,
+    &applyPadMicMuteLive, &monotonicNowNs,     nullptr,
 };
 
 bool writeBleLive(void*, const int32_t padId, const uint8_t target, const uint8_t* const bytes,

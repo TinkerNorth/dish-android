@@ -38,7 +38,7 @@ bool consumeJsonString(const std::string_view s, size_t& pos, std::string_view& 
         } else if (s[pos] == '\\') {
             escaped = true;
         } else if (s[pos] == '"') {
-            rawInner = s.substr(start, pos - start);
+            rawInner = std::string_view(s.data() + start, pos - start);
             ++pos;
             return true;
         }

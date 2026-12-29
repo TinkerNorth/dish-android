@@ -99,3 +99,32 @@ TEST(AAudioXRunTuner, ClampsTargetToCapacityAndHandlesZeroBurst) {
     EXPECT_FALSE(tuner.shouldPoll(1000));
     EXPECT_EQ(tuner.evaluate(1000, 5, 5, 1024), std::nullopt);
 }
+
+TEST(AAudioSizing, PlansZeroBurstAndSurround71DeepBuffer) {
+    const AAudioBufferPlan zeroBurst = planAAudioBuffer(0, 2048, 2, true);
+    EXPECT_EQ(zeroBurst.initialBufferFrames, 0);
+    EXPECT_EQ(zeroBurst.requestedCapacityFrames, 0);
+
+    const AAudioBufferPlan surround71 = planAAudioBuffer(192, 0, 8, true);
+    EXPECT_EQ(surround71.requestedCapacityFrames, 2048);
+    EXPECT_EQ(surround71.initialBursts, 4);
+    EXPECT_EQ(surround71.maxBursts, 6);
+    EXPECT_EQ(surround71.initialBufferFrames, 1024);
+}
+
+TEST(AAudioXRunTuner, ResetRestartsEscalationWindowAndBaselineCounters) {
+    AAudioXRunTuner tuner;
+    tuner.reset(96, 2, 4, 0, 0, 0);
+    EXPECT_EQ(tuner.evaluate(100, 1, 0, 1024), 288);
+    EXPECT_EQ(tuner.evaluate(200, 2, 0, 1024), 384);
+    EXPECT_FALSE(tuner.shouldPoll(300));
+
+    // Reopening a stream resets bursts and baselines cleanly.
+    tuner.reset(192, 4, 6, 10, 20, 5000);
+    EXPECT_EQ(tuner.currentBursts(), 4);
+    EXPECT_EQ(tuner.maxBursts(), 6);
+    EXPECT_EQ(tuner.lastXRuns(), 10);
+    EXPECT_FALSE(tuner.shouldPoll(5099));
+    EXPECT_EQ(tuner.evaluate(5100, 10, 20, 2048), std::nullopt);
+    EXPECT_EQ(tuner.evaluate(5200, 10, 21, 2048), 960);
+}

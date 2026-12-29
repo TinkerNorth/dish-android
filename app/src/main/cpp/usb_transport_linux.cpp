@@ -127,11 +127,11 @@ class LinuxUsbTransport final : public UsbTransport {
     int startReadRing(const uint8_t epIn, const uint16_t maxPacket) override {
         epIn_ = epIn;
         const size_t packetBytes = maxPacket == 0 ? 64U : static_cast<size_t>(maxPacket);
-        for (size_t i = 0; i < slots_.size(); ++i) {
-            slots_[i] = std::make_unique<UrbSlot>();
-            slots_[i]->urb = std::make_unique<usbdevfs_urb>();
-            slots_[i]->buf.resize(packetBytes);
-            slots_[i]->pending = false;
+        for (std::unique_ptr<UrbSlot>& slot : slots_) {
+            slot = std::make_unique<UrbSlot>();
+            slot->urb = std::make_unique<usbdevfs_urb>();
+            slot->buf.resize(packetBytes);
+            slot->pending = false;
         }
         int submitted = 0;
         for (int i = 0; i < kInFlightUrbs; ++i) {
