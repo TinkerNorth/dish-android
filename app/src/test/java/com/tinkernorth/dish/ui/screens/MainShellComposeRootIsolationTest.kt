@@ -471,7 +471,7 @@ class MainShellComposeRootIsolationTest {
     @Test
     fun `DishMainShell and MainShellPlaces enforce retained tabs, structural state, lazy menus, and leaf telemetry`() {
         val shellSource = File(sourceRoot, "ui/screens/DishMainShell.kt").readText()
-        val listStatesSource = File(sourceRoot, "ui/screens/ShellListStates.kt").readText()
+        val listStatesSource = File(sourceRoot, "ui/screens/ShellListStates.kt").readText().replace("\r\n", "\n")
         assertTrue(listStatesSource.contains("@Stable\ninternal class ShellListStates"))
         assertTrue(shellSource.contains("remember(listStates) { listStates::forPlace }"))
 
@@ -561,7 +561,7 @@ class MainShellComposeRootIsolationTest {
         val gamepadProfile = File(sourceRoot, "core/input/GamepadProfile.kt").readText()
         assertFalse(gamepadProfile.contains("androidx.compose."))
 
-        val shellHost = File(sourceRoot, "ui/screens/MainShellHost.kt").readText()
+        val shellHost = File(sourceRoot, "ui/screens/MainShellHost.kt").readText().replace("\r\n", "\n")
         assertTrue(shellHost.contains("@Immutable\ninternal data class ActivePairingState"))
         assertTrue(shellHost.contains("@Immutable\ninternal data class ShellNavigationState"))
     }

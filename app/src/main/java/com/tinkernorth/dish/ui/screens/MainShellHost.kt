@@ -23,6 +23,8 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManag
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.ViewerDeviceSource
+import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
@@ -86,6 +88,8 @@ internal data class ShellOverlayState(
     val pendingContextForget: PendingForgetPrompt? = null,
     val pendingBindControllerPicker: PendingBindControllerPicker? = null,
     val streamQualityConnectionId: String? = null,
+    val showTvAddControllerDialog: Boolean = false,
+    val pendingPairRelay: DishDeepLink.PairRelay? = null,
 )
 
 @Immutable
@@ -109,6 +113,8 @@ internal data class ShellNavigationState(
     val pendingContextUnbind: PendingUnbindPrompt? = null,
     val pendingContextForget: PendingForgetPrompt? = null,
     val pendingBindControllerPicker: PendingBindControllerPicker? = null,
+    val showTvAddControllerDialog: Boolean = false,
+    val pendingPairRelay: DishDeepLink.PairRelay? = null,
 ) {
     val hasOpenModal: Boolean
         get() =
@@ -118,7 +124,9 @@ internal data class ShellNavigationState(
                 activePairing != null ||
                 pendingContextUnbind != null ||
                 pendingContextForget != null ||
-                pendingBindControllerPicker != null
+                pendingBindControllerPicker != null ||
+                showTvAddControllerDialog ||
+                pendingPairRelay != null
 }
 
 internal class MainShellDeps(
@@ -146,6 +154,8 @@ internal class MainShellController(
     internal val navViewModel: MainShellNavigationViewModel,
     internal val hooks: MainShellActivityHooks,
     internal val playSession: PlaySessionCoordinator? = null,
+    internal val streamSettings: StreamSettingsRepository? = null,
+    internal val viewerDeviceSource: ViewerDeviceSource? = null,
 ) {
     internal val screenController: ScreenController? get() = playSession?.screenController
     private val _scrollToTopEvents =
@@ -339,6 +349,7 @@ internal class MainShellController(
             is ShellIntent.PlayStop -> handlePlayStop(intent.connectionId)
             is ShellIntent.PlayFix -> handlePlayFix(intent.connectionId, connectionsUi)
             is ShellIntent.PlayContextMenu -> handlePlayContextMenu(intent.connectionId, intent.actionId, connectionsUi)
+            is ShellIntent.OpenPlayDestination -> handleOpenPlayDestination(intent.connectionId)
             is ShellIntent.OpenAppLibrary -> openAppLibrary(intent.connectionId)
             ShellIntent.CloseAppLibrary -> closeAppLibrary()
             is ShellIntent.OpenPcStreamQuality -> openPcStreamQuality(intent.connectionId)
@@ -353,6 +364,9 @@ internal class MainShellController(
                 navViewModel.update { it.copy(pendingBindControllerPicker = null) }
             is ShellIntent.SelectBindControllerFromPicker ->
                 requestOpenEditBinding(intent.slotId, preselectedHostId = intent.connectionId)
+            ShellIntent.DismissPairRelay -> navViewModel.update { it.copy(pendingPairRelay = null) }
+            ShellIntent.OpenPcFromPairRelay -> openPcFromPairRelay(connectionsUi)
+            ShellIntent.CopyPairRelayCode -> copyPairRelayCode()
             else -> return false
         }
         return true
@@ -411,6 +425,8 @@ internal class MainShellController(
     private fun handleKeyboardBack() {
         val current = state.value
         when {
+            current.pendingPairRelay != null -> navViewModel.update { it.copy(pendingPairRelay = null) }
+            current.showTvAddControllerDialog -> navViewModel.update { it.copy(showTvAddControllerDialog = false) }
             current.streamQualityConnectionId != null -> dismissPcStreamQuality()
             current.selectedLibraryConnectionId != null -> closeAppLibrary()
             current.showingRemapForSlotId != null -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
@@ -757,6 +773,8 @@ internal fun stripPairingForChrome(state: ShellNavigationState): ShellNavigation
         pendingContextUnbind = null,
         pendingContextForget = null,
         pendingBindControllerPicker = null,
+        showTvAddControllerDialog = false,
+        pendingPairRelay = null,
     )
 
 internal fun overlayStateOf(state: ShellNavigationState): ShellOverlayState =
@@ -768,6 +786,8 @@ internal fun overlayStateOf(state: ShellNavigationState): ShellOverlayState =
         pendingContextForget = state.pendingContextForget,
         pendingBindControllerPicker = state.pendingBindControllerPicker,
         streamQualityConnectionId = state.streamQualityConnectionId,
+        showTvAddControllerDialog = state.showTvAddControllerDialog,
+        pendingPairRelay = state.pendingPairRelay,
     )
 
 internal fun isSatelliteConnectedInUi(

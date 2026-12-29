@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.main
 
 import android.content.pm.ActivityInfo
+import android.graphics.Rect
 import android.os.Build
 import android.view.Surface
 import android.view.View
@@ -14,6 +15,7 @@ import com.tinkernorth.dish.composer.fitPictureSize
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
+import com.tinkernorth.dish.hotpath.overlay.ViewportCoordinateMapper
 import com.tinkernorth.dish.source.screen.ViewerStatus
 
 internal fun applyPlayDisplayLowLatency(
@@ -53,12 +55,54 @@ internal fun applyPlaySurfaceFrameRate(
 internal fun fitPlayPictureSurface(
     binding: ActivityPlaySurfaceBinding,
     video: StreamVideo,
+    mapper: ViewportCoordinateMapper? = null,
+    clipScratch: Rect? = null,
+    clipIntScratch: IntArray? = null,
 ) {
     binding.playCursorOverlay.setVideoSize(video.width, video.height)
-    val fitted = fitPictureSize(binding.pictureFrame.width, binding.pictureFrame.height, video.width, video.height)
+    val frameW = binding.pictureFrame.width
+    val frameH = binding.pictureFrame.height
+    mapper?.setViewport(frameW.toFloat(), frameH.toFloat())
+    mapper?.setVideoSize(video.width, video.height)
+    val fitted = fitPictureSize(frameW, frameH, video.width, video.height)
     if (fitted.width <= 0 || fitted.height <= 0) return
     syncFrameChildSize(binding.pictureSurfaceView, fitted.width, fitted.height)
     syncFrameChildSize(binding.playCursorOverlay, fitted.width, fitted.height)
+    if (mapper != null && clipScratch != null && clipIntScratch != null) {
+        applyPlayViewportZoom(binding, mapper, fitted.width, fitted.height, clipScratch, clipIntScratch)
+    }
+}
+
+/**
+ * Applies pinch-zoom `(scale, panX, panY)` identically to `SurfaceView` and `PlayCursorOverlayView`
+ * AND sets explicit inverse-transformed `SurfaceView.clipBounds` (pre-allocated [clipScratch], `A-8`)
+ * so zoomed video never bleeds past its container on API 24–32 / Foldable Tabletop mode.
+ */
+internal fun applyPlayViewportZoom(
+    binding: ActivityPlaySurfaceBinding,
+    mapper: ViewportCoordinateMapper,
+    surfaceW: Int,
+    surfaceH: Int,
+    clipScratch: Rect,
+    clipIntScratch: IntArray,
+) {
+    val surface = binding.pictureSurfaceView
+    val cursor = binding.playCursorOverlay
+    surface.scaleX = mapper.scale
+    surface.scaleY = mapper.scale
+    surface.translationX = mapper.panX
+    surface.translationY = mapper.panY
+    cursor.scaleX = mapper.scale
+    cursor.scaleY = mapper.scale
+    cursor.translationX = mapper.panX
+    cursor.translationY = mapper.panY
+    if (mapper.isZoomed && surfaceW > 0 && surfaceH > 0) {
+        mapper.computeSurfaceClipBounds(surfaceW, surfaceH, clipIntScratch)
+        clipScratch.set(clipIntScratch[0], clipIntScratch[1], clipIntScratch[2], clipIntScratch[3])
+        surface.clipBounds = clipScratch
+    } else if (surface.clipBounds != null) {
+        surface.clipBounds = null
+    }
 }
 
 internal fun resolveLiveDecodedVideo(
@@ -161,6 +205,7 @@ internal fun hidePlayChromeForPipTile(binding: ActivityPlaySurfaceBinding) {
     binding.pictureSurfaceView.visibility = View.INVISIBLE
     binding.playCursorOverlay.clearCursor()
     binding.layerContainer.visibility = View.GONE
+    binding.playControlsChrome.visibility = View.GONE
     binding.playStatusBanner.visibility = View.GONE
     binding.playTelemetryHud.visibility = View.GONE
     binding.playSummonHandle.visibility = View.GONE
@@ -179,50 +224,8 @@ private fun syncFrameChildSize(
     view.layoutParams = lp
 }
 
-internal fun createPlayQuickSettingsController(
-    activity: PlaySurfaceActivity,
-    connectionId: String,
-    isMoonlight: Boolean,
-    overlay: PlaySurfacePillController,
-    onLiveFormatReconfigure: (com.tinkernorth.dish.core.model.ResolvedStreamSettings) -> Unit = {},
-): PlayQuickSettingsController =
-    PlayQuickSettingsController(
-        activity = activity,
-        connectionId = connectionId,
-        isMoonlight = isMoonlight,
-        isTelevision = activity.tvFormFactor.isTelevision,
-        isHandheld = activity.handheldFormFactor.isHandheldActive(hasAttachedPhysicalController = true),
-        deps =
-            PlayQuickSettingsDeps(
-                screenController = activity.screenController,
-                moonlight = activity.moonlight,
-                streamSettings = activity.streamSettingsRepository,
-                deviceSource = activity.viewerDeviceSource,
-                hostFeaturesStore = activity.hostFeaturesStore,
-                moonlightHostFacts = activity.moonlightHostFacts,
-                themePreferenceStore = activity.themePreferenceStore,
-            ),
-        onTransientBanner = overlay::setLiveQualityBanner,
-        onLiveFormatReconfigure = onLiveFormatReconfigure,
-    )
-
-internal fun createPlaySurfaceLayers(
-    activity: PlaySurfaceActivity,
-    binding: ActivityPlaySurfaceBinding,
-    connectionId: String,
-    overlay: PlaySurfacePillController,
-): PlaySurfaceInputLayers {
-    val deps =
-        PlaySurfaceLayerDeps(
-            hub = activity.hub,
-            satellite = activity.satellite,
-            inputRateStore = activity.inputRateStore,
-            virtualFeedback = activity.virtualFeedback,
-            micMute = activity.micMute,
-            padArrangements = activity.padArrangements,
-            lastPadSkin = activity.lastPadSkin,
-            mouseSurfaceStore = activity.mouseSurfaceStore,
-            pointerRefusedStore = activity.pointerRefusedStore,
-        )
-    return PlaySurfaceInputLayers(activity, binding, connectionId, deps, onBackgroundTouch = overlay::toggleOverlay)
-}
+internal class PlayInputStack(
+    val inputBridge: PlaySurfaceInputBridge,
+    val layers: PlaySurfaceInputLayers,
+    val chromeController: PlaySurfaceChromeController?,
+)

@@ -24,10 +24,26 @@
     </FrameLayout>
 
     <!-- Zero-latency View touch layers switched live without recreating the SurfaceView. -->
-    <FrameLayout
+    <com.tinkernorth.dish.ui.main.HybridTouchSplitLayout
         android:id="@+id/layerContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
+
+        <!-- D-106 Invisible 1dp XML-inflated IME proxy hosting PlayStreamInputConnection. -->
+        <com.tinkernorth.dish.ui.main.PlayImeProxyView
+            android:id="@+id/playImeProxy"
+            android:layout_width="@dimen/ime_proxy_size"
+            android:layout_height="@dimen/ime_proxy_size"
+            android:alpha="0"
+            android:focusable="true"
+            android:focusableInTouchMode="true" />
+
+        <!-- D-106 Full-screen transparent Screen-as-Mouse / Direct Touch / Native Multi-Touch / Stylus layer. -->
+        <com.tinkernorth.dish.ui.main.PlayMouseTouchCanvasView
+            android:id="@+id/playMouseTouchCanvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
 
         <com.tinkernorth.dish.ui.common.GamepadTouchView
             android:id="@+id/playGamepadLayer"
@@ -178,7 +194,7 @@
                     app:layout_constraintTop_toTopOf="parent" />
             </androidx.constraintlayout.widget.ConstraintLayout>
         </LinearLayout>
-    </FrameLayout>
+    </com.tinkernorth.dish.ui.main.HybridTouchSplitLayout>
 
     <!-- D-96 Opt-in 2 Hz Live Telemetry HUD: strictly non-interactive pointer-passthrough capsule. -->
     <LinearLayout
@@ -323,6 +339,18 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/dish_on_surface" />
+
+            <TextView
+                android:id="@+id/tvPlayOverlayPolicyBadge"
+                style="@style/TextAppearance.Dish.BodySmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:background="@drawable/bg_play_overlay_action"
+                android:paddingHorizontal="@dimen/spacing_md"
+                android:paddingVertical="@dimen/spacing_xs"
+                android:textColor="@color/dish_primary"
+                android:visibility="gone" />
         </LinearLayout>
 
         <HorizontalScrollView
@@ -392,6 +420,40 @@
                     android:paddingVertical="@dimen/play_overlay_action_padding_v"
                     android:text="@string/dish_close_app"
                     android:textColor="@color/dish_error"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btnPlayActionMoveScreen"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_move_screen"
+                    android:textColor="@color/dish_on_surface"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btnPlayActionViewers"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_viewers"
+                    android:textColor="@color/dish_on_surface"
                     android:visibility="gone" />
 
                 <TextView
@@ -477,6 +539,14 @@
         </HorizontalScrollView>
     </FrameLayout>
 
+    <!-- D-106 Translucent Quick-Access Pill, Inline Layout Editor, Mouse Dock & IME Sticky Bar. -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/playControlsChrome"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:visibility="gone" />
+
     <!-- D-103 Live mid-stream Stream Quick Settings overlay container (hidden at rest). -->
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/playQuickSettingsContainer"
@@ -488,6 +558,21 @@
     <!-- Live mid-stream Satellite Audio stream overlay container (hidden at rest). -->
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/playAudioStreamContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:visibility="gone" />
+
+    <!-- Protocol v8 / Chromecast mid-stream Move Screen & Viewers Roster containers (hidden at rest). -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/playDestinationContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:visibility="gone" />
+
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/playRosterContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:elevation="@dimen/dish_elevation_floating"

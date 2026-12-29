@@ -66,6 +66,7 @@ fun DishPlayCard(
     onStopClick: () -> Unit,
     onFixClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onDestinationClick: () -> Unit = {},
     hasContextMenu: Boolean = false,
     onResolveMenuItems: (() -> DishList<DishCardMenuItem>)? = null,
     menuActionLabel: String? = null,
@@ -87,6 +88,14 @@ fun DishPlayCard(
         modifier = modifier.semantics { isTraversalGroup = true },
     ) {
         PlayCardHeaderAndStatus(ui = ui)
+        val destination = ui.destinationPill
+        if (destination != null) {
+            PlayCardDestinationPillRow(
+                pill = destination,
+                onClick = onDestinationClick,
+                modifier = Modifier.padding(top = DishSpace.s3),
+            )
+        }
         DishPlayAppRow(
             tiles = ui.tiles,
             knownTileNames = ui.knownTileNames,

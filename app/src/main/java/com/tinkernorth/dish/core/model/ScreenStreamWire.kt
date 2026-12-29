@@ -18,7 +18,7 @@ private const val VIEWER_TAG_HEX_LEN = 16
 private const val HIGHEST_PORT = 65_535
 private const val U32_MAX = 0xFFFF_FFFFL
 
-private fun streamVideoOf(dto: StreamVideoDto): StreamVideo? {
+internal fun streamVideoOf(dto: StreamVideoDto): StreamVideo? {
     val codec = videoCodecOf(dto.codec) ?: return null
     val hasAShape = dto.width > 0 && dto.height > 0 && dto.fps > 0
     if (!hasAShape) return null

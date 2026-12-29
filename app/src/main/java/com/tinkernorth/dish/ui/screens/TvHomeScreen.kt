@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,11 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -38,38 +40,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
-import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTone
-import com.tinkernorth.dish.ui.kit.DishTvEmptyHomeCard
-import com.tinkernorth.dish.ui.kit.DishTvPlayLane
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
+import com.tinkernorth.dish.ui.kit.rememberTvBringIntoViewSpec
 import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import com.tinkernorth.dish.ui.tv.TvHomeFocusTarget
-import com.tinkernorth.dish.ui.tv.TvLaneActionKind
 import com.tinkernorth.dish.ui.tv.TvLaneFocusSpec
 import com.tinkernorth.dish.ui.tv.TvLaneTileSpec
 import com.tinkernorth.dish.ui.tv.reconcileTvHomeFocus
 import com.tinkernorth.dish.ui.tv.tvHomeStart
 
 /**
- * TV Home screen (`D-92`, `dish-design/renderers/home_screens.py#_render_androidtv`):
- * - Scrolling `DISH` title (`48 dp` row) inside overscan-safe padding (`27 dp` V, `48 dp` end).
- * - Optional local network permission primer / refused banner above the lanes.
- * - Either `A0` (`Nothing to play yet` / `Add a connection`) when no Satellite PC is paired, or
- *   `PLAY` eyebrow + stacked full-width [DishTvPlayLane]s + one muted footer note underneath.
- * - Runs pure [reconcileTvHomeFocus] on launch and state changes so focus starts on the first
- *   playable control and never jumps away after a person has pressed a key.
+ * TV Home screen (`D-97` / `D-108` amending `D-92`):
+ * - `Play` lanes first (Satellite + paired Moonlight PCs) inside `960 × 540 dp` zero-clip
+ *   `(16, 27, 48, 27) dp` halo-gutter padding + `DishTvPivotBringIntoViewSpec`.
+ * - Active bindings and available TV controllers below Play in 2-column focusable rows (G-3).
+ * - Calm empty-controller note only when no bindings or controllers are attached.
  */
 @Composable
 internal fun TvHomeScreen(
@@ -77,6 +76,7 @@ internal fun TvHomeScreen(
     listState: LazyListState,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
+    cards: HomeCardCallbacks? = null,
 ) {
     val laneSpecs = remember(ui.playCards) { tvLaneFocusSpecsFrom(ui.playCards) }
     val focusRegistry = remember { TvHomeFocusRegistry() }
@@ -119,6 +119,7 @@ internal fun TvHomeScreen(
     TvHomeList(
         ui = ui,
         listState = listState,
+        cards = cards,
         focusRegistry = focusRegistry,
         keyTracker = keyTracker,
         onFocusedTarget = { focusedTarget = it },
@@ -131,90 +132,63 @@ internal fun TvHomeScreen(
 private fun TvHomeList(
     ui: HomeScreenUi,
     listState: LazyListState,
+    cards: HomeCardCallbacks?,
     focusRegistry: TvHomeFocusRegistry,
     keyTracker: TvHomeKeyTracker,
     onFocusedTarget: (TvHomeFocusTarget) -> Unit,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL, bottom = TV_SAFE_VERTICAL),
-        verticalArrangement = Arrangement.spacedBy(TV_HOME_ITEM_GAP),
-        modifier = modifier.fillMaxSize().onPreviewKeyEvent(keyTracker::handle),
-    ) {
-        item(key = "tv_title", contentType = "tv_title") { TvHomeTitleRow() }
-        if (ui.localNetworkNeedsPermission) {
-            item(key = "tv_local_network_primer", contentType = "tv_primer") {
-                TvLocalNetworkPrimerCard(
-                    denied = ui.localNetworkDenied,
-                    focusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.Primer),
-                    onFocused = { onFocusedTarget(TvHomeFocusTarget.Primer) },
-                    onGrant = { onIntent(HomeIntent.GrantLocalNetwork) },
-                    onOpenSettings = { onIntent(HomeIntent.OpenLocalNetworkSettings) },
-                )
+    val pivotSpec = rememberTvBringIntoViewSpec(parentFraction = 0.24f, haloMargin = TV_SAFE_VERTICAL)
+    val bindingRows = remember(ui.bindings) { ui.bindings.chunked(2).map { it.toDishList() } }
+    val controllerRows = remember(ui.controllers) { ui.controllers.chunked(2).map { it.toDishList() } }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides pivotSpec) {
+        LazyColumn(
+            state = listState,
+            contentPadding =
+                PaddingValues(
+                    start = TV_HALO_GUTTER,
+                    top = TV_SAFE_VERTICAL,
+                    end = TV_SAFE_HORIZONTAL,
+                    bottom = TV_SAFE_VERTICAL,
+                ),
+            verticalArrangement = Arrangement.spacedBy(TV_HOME_ITEM_GAP),
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .focusRestorer()
+                    .focusGroup()
+                    .onPreviewKeyEvent(keyTracker::handle),
+        ) {
+            item(key = "tv_title", contentType = "tv_title") { TvHomeTitleRow() }
+            if (ui.localNetworkNeedsPermission) {
+                item(key = "tv_local_network_primer", contentType = "tv_primer") {
+                    TvLocalNetworkPrimerCard(
+                        denied = ui.localNetworkDenied,
+                        focusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.Primer),
+                        onFocused = { onFocusedTarget(TvHomeFocusTarget.Primer) },
+                        onGrant = { onIntent(HomeIntent.GrantLocalNetwork) },
+                        onOpenSettings = { onIntent(HomeIntent.OpenLocalNetworkSettings) },
+                    )
+                }
             }
-        }
-        if (ui.playCards.isEmpty()) {
-            item(key = "tv_empty_home", contentType = "tv_empty_home") {
-                DishTvEmptyHomeCard(
-                    onAddConnection = { onIntent(HomeIntent.OpenConnections) },
-                    actionFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.EmptyAction),
-                    onActionFocused = { onFocusedTarget(TvHomeFocusTarget.EmptyAction) },
-                    modifier = Modifier.tvLeftEdgeOpensDrawer(),
-                )
-            }
-        } else {
-            item(key = "tv_play_eyebrow", contentType = "tv_section_eyebrow") {
-                DishEyebrow(text = stringResource(id = R.string.dish_play), modifier = Modifier.padding(bottom = TV_EYEBROW_EXTRA_BOTTOM))
-            }
-            items(items = ui.playCards, key = { it.id }, contentType = { "tv_play_lane" }) { card ->
-                TvHomePlayLaneItem(card, focusRegistry, onFocusedTarget, onIntent)
-            }
-            item(key = "tv_controllers_note", contentType = "tv_controllers_note") {
-                DishText(
-                    text = stringResource(id = R.string.dish_tv_controllers_co_op_note),
-                    style = DishType.detail,
-                    color = DishTheme.colors.muted,
-                    modifier = Modifier.padding(top = TV_NOTE_TOP_GAP),
-                )
-            }
+            tvHomePlaySections(
+                playCards = ui.playCards,
+                focusRegistry = focusRegistry,
+                onFocusedTarget = onFocusedTarget,
+                onIntent = onIntent,
+            )
+            tvHomeControllerSections(
+                bindingRows = bindingRows,
+                controllerRows = controllerRows,
+                hasPlayCards = ui.playCards.isNotEmpty(),
+                cards = cards,
+                focusRegistry = focusRegistry,
+                onFocusedTarget = onFocusedTarget,
+                onIntent = onIntent,
+            )
         }
     }
-}
-
-@Composable
-private fun TvHomePlayLaneItem(
-    card: DishPlayCardUi,
-    focusRegistry: TvHomeFocusRegistry,
-    onFocusedTarget: (TvHomeFocusTarget) -> Unit,
-    onIntent: (HomeIntent) -> Unit,
-) {
-    val actionKind =
-        when {
-            card.fixAction != null -> TvLaneActionKind.FIX
-            card.stopAction != null -> TvLaneActionKind.STOP
-            else -> null
-        }
-    DishTvPlayLane(
-        ui = card,
-        onOpenDetail = { onIntent(HomeIntent.OpenPlayDetail(card.id)) },
-        onTileClick = { appId -> onIntent(HomeIntent.PlayTile(card.id, appId)) },
-        onStopClick = { onIntent(HomeIntent.PlayStop(card.id)) },
-        onFixClick = { onIntent(HomeIntent.PlayFix(card.id)) },
-        modifier = Modifier.tvLeftEdgeOpensDrawer(),
-        headerFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.LaneHeader(card.id)),
-        tileFocusRequesterFor = { index, tileId ->
-            focusRegistry.requesterFor(TvHomeFocusTarget.LaneTile(card.id, index, tileId))
-        },
-        actionFocusRequester =
-            actionKind?.let { kind ->
-                focusRegistry.requesterFor(TvHomeFocusTarget.LaneAction(card.id, kind))
-            },
-        onHeaderFocused = { onFocusedTarget(TvHomeFocusTarget.LaneHeader(card.id)) },
-        onTileFocused = { index, tileId -> onFocusedTarget(TvHomeFocusTarget.LaneTile(card.id, index, tileId)) },
-        onActionFocused = actionKind?.let { kind -> { onFocusedTarget(TvHomeFocusTarget.LaneAction(card.id, kind)) } },
-    )
 }
 
 @Composable
@@ -270,13 +244,13 @@ private fun TvLocalNetworkPrimerCard(
                 modifier =
                     Modifier
                         .focusRequester(focusRequester)
-                        .onFocusChanged { notifyPrimerFocused(it, onFocused) },
+                        .onFocusChanged { notifyFocusedTarget(it, onFocused) },
             )
         }
     }
 }
 
-private fun notifyPrimerFocused(
+internal fun notifyFocusedTarget(
     state: FocusState,
     onFocused: () -> Unit,
 ) {
@@ -284,7 +258,7 @@ private fun notifyPrimerFocused(
 }
 
 @Stable
-private class TvHomeFocusRegistry {
+internal class TvHomeFocusRegistry {
     private val requesters = HashMap<TvHomeFocusTarget, FocusRequester>()
 
     fun requesterFor(target: TvHomeFocusTarget): FocusRequester = requesters.getOrPut(target) { FocusRequester() }
@@ -349,6 +323,9 @@ private fun tvHomeLazyItemIndexFor(
         is TvHomeFocusTarget.LaneHeader -> laneItemIndex(target.laneId, lanes, primerOffset)
         is TvHomeFocusTarget.LaneTile -> laneItemIndex(target.laneId, lanes, primerOffset)
         is TvHomeFocusTarget.LaneAction -> laneItemIndex(target.laneId, lanes, primerOffset)
+        is TvHomeFocusTarget.BindingCard,
+        is TvHomeFocusTarget.ControllerCard,
+        -> null
     }
 }
 
@@ -365,5 +342,3 @@ private fun laneItemIndex(
 
 private val TV_HOME_TITLE_HEIGHT = 48.dp
 private val TV_HOME_ITEM_GAP = 12.dp
-private val TV_EYEBROW_EXTRA_BOTTOM = 0.dp
-private val TV_NOTE_TOP_GAP = 4.dp

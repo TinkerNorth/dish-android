@@ -184,6 +184,7 @@ internal fun mapHomeIntent(intent: HomeIntent): ShellIntent =
         is HomeIntent.PlayStop -> ShellIntent.PlayStop(intent.connectionId)
         is HomeIntent.PlayFix -> ShellIntent.PlayFix(intent.connectionId)
         is HomeIntent.PlayContextMenu -> ShellIntent.PlayContextMenu(intent.connectionId, intent.actionId)
+        is HomeIntent.OpenPlayDestination -> ShellIntent.OpenPlayDestination(intent.connectionId)
     }
 
 internal fun bookHingeBoundsFor(posture: Posture): DishHingeBounds =

@@ -25,12 +25,15 @@ import com.tinkernorth.dish.repository.RememberedBinding
 import com.tinkernorth.dish.repository.RememberedMoonlightRepository
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
+import com.tinkernorth.dish.source.store.RememberedMacStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,6 +46,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 
 /**
@@ -58,19 +62,63 @@ import javax.inject.Singleton
  * what sends /cancel. Nothing else starts or stops a session.
  */
 @Singleton
+class MoonlightDiscoveryBundle
+    internal constructor(
+        val mdns: MdnsMoonlightDiscovery,
+        val punktfunk: MdnsPunktfunkDiscovery?,
+        val rememberedMacs: RememberedMacStore?,
+    ) {
+        @Inject
+        constructor(
+            mdns: MdnsMoonlightDiscovery,
+            punktfunk: Provider<MdnsPunktfunkDiscovery>,
+            rememberedMacs: Provider<RememberedMacStore>,
+        ) : this(
+            mdns = mdns,
+            punktfunk = punktfunk.get(),
+            rememberedMacs = rememberedMacs.get(),
+        )
+    }
+
+@Singleton
 class MoonlightConnectionManager
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
         private val scope: CoroutineScope,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
-        private val discovery: MdnsMoonlightDiscovery,
+        private val discoveryBundle: MoonlightDiscoveryBundle,
         private val gateway: MoonlightHttpGateway,
         private val identity: MoonlightIdentity,
         private val store: RememberedMoonlightRepository,
         private val bindings: MoonlightBindingRepository,
         private val hostFacts: MoonlightHostFactsStore = MoonlightHostFactsStore(),
     ) {
+        internal constructor(
+            context: Context,
+            scope: CoroutineScope,
+            ioDispatcher: CoroutineDispatcher,
+            discovery: MdnsMoonlightDiscovery,
+            gateway: MoonlightHttpGateway,
+            identity: MoonlightIdentity,
+            store: RememberedMoonlightRepository,
+            bindings: MoonlightBindingRepository,
+            hostFacts: MoonlightHostFactsStore = MoonlightHostFactsStore(),
+        ) : this(
+            context = context,
+            scope = scope,
+            ioDispatcher = ioDispatcher,
+            discoveryBundle = MoonlightDiscoveryBundle(discovery, punktfunk = null, rememberedMacs = null),
+            gateway = gateway,
+            identity = identity,
+            store = store,
+            bindings = bindings,
+            hostFacts = hostFacts,
+        )
+
+        private val discovery: MdnsMoonlightDiscovery get() = discoveryBundle.mdns
+        private val punktfunkDiscovery: MdnsPunktfunkDiscovery? get() = discoveryBundle.punktfunk
+        private val rememberedMacs: RememberedMacStore? get() = discoveryBundle.rememberedMacs
         private val _connections = MutableStateFlow<Map<String, MoonlightConnection>>(emptyMap())
         val connections: StateFlow<Map<String, MoonlightConnection>> = _connections.asStateFlow()
 
@@ -94,6 +142,11 @@ class MoonlightConnectionManager
 
         /** Hosts this device is holding a session open for; the foreground service follows it. */
         val sessionHostIds: StateFlow<Set<String>> = _sessionHostIds.asStateFlow()
+
+        private val _activeVideoPlaying = MutableStateFlow(false)
+
+        /** True whenever any live Moonlight connection is actively rendering a video stream (AND-P0-1). */
+        val activeVideoPlaying: StateFlow<Boolean> = _activeVideoPlaying.asStateFlow()
 
         /** Hosts whose active session was ended / taken over by another client (P28). */
         private val _takenOverHostIds = MutableStateFlow<Set<String>>(emptySet())
@@ -209,9 +262,22 @@ class MoonlightConnectionManager
         suspend fun sweepDiscoveryOnce() {
             discoveryLock.withLock {
                 val found =
-                    runCatching { discovery.discover(DISCOVERY_TIMEOUT_MS) }
-                        .onFailure(::logDiscoveryFailure)
-                        .getOrDefault(emptyList())
+                    coroutineScope {
+                        val mlJob =
+                            async {
+                                runCatching { discovery.discover(DISCOVERY_TIMEOUT_MS) }
+                                    .onFailure(::logDiscoveryFailure)
+                                    .getOrDefault(emptyList())
+                            }
+                        val pfJob =
+                            async {
+                                runCatching { punktfunkDiscovery?.discover(DISCOVERY_TIMEOUT_MS).orEmpty() }
+                                    .onFailure(::logDiscoveryFailure)
+                                    .getOrDefault(emptyList())
+                            }
+                        mlJob.await() + pfJob.await()
+                    }
+                found.forEach { host -> rememberedMacs?.learnMac(host.id, host.macAddress) }
                 val current = _discovered.value
                 val merged = mergeDiscoveredMoonlightHosts(current, found)
                 if (moonlightHostsDiffer(current, merged)) {
@@ -238,6 +304,7 @@ class MoonlightConnectionManager
                     return@withContext MoonlightManualAddResult.Failed(MoonlightError.NoHostAnswered(address, httpPort))
                 }
                 val host = manualHostFrom(address, httpPort, info)
+                rememberedMacs?.learnMac(host.id, info.mac)
                 Log.i(TAG, "manual add: a host at $address:$httpPort as ${host.id}")
                 _discovered.mergeHost(host)
                 rememberInterest(host)
@@ -397,9 +464,17 @@ class MoonlightConnectionManager
             val id = host.id
             val updated =
                 _connections.updateAndGet { map ->
-                    if (map.containsKey(id)) map else map + (id to MoonlightConnection(id, host, scope, ioDispatcher))
+                    if (map.containsKey(id)) {
+                        map
+                    } else {
+                        map + (id to MoonlightConnection(id, host, scope, ioDispatcher, ::refreshActiveVideoPlaying))
+                    }
                 }
             return updated.getValue(id)
+        }
+
+        private fun refreshActiveVideoPlaying() {
+            _activeVideoPlaying.value = _connections.value.values.any { it.activeVideo != null }
         }
 
         /**
@@ -474,32 +549,14 @@ class MoonlightConnectionManager
             host: MoonlightHost,
             pads: Collection<MoonlightPadRequest>,
         ) {
-            for (pad in placePads(conn, pads)) _events.emit(MoonlightConnectionEvent.HostFull(host))
+            for (pad in placeMoonlightPads(conn, pads)) _events.emit(MoonlightConnectionEvent.HostFull(host))
         }
 
         private fun seedPads(
             conn: MoonlightConnection,
             pads: Collection<MoonlightPadRequest>,
         ) {
-            placePads(conn, pads)
-        }
-
-        private fun placePads(
-            conn: MoonlightConnection,
-            pads: Collection<MoonlightPadRequest>,
-        ): List<MoonlightPadRequest> {
-            val unplaced = mutableListOf<MoonlightPadRequest>()
-            for (pad in pads) {
-                when (padPlacement(conn.padFor(pad.slotId), pad)) {
-                    PadPlacement.ACQUIRE -> {
-                        val acquired = conn.acquirePad(pad.slotId, pad.emulatedType, pad.capabilities, pad.supportedButtons)
-                        if (acquired == null) unplaced += pad
-                    }
-                    PadPlacement.REANNOUNCE -> conn.reannouncePad(pad.slotId, pad.emulatedType, pad.capabilities, pad.supportedButtons)
-                    PadPlacement.KEEP -> Unit
-                }
-            }
-            return unplaced
+            placeMoonlightPads(conn, pads)
         }
 
         private fun releaseHost(hostId: String) {
@@ -545,6 +602,18 @@ class MoonlightConnectionManager
 
         fun disconnect(id: String) {
             _connections.value[id]?.markDisconnected()
+            refreshActiveVideoPlaying()
+            publishSessionHosts()
+        }
+
+        /** Disconnects every active Moonlight session and media viewer immediately (AND-P0-5). */
+        fun disconnectAll() {
+            val active = _connections.value.values.toList()
+            for (conn in active) {
+                conn.stopMediaViewer()
+                conn.markDisconnected()
+            }
+            refreshActiveVideoPlaying()
             publishSessionHosts()
         }
 
@@ -641,17 +710,14 @@ class MoonlightConnectionManager
         ) {
             val known = store.get(host.id)
             store.put(
-                RememberedMoonlight(
-                    id = host.id,
-                    name = host.name,
-                    address = host.address,
-                    httpPort = host.httpPort,
-                    httpsPort = host.httpsPort,
-                    uniqueId = answeredUniqueId.ifEmpty { known?.uniqueId.orEmpty() },
-                    lastAppId = appId,
-                    lastAppName = appName,
+                buildRememberedMoonlightRecord(
+                    host = host,
+                    known = known,
+                    appId = appId,
+                    appName = appName,
                     emulatedType = rememberedEmulatedType(host.id),
-                    paired = paired || known?.paired == true,
+                    paired = paired,
+                    answeredUniqueId = answeredUniqueId,
                 ),
             )
         }
@@ -772,13 +838,51 @@ class MoonlightConnectionManager
                 paired = true,
             )
         }
+    }
 
-        private companion object {
-            const val TAG = "MoonlightConnectionMgr"
-            const val EVENT_BUFFER = 8
-            const val DISCOVERY_TIMEOUT_MS = 4000
+private const val TAG = "MoonlightConnectionMgr"
+private const val EVENT_BUFFER = 8
+private const val DISCOVERY_TIMEOUT_MS = 4000
+
+private fun placeMoonlightPads(
+    conn: MoonlightConnection,
+    pads: Collection<MoonlightPadRequest>,
+): List<MoonlightPadRequest> {
+    val unplaced = mutableListOf<MoonlightPadRequest>()
+    for (pad in pads) {
+        when (padPlacement(conn.padFor(pad.slotId), pad)) {
+            PadPlacement.ACQUIRE -> {
+                val acquired = conn.acquirePad(pad.slotId, pad.emulatedType, pad.capabilities, pad.supportedButtons)
+                if (acquired == null) unplaced += pad
+            }
+            PadPlacement.REANNOUNCE -> conn.reannouncePad(pad.slotId, pad.emulatedType, pad.capabilities, pad.supportedButtons)
+            PadPlacement.KEEP -> Unit
         }
     }
+    return unplaced
+}
+
+private fun buildRememberedMoonlightRecord(
+    host: MoonlightHost,
+    known: RememberedMoonlight?,
+    appId: String,
+    appName: String,
+    emulatedType: Int,
+    paired: Boolean,
+    answeredUniqueId: String,
+): RememberedMoonlight =
+    RememberedMoonlight(
+        id = host.id,
+        name = host.name,
+        address = host.address,
+        httpPort = host.httpPort,
+        httpsPort = host.httpsPort,
+        uniqueId = answeredUniqueId.ifEmpty { known?.uniqueId.orEmpty() },
+        lastAppId = appId,
+        lastAppName = appName,
+        emulatedType = emulatedType,
+        paired = paired || known?.paired == true,
+    )
 
 private data class MoonlightHostProjection(
     val id: String,

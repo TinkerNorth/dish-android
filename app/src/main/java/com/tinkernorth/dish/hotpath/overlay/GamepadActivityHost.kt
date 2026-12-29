@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.PerformanceHintManager
 import android.os.Process
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -63,6 +64,10 @@ class GamepadActivityHost(
     private var performanceHintsApplied = false
     private var useSustainedPerformance = false
     private var adpfSession: PerformanceHintManager.Session? = null
+    private var adpfTargetDurationNs: Long = adpfTargetWorkDurationNsForFps(null)
+    private var uiAdpfFrameLoopEnabled = true
+    private var adpfFrameLoopActive = false
+    private val adpfFrameCallback = AdpfUiFrameCallback(::onAdpfChoreographerFrame)
     private val screenHold = MutableStateFlow(false)
     private val pictureStill = MutableStateFlow(false)
     private var pictureTargetFps: Int? = null
@@ -90,6 +95,30 @@ class GamepadActivityHost(
     /** Enables or disables steady sustained clocks; only full-screen play surfaces opt in (D-82). */
     fun setSustainedPerformance(enabled: Boolean) {
         useSustainedPerformance = enabled
+    }
+
+    /**
+     * Delegates pointer-capture transitions on [rootView] to a unified host arbiter (e.g.
+     * `PointerCaptureArbiter` on `PlaySurfaceActivity`) so DualSense touchpad capture and
+     * hardware mouse capture never cancel each other.
+     */
+    fun setPointerCaptureArbiter(onChange: (() -> Unit)?) {
+        padTouchpad.externalCaptureArbiter = onChange
+    }
+
+    /** Live DualSense/PS4 touchpad capture requirement for [PointerCaptureArbiter]. */
+    fun padTouchpadNeedsCapture(): Boolean = padTouchpad.needsCapture()
+
+    /**
+     * Controls whether the UI-thread `Choreographer` ADPF frame loop runs while ADPF is active.
+     * On `PlaySurfaceActivity` passive video-only streaming (`PlayControlMode.NONE`), native
+     * `adpf_hint.h` on the picture thread already drives ADPF, so pausing the UI-thread loop avoids
+     * idle 60–120 Hz main-thread wakeups.
+     */
+    fun setUiAdpfFrameLoopEnabled(enabled: Boolean) {
+        if (uiAdpfFrameLoopEnabled == enabled) return
+        uiAdpfFrameLoopEnabled = enabled
+        if (enabled) startAdpfFrameLoop() else stopAdpfFrameLoop()
     }
 
     fun install(notifications: DishNotifications? = null) {
@@ -125,6 +154,7 @@ class GamepadActivityHost(
 
     fun cancelDimOnStop() {
         lowPowerManager.cancel()
+        performanceHintsApplied = false
         closeAdpfSession()
     }
 
@@ -169,6 +199,7 @@ class GamepadActivityHost(
         pictureTargetHeight = height
         pictureTargetFps = fps
         pictureTargetHdr10 = hdr10
+        updateAdpfTargetDuration(fps)
         if (performanceHintsApplied) applyDisplayModeHint()
     }
 
@@ -288,15 +319,52 @@ class GamepadActivityHost(
     private fun startAdpfSession() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || adpfSession != null) return
         val manager = activity.getSystemService(PerformanceHintManager::class.java) ?: return
-        val targetFps = (pictureTargetFps ?: 60).coerceAtLeast(30)
-        val targetDurationNs = 1_000_000_000L / targetFps.toLong()
+        adpfTargetDurationNs = adpfTargetWorkDurationNsForFps(pictureTargetFps)
         adpfSession =
             runCatching {
-                manager.createHintSession(intArrayOf(Process.myTid()), targetDurationNs)
+                manager.createHintSession(intArrayOf(Process.myTid()), adpfTargetDurationNs)
             }.getOrNull()
+        if (adpfSession != null) startAdpfFrameLoop()
+    }
+
+    private fun updateAdpfTargetDuration(fps: Int?) {
+        val nextNs = adpfTargetWorkDurationNsForFps(fps)
+        if (nextNs == adpfTargetDurationNs) return
+        adpfTargetDurationNs = nextNs
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            bestEffort { adpfSession?.updateTargetWorkDuration(nextNs) }
+        }
+    }
+
+    private fun startAdpfFrameLoop() {
+        val canRun = useSustainedPerformance && uiAdpfFrameLoopEnabled && adpfSession != null
+        if (adpfFrameLoopActive || !canRun) return
+        adpfFrameLoopActive = true
+        Choreographer.getInstance().postFrameCallback(adpfFrameCallback)
+    }
+
+    private fun stopAdpfFrameLoop() {
+        if (!adpfFrameLoopActive) return
+        adpfFrameLoopActive = false
+        Choreographer.getInstance().removeFrameCallback(adpfFrameCallback)
+    }
+
+    private fun onAdpfChoreographerFrame(frameTimeNanos: Long) {
+        if (!adpfFrameLoopActive) return
+        val session = adpfSession
+        if (session == null || !useSustainedPerformance) {
+            adpfFrameLoopActive = false
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val workNs = computeAdpfWorkDurationNs(frameTimeNanos, System.nanoTime(), adpfTargetDurationNs)
+            if (workNs > 0L) bestEffort { session.reportActualWorkDuration(workNs) }
+        }
+        Choreographer.getInstance().postFrameCallback(adpfFrameCallback)
     }
 
     private fun closeAdpfSession() {
+        stopAdpfFrameLoop()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             bestEffort { adpfSession?.close() }
         }
@@ -331,4 +399,10 @@ class GamepadActivityHost(
             }
         return DisplayModeInfo(modeId, physicalWidth, physicalHeight, refreshRate, hdr10 = hdr10)
     }
+}
+
+private class AdpfUiFrameCallback(
+    private val onFrame: (Long) -> Unit,
+) : Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) = onFrame(frameTimeNanos)
 }

@@ -91,6 +91,8 @@ class PictureDecoder {
     // Tracks the latest effective stream FPS so HDR10 <-> SDR decoder restarts and surface moves
     // reapply the current frame rate rather than reverting to the initial stream FPS.
     virtual void setFrameRate(int32_t /*fps*/) noexcept {}
+    // Re-applies ANativeWindow_setFrameRate live when stream FPS changes mid-session (AND-P1-2).
+    virtual void applyWindowFrameRate(ANativeWindow* /*window*/) noexcept {}
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
     // Gives the output back, shown now or not at all.
     virtual bool release(int32_t output, bool show) = 0;

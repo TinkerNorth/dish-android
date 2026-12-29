@@ -604,6 +604,7 @@ class D88AdversarialFixesTest {
                 hostFacts = mockk(relaxed = true),
                 composer = mockk<ConnectionsComposer>(relaxed = true) { every { state } returns MutableStateFlow(emptyList()) },
                 gamepadRegistry = mockk<PhysicalGamepadRegistry>(relaxed = true) { every { this@mockk.devices } returns devices },
+                appArtRepository = null,
             )
 
         // Unbound Standard -> Direct migration preserves light bar off.

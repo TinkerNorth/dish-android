@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include <chrono>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -82,6 +83,38 @@ uint64_t tagOf(const int32_t deviceId) {
 
 constexpr uint64_t SAT_ROUTE_ACTIVE = uint64_t{1} << 63U;
 constexpr uint64_t SAT_ROUTE_KEY_MASK = ~uint64_t{0xFFFFFFFFU};
+
+constexpr uint64_t CHORD_HOLD_SELECT_START = 1ULL;
+constexpr uint64_t CHORD_HOLD_START_ONLY = 2ULL;
+constexpr uint64_t CHORD_HOLD_KIND_MASK = 3ULL;
+constexpr uint64_t CHORD_HOLD_FIRED = 1ULL << 2U;
+constexpr uint32_t kLbRbMask =
+    static_cast<uint32_t>(gamepad::XUSB_LB) | static_cast<uint32_t>(gamepad::XUSB_RB);
+constexpr uint32_t kStartMask = static_cast<uint32_t>(gamepad::XUSB_START);
+constexpr uint32_t kBackMask = static_cast<uint32_t>(gamepad::XUSB_BACK);
+constexpr uint32_t kStartBackMask = kBackMask | kStartMask;
+constexpr uint32_t kFourButtonChordMask = kLbRbMask | kStartBackMask;
+
+uint64_t packChordHold(const uint64_t kind, const bool fired, const uint64_t downMs) noexcept {
+    return (downMs << 3U) | (fired ? CHORD_HOLD_FIRED : 0ULL) | (kind & CHORD_HOLD_KIND_MASK);
+}
+
+uint64_t defaultMonotonicNs() noexcept {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
+}
+
+uint64_t packDesktopWord0(const DeviceState& s, const uint16_t wireButtons) noexcept {
+    return static_cast<uint64_t>(wireButtons) | (static_cast<uint64_t>(s.bLT) << 16U) |
+           (static_cast<uint64_t>(s.bRT) << 24U) |
+           (static_cast<uint64_t>(static_cast<uint16_t>(s.sLX)) << 32U) |
+           (static_cast<uint64_t>(static_cast<uint16_t>(s.sLY)) << 48U);
+}
+
+uint64_t packDesktopWord1(const DeviceState& s) noexcept {
+    return static_cast<uint64_t>(static_cast<uint16_t>(s.sRX)) |
+           (static_cast<uint64_t>(static_cast<uint16_t>(s.sRY)) << 16U) | (uint64_t{1} << 32U);
+}
 
 uint64_t packSatRoute(const int sessionHandle, const uint8_t ctrlIdx, const int32_t deviceId) {
     if (sessionHandle <= 0) return 0U;
@@ -223,9 +256,12 @@ int SlotTable::findOrTake(const int32_t deviceId) {
             slot.held = true;
             slot.deviceId = deviceId;
             slot.hasState = false;
+            slot.chordFourBtnFired = false;
             slot.binding = SlotBinding{};
             slot.state = DeviceState{};
             slot.frameworkEvents.store(0, std::memory_order_relaxed);
+            chordHoldWords_[i].store(0, std::memory_order_relaxed);
+            startPulseEndMs_[i].store(0, std::memory_order_relaxed);
         }
         ids_[i].store(tagOf(deviceId), std::memory_order_release);
         return static_cast<int>(i);
@@ -239,8 +275,11 @@ int SlotTable::findOrTake(const int32_t deviceId) {
 // slot no longer its own once the write closes.
 void SlotTable::freeSlot(const size_t index) {
     satRoutes_[index].store(0, std::memory_order_release);
+    chordHoldWords_[index].store(0, std::memory_order_release);
+    startPulseEndMs_[index].store(0, std::memory_order_release);
     ids_[index].store(0, std::memory_order_release);
     slots_[index].held = false;
+    slots_[index].chordFourBtnFired = false;
     connectionIds_[index].reset();
     connectionNumbers_[index] = 0;
 }
@@ -326,9 +365,252 @@ void SlotTable::prewarmDevice(const int32_t deviceId) {
     slot.hasState = true;
 }
 
+uint64_t SlotTable::nowMs() const noexcept {
+    const uint64_t ns = clockNs_ != nullptr ? clockNs_() : defaultMonotonicNs();
+    return ns / 1'000'000ULL;
+}
+
+void SlotTable::publishDesktopPad(const DeviceState& s, const uint16_t wireButtons) noexcept {
+    uint32_t seq = intercept_.desktopPadSeq.load(std::memory_order_relaxed);
+    for (;;) {
+        if ((seq & 1U) != 0U) {
+            std::this_thread::yield();
+            seq = intercept_.desktopPadSeq.load(std::memory_order_relaxed);
+            continue;
+        }
+        if (intercept_.desktopPadSeq.compare_exchange_weak(seq, seq + 1U, std::memory_order_acq_rel,
+                                                           std::memory_order_relaxed)) {
+            break;
+        }
+    }
+    intercept_.desktopPadWord0.store(packDesktopWord0(s, wireButtons), std::memory_order_release);
+    intercept_.desktopPadWord1.store(packDesktopWord1(s), std::memory_order_release);
+    intercept_.desktopPadSeq.store(seq + 2U, std::memory_order_release);
+}
+
+void SlotTable::clearDesktopPad() noexcept {
+    uint32_t seq = intercept_.desktopPadSeq.load(std::memory_order_relaxed);
+    for (;;) {
+        if ((seq & 1U) != 0U) {
+            std::this_thread::yield();
+            seq = intercept_.desktopPadSeq.load(std::memory_order_relaxed);
+            continue;
+        }
+        if (intercept_.desktopPadSeq.compare_exchange_weak(seq, seq + 1U, std::memory_order_acq_rel,
+                                                           std::memory_order_relaxed)) {
+            break;
+        }
+    }
+    intercept_.desktopPadWord0.store(0ULL, std::memory_order_release);
+    intercept_.desktopPadWord1.store(0ULL, std::memory_order_release);
+    intercept_.desktopPadSeq.store(seq + 2U, std::memory_order_release);
+}
+
+SlotTable::ChordOutcome SlotTable::evaluatePlayIntercept(const size_t index, HotSlot& slot) {
+    const uint32_t flags = intercept_.flags.load(std::memory_order_acquire);
+    const uint16_t rawButtons = slot.state.wButtons;
+    if ((flags & PLAY_INTERCEPT_ACTIVE) == 0U || (flags & PLAY_INTERCEPT_OVERLAY_OPEN) != 0U) {
+        if (chordHoldWords_[index].load(std::memory_order_relaxed) != 0ULL) {
+            chordHoldWords_[index].store(0ULL, std::memory_order_release);
+        }
+        if (startPulseEndMs_[index].load(std::memory_order_relaxed) != 0ULL) {
+            startPulseEndMs_[index].store(0ULL, std::memory_order_release);
+        }
+        slot.chordFourBtnFired = false;
+        return ChordOutcome{rawButtons, false};
+    }
+
+    const uint64_t now = nowMs();
+    const bool desktopMode = (flags & PLAY_INTERCEPT_DESKTOP) != 0U;
+    const uint32_t rawMask = rawButtons;
+    uint16_t wireButtons = rawButtons;
+
+    const bool allFour = (rawMask & kFourButtonChordMask) == kFourButtonChordMask;
+    const bool lbOrRb = (rawMask & kLbRbMask) != 0U;
+    const bool hasStart = (rawMask & kStartMask) != 0U;
+    const bool hasBack = (rawMask & kBackMask) != 0U;
+
+    if (allFour) {
+        if (!slot.chordFourBtnFired) {
+            slot.chordFourBtnFired = true;
+            intercept_.pendingEvents.fetch_or(CHORD_EVENT_OVERLAY, std::memory_order_release);
+        }
+        chordHoldWords_[index].store(0ULL, std::memory_order_release);
+        startPulseEndMs_[index].store(0ULL, std::memory_order_release);
+        wireButtons = static_cast<uint16_t>(rawMask & ~kStartBackMask);
+    } else {
+        slot.chordFourBtnFired = false;
+        if (hasStart && hasBack && !lbOrRb) {
+            startPulseEndMs_[index].store(0ULL, std::memory_order_release);
+            uint64_t cur = chordHoldWords_[index].load(std::memory_order_acquire);
+            if ((cur & CHORD_HOLD_KIND_MASK) != CHORD_HOLD_SELECT_START) {
+                chordHoldWords_[index].store(packChordHold(CHORD_HOLD_SELECT_START, false, now),
+                                             std::memory_order_release);
+            } else if ((cur & CHORD_HOLD_FIRED) == 0U && now >= (cur >> 3U) &&
+                       (now - (cur >> 3U)) >= CHORD_SELECT_START_MS) {
+                if (chordHoldWords_[index].compare_exchange_strong(cur, cur | CHORD_HOLD_FIRED,
+                                                                   std::memory_order_acq_rel)) {
+                    intercept_.pendingEvents.fetch_or(CHORD_EVENT_OVERLAY,
+                                                      std::memory_order_release);
+                }
+            }
+            wireButtons = static_cast<uint16_t>(rawMask & ~kStartBackMask);
+        } else if (hasStart && !hasBack && !lbOrRb) {
+            startPulseEndMs_[index].store(0ULL, std::memory_order_release);
+            uint64_t cur = chordHoldWords_[index].load(std::memory_order_acquire);
+            if ((cur & CHORD_HOLD_KIND_MASK) != CHORD_HOLD_START_ONLY) {
+                chordHoldWords_[index].store(packChordHold(CHORD_HOLD_START_ONLY, false, now),
+                                             std::memory_order_release);
+            } else if ((cur & CHORD_HOLD_FIRED) == 0U && now >= (cur >> 3U) &&
+                       (now - (cur >> 3U)) >= CHORD_START_ONLY_MS) {
+                if (chordHoldWords_[index].compare_exchange_strong(cur, cur | CHORD_HOLD_FIRED,
+                                                                   std::memory_order_acq_rel)) {
+                    intercept_.pendingEvents.fetch_or(CHORD_EVENT_TOGGLE_MODE,
+                                                      std::memory_order_release);
+                }
+            }
+            wireButtons = static_cast<uint16_t>(rawMask & ~kStartMask);
+        } else {
+            const uint64_t prev = chordHoldWords_[index].exchange(0ULL, std::memory_order_acq_rel);
+            if (prev != 0ULL && (prev & CHORD_HOLD_FIRED) == 0ULL &&
+                (prev & CHORD_HOLD_KIND_MASK) == CHORD_HOLD_START_ONLY && !desktopMode) {
+                startPulseEndMs_[index].store(now + CHORD_START_TAP_PULSE_MS,
+                                              std::memory_order_release);
+                wireButtons = static_cast<uint16_t>(rawMask | kStartMask);
+            } else {
+                const uint64_t pulseEnd = startPulseEndMs_[index].load(std::memory_order_acquire);
+                if (pulseEnd != 0ULL) {
+                    if (now < pulseEnd && !desktopMode) {
+                        wireButtons = static_cast<uint16_t>(rawMask | kStartMask);
+                    } else {
+                        startPulseEndMs_[index].store(0ULL, std::memory_order_release);
+                    }
+                }
+            }
+        }
+    }
+
+    if (desktopMode) {
+        publishDesktopPad(slot.state, wireButtons);
+        return ChordOutcome{wireButtons, true};
+    }
+    return ChordOutcome{wireButtons, false};
+}
+
+void SlotTable::publishInterceptedIfChanged(const size_t index, HotSlot& slot) {
+    const ChordOutcome outcome = evaluatePlayIntercept(index, slot);
+    if (outcome.suppressGamepadWire) return;
+    const uint16_t rawButtons = slot.state.wButtons;
+    slot.state.wButtons = outcome.wireButtons;
+    publishIfChanged(slot);
+    slot.state.wButtons = rawButtons;
+}
+
+void SlotTable::flushExpiredStartPulse(const size_t index) {
+    HotSlot& slot = slots_[index];
+    const ColdWrite write(slot);
+    if (!slot.held || !slot.hasState) return;
+    publishInterceptedIfChanged(index, slot);
+}
+
+void SlotTable::setPlayInterceptFlags(const bool active, const bool desktopMode,
+                                      const bool overlayOpen) {
+    uint32_t next = 0U;
+    if (active) next |= PLAY_INTERCEPT_ACTIVE;
+    if (desktopMode) next |= PLAY_INTERCEPT_DESKTOP;
+    if (overlayOpen) next |= PLAY_INTERCEPT_OVERLAY_OPEN;
+    const uint32_t prev = intercept_.flags.exchange(next, std::memory_order_acq_rel);
+    if (!active || overlayOpen) {
+        intercept_.pendingEvents.store(0U, std::memory_order_release);
+        for (size_t i = 0; i < MAX_SLOTS; i++) {
+            chordHoldWords_[i].store(0ULL, std::memory_order_release);
+            startPulseEndMs_[i].store(0ULL, std::memory_order_release);
+        }
+    }
+    const bool wasDesktop =
+        (prev & PLAY_INTERCEPT_ACTIVE) != 0U && (prev & PLAY_INTERCEPT_DESKTOP) != 0U;
+    const bool isDesktop = active && desktopMode;
+    if (!wasDesktop && isDesktop) {
+        // Send neutral gamepad state on entering Desktop Mode so no held gameplay stick sticks.
+        for (size_t i = 0; i < MAX_SLOTS; i++) {
+            std::unique_lock<TrackedMutex> lock(bindingsMtx_);
+            if (ids_[i].load(std::memory_order_relaxed) == 0) continue;
+            HotSlot& slot = slots_[i];
+            const ColdWrite write(slot);
+            lock.unlock();
+            resetToNeutral(slot);
+        }
+    }
+    if (!isDesktop) { clearDesktopPad(); }
+}
+
+uint32_t SlotTable::pollPlayChordAndTimers(const uint64_t nowNs) {
+    const uint64_t now = nowNs == 0ULL ? nowMs() : (nowNs / 1'000'000ULL);
+    const uint32_t flags = intercept_.flags.load(std::memory_order_acquire);
+    const bool interceptEnabled =
+        (flags & PLAY_INTERCEPT_ACTIVE) != 0U && (flags & PLAY_INTERCEPT_OVERLAY_OPEN) == 0U;
+    if (interceptEnabled) {
+        for (size_t i = 0; i < MAX_SLOTS; i++) {
+            uint64_t cur = chordHoldWords_[i].load(std::memory_order_acquire);
+            if (cur != 0ULL && (cur & CHORD_HOLD_FIRED) == 0ULL) {
+                const uint64_t kind = cur & CHORD_HOLD_KIND_MASK;
+                const uint64_t down = cur >> 3U;
+                const uint64_t threshold =
+                    kind == CHORD_HOLD_SELECT_START ? CHORD_SELECT_START_MS : CHORD_START_ONLY_MS;
+                if (now >= down && (now - down) >= threshold) {
+                    if (chordHoldWords_[i].compare_exchange_strong(cur, cur | CHORD_HOLD_FIRED,
+                                                                   std::memory_order_acq_rel)) {
+                        const uint32_t eventBit = kind == CHORD_HOLD_SELECT_START
+                                                      ? CHORD_EVENT_OVERLAY
+                                                      : CHORD_EVENT_TOGGLE_MODE;
+                        intercept_.pendingEvents.fetch_or(eventBit, std::memory_order_release);
+                    }
+                }
+            }
+            uint64_t pulseEnd = startPulseEndMs_[i].load(std::memory_order_acquire);
+            if (pulseEnd != 0ULL && now >= pulseEnd) {
+                if (startPulseEndMs_[i].compare_exchange_strong(pulseEnd, 0ULL,
+                                                                std::memory_order_acq_rel)) {
+                    flushExpiredStartPulse(i);
+                }
+            }
+        }
+    }
+    return intercept_.pendingEvents.exchange(0U, std::memory_order_acq_rel);
+}
+
+bool SlotTable::readDesktopPadSnapshot(DesktopPadSnapshot& out) const noexcept {
+    const uint32_t flags = intercept_.flags.load(std::memory_order_acquire);
+    if ((flags & (PLAY_INTERCEPT_ACTIVE | PLAY_INTERCEPT_DESKTOP)) !=
+        (PLAY_INTERCEPT_ACTIVE | PLAY_INTERCEPT_DESKTOP)) {
+        return false;
+    }
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const uint32_t before = intercept_.desktopPadSeq.load(std::memory_order_acquire);
+        if ((before & 1U) != 0U) {
+            std::this_thread::yield();
+            continue;
+        }
+        const uint64_t w0 = intercept_.desktopPadWord0.load(std::memory_order_acquire);
+        const uint64_t w1 = intercept_.desktopPadWord1.load(std::memory_order_acquire);
+        if (intercept_.desktopPadSeq.load(std::memory_order_acquire) != before) continue;
+        if (((w1 >> 32U) & 1ULL) == 0ULL) return false;
+        out.wButtons = static_cast<uint16_t>(w0 & 0xFFFFULL);
+        out.bLT = static_cast<uint8_t>((w0 >> 16U) & 0xFFULL);
+        out.bRT = static_cast<uint8_t>((w0 >> 24U) & 0xFFULL);
+        out.sLX = static_cast<int16_t>(static_cast<uint16_t>((w0 >> 32U) & 0xFFFFULL));
+        out.sLY = static_cast<int16_t>(static_cast<uint16_t>((w0 >> 48U) & 0xFFFFULL));
+        out.sRX = static_cast<int16_t>(static_cast<uint16_t>(w1 & 0xFFFFULL));
+        out.sRY = static_cast<int16_t>(static_cast<uint16_t>((w1 >> 16U) & 0xFFFFULL));
+        return true;
+    }
+    return false;
+}
+
 // The slot's reporter: the report taken into the pad's state, and whether it changed what the bound
 // slot last published (bind-check before consume, as publishIfChanged).
-bool SlotTable::takeUsbReport(HotSlot& slot, const DeviceState& nu) {
+bool SlotTable::takeUsbReport(const size_t index, HotSlot& slot, const DeviceState& nu,
+                              bool& suppressGamepadWire) {
     DeviceState& s = slot.state;
     slot.hasState = true;
     copyPadAxes(nu, s);
@@ -339,7 +621,14 @@ bool SlotTable::takeUsbReport(HotSlot& slot, const DeviceState& nu) {
         mirrorTouchForInspector(nu, s);
         mirrorState(slot);
     }
-    return slot.binding.kind != SLOT_NONE && gamepad::consumePublishIfChanged(s);
+    const ChordOutcome outcome = evaluatePlayIntercept(index, slot);
+    suppressGamepadWire = outcome.suppressGamepadWire;
+    if (suppressGamepadWire || slot.binding.kind == SLOT_NONE) return false;
+    const uint16_t rawButtons = s.wButtons;
+    s.wButtons = outcome.wireButtons;
+    const bool publish = gamepad::consumePublishIfChanged(s);
+    if (!publish) { s.wButtons = rawButtons; }
+    return publish;
 }
 
 // A pad's own trackpad carries no middle button; the right button and the wheel exist only for a
@@ -381,21 +670,26 @@ void SlotTable::pushUsbFrame(HotSlot& slot, const UsbFrame& frame, const bool wi
 void SlotTable::applyUsbFrame(const int32_t deviceId, const UsbFrame& frame) {
     const int index = find(deviceId);
     if (index < 0) return;
-    HotSlot& slot = slots_[static_cast<size_t>(index)];
+    const auto idx = static_cast<size_t>(index);
+    HotSlot& slot = slots_[idx];
     const Reporting reporting(slot);
     if (!holds(slot, deviceId)) return;
-    const bool withGamepad = frame.report != nullptr && takeUsbReport(slot, *frame.report);
+    bool suppressGamepadWire = false;
+    const uint16_t savedRawButtons = frame.report != nullptr ? frame.report->wButtons : 0U;
+    const bool withGamepad =
+        frame.report != nullptr && takeUsbReport(idx, slot, *frame.report, suppressGamepadWire);
     switch (slot.binding.kind) {
     case SLOT_SATELLITE:
         sendUsbFrame(slot, frame, withGamepad);
-        return;
+        break;
     case SLOT_BLUETOOTH:
     case SLOT_MOONLIGHT:
         pushUsbFrame(slot, frame, withGamepad);
-        return;
+        break;
     case SLOT_NONE:
-        return;
+        break;
     }
+    if (withGamepad) { slot.state.wButtons = savedRawButtons; }
 }
 
 void SlotTable::applyUsbReport(const int32_t deviceId, const DeviceState& nu) {
@@ -418,12 +712,16 @@ void SlotTable::forgetDevice(const int32_t deviceId) {
     const std::lock_guard<TrackedMutex> lock(bindingsMtx_);
     const int index = find(deviceId);
     if (index < 0) return;
-    HotSlot& slot = slots_[static_cast<size_t>(index)];
+    const auto idx = static_cast<size_t>(index);
+    HotSlot& slot = slots_[idx];
     const ColdWrite write(slot);
     slot.hasState = false;
+    slot.chordFourBtnFired = false;
     slot.state = DeviceState{};
     slot.frameworkEvents.store(0, std::memory_order_relaxed);
-    if (slot.binding.kind == SLOT_NONE) freeSlot(static_cast<size_t>(index));
+    chordHoldWords_[idx].store(0, std::memory_order_release);
+    startPulseEndMs_[idx].store(0, std::memory_order_release);
+    if (slot.binding.kind == SLOT_NONE) freeSlot(idx);
 }
 
 // Kotlin translates to CONTROLLER_MOTION and drops samples the host never asked for (MOTION_EVENT
@@ -476,7 +774,8 @@ void SlotTable::applyKeyEdge(HotSlot& slot, const int32_t keyCode, const int32_t
     slot.hasState = true;
     if (!gamepad::applyKey(slot.state, keyCode, action == gamepad::KEY_ACTION_DOWN)) return;
     mirrorIfInspecting(slot);
-    publishIfChanged(slot);
+    const auto idx = static_cast<size_t>(&slot - slots_.data());
+    publishInterceptedIfChanged(idx, slot);
 }
 
 // A pad the table does not know has no quirks yet, which is the standard layout, and no state to
@@ -498,21 +797,22 @@ void SlotTable::applyFrameworkMotion(const int32_t deviceId, const int32_t actio
                                      const gamepad::FrameworkAxes& sample) {
     const int index = find(deviceId);
     if (index < 0) return;
-    HotSlot& slot = slots_[static_cast<size_t>(index)];
+    const auto idx = static_cast<size_t>(index);
+    HotSlot& slot = slots_[idx];
     const Reporting reporting(slot);
     if (!holds(slot, deviceId)) return;
     slot.hasState = true;
     if (action == gamepad::MOTION_ACTION_CANCEL) {
         gamepad::resetState(slot.state);
         mirrorIfInspecting(slot);
-        publishIfChanged(slot);
+        publishInterceptedIfChanged(idx, slot);
         return;
     }
     if (action != gamepad::MOTION_ACTION_MOVE) return;
     countFrameworkEvent(slot);
     applyJoystickSample(slot.state, sample);
     mirrorIfInspecting(slot);
-    publishIfChanged(slot);
+    publishInterceptedIfChanged(idx, slot);
 }
 
 void SlotTable::bindSatellite(const int32_t deviceId, const int sessionHandle,

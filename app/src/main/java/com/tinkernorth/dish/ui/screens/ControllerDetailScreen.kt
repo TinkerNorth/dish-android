@@ -3,8 +3,13 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,9 +20,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
@@ -29,7 +37,12 @@ import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
+import com.tinkernorth.dish.ui.kit.rememberTvBringIntoViewSpec
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -59,6 +72,19 @@ fun ControllerDetailScreen(
     hardwareTelemetry: (@Composable () -> Unit)? = null,
 ) {
     val listState = remember(ui.slotId) { LazyListState() }
+    val isTv = LocalIsTelevision.current
+    if (isTv) {
+        BackHandler(enabled = true, onBack = onBack)
+        TvControllerDetailBody(
+            ui = ui,
+            listState = listState,
+            directPollBadge = directPollBadge,
+            hardwareTelemetry = hardwareTelemetry,
+            onIntent = onIntent,
+            modifier = modifier,
+        )
+        return
+    }
 
     DishPredictiveBackContainer(
         enabled = showBackButton,
@@ -89,6 +115,53 @@ fun ControllerDetailScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+@Composable
+private fun TvControllerDetailBody(
+    ui: ControllerDetailUi,
+    listState: LazyListState,
+    directPollBadge: (@Composable () -> Unit)?,
+    hardwareTelemetry: (@Composable () -> Unit)?,
+    onIntent: (ControllerDetailIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bringIntoViewSpec = rememberTvBringIntoViewSpec()
+    CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
+        LazyColumn(
+            state = listState,
+            contentPadding =
+                PaddingValues(
+                    start = TV_HALO_GUTTER,
+                    top = TV_SAFE_VERTICAL,
+                    end = TV_SAFE_HORIZONTAL,
+                    bottom = TV_SAFE_VERTICAL,
+                ),
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
+            modifier = modifier.fillMaxSize().focusRestorer(),
+        ) {
+            item(key = "tv_header", contentType = "tv_header") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        DishText(text = ui.name, style = DishType.title, color = DishTheme.colors.onSurface)
+                        DishText(text = ui.transportLabel, style = DishType.detail, color = DishTheme.colors.muted)
+                    }
+                    ControllerDetailStatusAction(status = ui.status)
+                }
+            }
+            controllerDetailItems(
+                ui = ui,
+                directPollBadge = directPollBadge,
+                hardwareTelemetry = hardwareTelemetry,
+                onIntent = onIntent,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ControllerDetailBody(
     ui: ControllerDetailUi,
@@ -111,40 +184,54 @@ private fun ControllerDetailBody(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "binding_summary", contentType = "controller_binding_summary") {
-            ControllerBindingSummaryCard(ui = ui, onIntent = onIntent)
+        controllerDetailItems(
+            ui = ui,
+            directPollBadge = directPollBadge,
+            hardwareTelemetry = hardwareTelemetry,
+            onIntent = onIntent,
+        )
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.controllerDetailItems(
+    ui: ControllerDetailUi,
+    directPollBadge: (@Composable () -> Unit)?,
+    hardwareTelemetry: (@Composable () -> Unit)?,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    item(key = "binding_summary", contentType = "controller_binding_summary") {
+        ControllerBindingSummaryCard(ui = ui, onIntent = onIntent)
+    }
+    if (ui.usbDirectCapable) {
+        item(key = "input_path", contentType = "input_path_section") {
+            HardwareInputPathSection(ui = ui, directPollBadge = directPollBadge, onIntent = onIntent)
         }
-        if (ui.usbDirectCapable) {
-            item(key = "input_path", contentType = "input_path_section") {
-                HardwareInputPathSection(ui = ui, directPollBadge = directPollBadge, onIntent = onIntent)
-            }
+    }
+    if (hasAnyHardwareControl(ui)) {
+        item(key = "toggles", contentType = "controller_toggles_card") {
+            ControllerTogglesCard(ui = ui, onIntent = onIntent)
         }
-        if (hasAnyHardwareControl(ui)) {
-            item(key = "toggles", contentType = "controller_toggles_card") {
-                ControllerTogglesCard(ui = ui, onIntent = onIntent)
-            }
+    }
+    if (ui.isOnScreen) {
+        item(key = "onscreen_pad", contentType = "controller_onscreen_card") {
+            ControllerOnScreenPadCard(ui = ui, onIntent = onIntent)
         }
-        if (ui.isOnScreen) {
-            item(key = "onscreen_pad", contentType = "controller_onscreen_card") {
-                ControllerOnScreenPadCard(ui = ui, onIntent = onIntent)
-            }
+    }
+    item(key = "capabilities", contentType = "controller_capabilities_card") {
+        ControllerCapabilitiesCard(ui = ui)
+    }
+    if (ui.showDeadzonesAndRemap) {
+        item(key = "tuning", contentType = "controller_tuning_card") {
+            ControllerTuningCard(ui = ui, onIntent = onIntent)
         }
-        item(key = "capabilities", contentType = "controller_capabilities_card") {
-            ControllerCapabilitiesCard(ui = ui)
+    }
+    if (hardwareTelemetry != null) {
+        item(key = "hardware_telemetry", contentType = "controller_telemetry_card") {
+            ControllerHardwareTelemetryCard(hardwareTelemetry = hardwareTelemetry)
         }
-        if (ui.showDeadzonesAndRemap) {
-            item(key = "tuning", contentType = "controller_tuning_card") {
-                ControllerTuningCard(ui = ui, onIntent = onIntent)
-            }
-        }
-        if (hardwareTelemetry != null) {
-            item(key = "hardware_telemetry", contentType = "controller_telemetry_card") {
-                ControllerHardwareTelemetryCard(hardwareTelemetry = hardwareTelemetry)
-            }
-        }
-        item(key = "inspect", contentType = "check_buttons") {
-            ControllerHardwareToolsCard(onIntent = onIntent)
-        }
+    }
+    item(key = "inspect", contentType = "check_buttons") {
+        ControllerHardwareToolsCard(onIntent = onIntent)
     }
 }
 

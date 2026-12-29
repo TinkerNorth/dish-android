@@ -7,16 +7,12 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +28,6 @@ import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishRadioIndicator
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
-import com.tinkernorth.dish.ui.kit.DishSpinner
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
@@ -40,6 +35,7 @@ import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -56,93 +52,33 @@ internal fun ShowOnPickerDialog(
     onSelectCast: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { DishText(text = stringResource(id = R.string.dish_show_on), style = DishType.heading) },
-        text = {
-            ShowOnPickerContent(
-                ui = ui,
-                onSelectOff = { closeAndInvoke(onDismiss, onSelectOff) },
-                onSelectThisPhone = { closeAndInvoke(onDismiss, onSelectThisPhone) },
-                onSelectCast = onSelectCast,
+    val sheetUi =
+        remember(ui) {
+            PlayDestinationSheetUi(
+                pcName = ui.pcName,
+                currentChoice = ui.showOnChoice,
+                searchingTvs = ui.searchingTvs,
+                targets =
+                    ui.castTargets
+                        .map { t ->
+                            PlayDestinationCastUi(
+                                id = t.id,
+                                name = t.name,
+                                model = t.model,
+                                capabilityTier = t.capabilityTier,
+                                nativeDish = t.nativeDish,
+                                isSelected = ui.showOnChoice == PcDetailShowOnChoice.CAST_TV && ui.showOnCurrentCastId == t.id,
+                            )
+                        }.toDishList(),
             )
-        },
-        confirmButton = {
-            DishTextButton(text = stringResource(id = R.string.dish_cancel), onClick = onDismiss)
-        },
+        }
+    PlayDestinationSheet(
+        ui = sheetUi,
+        onSelectOff = onSelectOff,
+        onSelectThisDevice = onSelectThisPhone,
+        onSelectCast = onSelectCast,
+        onDismiss = onDismiss,
     )
-}
-
-@Composable
-private fun ShowOnPickerContent(
-    ui: PcScreenAndSoundUi,
-    onSelectOff: () -> Unit,
-    onSelectThisPhone: () -> Unit,
-    onSelectCast: (String) -> Unit,
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-    ) {
-        ScreenChoiceRadioRow(
-            label = stringResource(id = R.string.dish_off),
-            selected = ui.showOnChoice == PcDetailShowOnChoice.OFF,
-            enabled = true,
-            onClick = onSelectOff,
-        )
-        val thisDeviceRes = if (LocalIsTelevision.current) R.string.dish_this_tv else R.string.dish_this_phone
-        ScreenChoiceRadioRow(
-            label = stringResource(id = thisDeviceRes),
-            selected = ui.showOnChoice == PcDetailShowOnChoice.THIS_PHONE,
-            enabled = true,
-            onClick = onSelectThisPhone,
-        )
-        if (ui.showOnChoice == PcDetailShowOnChoice.ANOTHER_DEVICE) {
-            ScreenChoiceRadioRow(
-                label = stringResource(id = R.string.dish_on_another_device),
-                selected = true,
-                enabled = false,
-                onClick = {},
-            )
-        }
-        ui.castTargets.forEach { target ->
-            key(target.id) {
-                ScreenChoiceRadioRow(
-                    label = target.name,
-                    iconRes = R.drawable.ic_tv,
-                    selected = ui.showOnChoice == PcDetailShowOnChoice.CAST_TV && ui.showOnCurrentCastId == target.id,
-                    enabled = true,
-                    onClick = { onSelectCast(target.id) },
-                )
-            }
-        }
-        ShowOnSearchFooter(searchingTvs = ui.searchingTvs, hasCastTargets = ui.castTargets.isNotEmpty())
-    }
-}
-
-@Composable
-private fun ShowOnSearchFooter(
-    searchingTvs: Boolean,
-    hasCastTargets: Boolean,
-) {
-    val colors = DishTheme.colors
-    if (searchingTvs) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            modifier = Modifier.padding(top = DishSpace.s3),
-        ) {
-            DishSpinner(color = colors.primary, size = DishSize.glyphSm)
-            DishText(text = stringResource(id = R.string.dish_looking_for_tvs), style = DishType.caption, color = colors.muted)
-        }
-    } else if (!hasCastTargets) {
-        DishText(
-            text = stringResource(id = R.string.dish_no_tvs_found),
-            style = DishType.caption,
-            color = colors.muted,
-            modifier = Modifier.padding(top = DishSpace.s3),
-        )
-    }
 }
 
 @Composable
@@ -242,20 +178,56 @@ internal fun ConfirmCloseAppDialog(
 }
 
 @Composable
+internal fun ConfirmSleepPcDialog(
+    pcName: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { DishText(text = stringResource(id = R.string.dish_sleep_pc), style = DishType.heading) },
+        text = { DishText(text = stringResource(id = R.string.dish_sleep_pc_confirm, pcName), style = DishType.detail) },
+        confirmButton = {
+            DishTextButton(
+                text = stringResource(id = R.string.dish_sleep_pc),
+                contentColor = DishTheme.colors.primary,
+                onClick = onConfirm,
+            )
+        },
+        dismissButton = {
+            DishTextButton(text = stringResource(id = R.string.dish_cancel), onClick = onDismiss)
+        },
+    )
+}
+
+@Composable
 internal fun PcManagementCardWithTvNote(
     ui: PcDetailUi,
     disconnectTvStaysNote: String,
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
+    onRequestSleep: () -> Unit = {},
 ) {
     val isTv = LocalIsTelevision.current
     DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         DishWrapRow(horizontalSpacing = DishSpace.s4, verticalSpacing = DishSpace.s3) {
+            if (ui.canWakePc) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_wake_pc),
+                    onClick = { onIntent(PcDetailIntent.WakePc) },
+                )
+            }
             DishSecondaryButton(
                 text = stringResource(id = ui.disconnectLabelRes),
                 onClick = { onIntent(PcDetailIntent.Disconnect) },
             )
             DishText(text = disconnectTvStaysNote, style = DishType.caption, color = DishTheme.colors.muted)
+            if (ui.canSleepPc) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_sleep_pc),
+                    onClick = onRequestSleep,
+                )
+            }
             if (ui.canEditAddress) {
                 DishSecondaryButton(
                     text = stringResource(id = R.string.pc_detail_edit_address),

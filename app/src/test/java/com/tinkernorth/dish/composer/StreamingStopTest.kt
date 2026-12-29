@@ -3,6 +3,14 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
+import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.usb.UsbGamepadManager
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,5 +64,38 @@ class StreamingStopTest {
         for (event in ServiceEvent.entries) {
             assertEquals(ServicePhase.STOPPING, servicePhaseAfter(ServicePhase.STOPPING, event))
         }
+    }
+
+    @Test
+    fun `stopEverything also disconnects Moonlight sessions so MoonlightSessionService never leaks`() {
+        val streaming = mockk<StreamingLifecycle>(relaxed = true)
+        val service = mockk<StreamingServiceHandle>(relaxed = true)
+        val satellite =
+            mockk<SatelliteConnectionManager>(relaxed = true) {
+                every { connections } returns kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
+            }
+        val moonlight = mockk<MoonlightConnectionManager>(relaxed = true)
+        val btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true)
+        val usbManager = mockk<UsbGamepadManager>(relaxed = true)
+        val screenController = mockk<ScreenController>(relaxed = true)
+        val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
+
+        val stop =
+            StreamingStop(
+                streaming = streaming,
+                service = service,
+                satellite = satellite,
+                moonlight = moonlight,
+                btRegistry = btRegistry,
+                usbGamepadManager = usbManager,
+                screenController = screenController,
+                soundAlone = soundAlone,
+            )
+        stop.stopEverything()
+
+        verify(exactly = 1) { moonlight.disconnectAll() }
+        verify(exactly = 1) { screenController.stopAllImmediately() }
+        verify(exactly = 1) { soundAlone.clearOnStopAll() }
+        verify(exactly = 1) { btRegistry.disconnectAll() }
     }
 }

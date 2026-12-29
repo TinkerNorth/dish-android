@@ -36,3 +36,22 @@ internal fun shouldResetInactivity(
     keepScreenOn: Boolean,
     actionMasked: Int,
 ): Boolean = keepScreenOn && actionMasked != MotionEvent.ACTION_CANCEL
+
+internal fun adpfTargetWorkDurationNsForFps(fps: Int?): Long =
+    NANOS_PER_SECOND / (fps ?: DEFAULT_ADPF_FPS).coerceAtLeast(MIN_ADPF_FPS).toLong()
+
+internal fun computeAdpfWorkDurationNs(
+    frameTimeNanos: Long,
+    nowNanos: Long,
+    targetDurationNs: Long,
+): Long {
+    val raw = nowNanos - frameTimeNanos
+    if (raw <= 0L) return 0L
+    val cap = targetDurationNs.coerceAtLeast(1L) * MAX_ADPF_WORK_MULTIPLIER
+    return if (raw > cap) cap else raw
+}
+
+private const val NANOS_PER_SECOND = 1_000_000_000L
+private const val DEFAULT_ADPF_FPS = 60
+private const val MIN_ADPF_FPS = 30
+private const val MAX_ADPF_WORK_MULTIPLIER = 4L

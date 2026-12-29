@@ -99,15 +99,16 @@ fun appLibraryColumnsFor(
 /** Legacy entry point delegating to [RichAppLibraryScreen] with sensible defaults. */
 @Composable
 fun AppLibraryScreen(
+    hostId: String,
     pcName: String,
     apps: DishList<ScreenApp>,
     columns: Int,
     onLaunchApp: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val items = remember(apps) { DishList(buildAppLibraryItems(apps, emptyMap(), hostId = "")) }
+    val items = remember(apps, hostId) { DishList(buildAppLibraryItems(apps, emptyMap(), hostId = hostId)) }
     RichAppLibraryScreen(
-        hostId = "",
+        hostId = hostId,
         pcName = pcName,
         items = items,
         isRefreshing = false,
@@ -224,13 +225,9 @@ private fun RichAppLibraryBody(
             focusedItem = derived.focusedItem,
             pinnedLaunchers = derived.pinnedLaunchers,
             gameItems = derived.gameItems,
-            quickFilter = derived.filterState.quickFilter,
+            filterState = derived.filterState,
             isRefreshing = isRefreshing,
-            onSelectQuickFilter = callbacks.onQuickFilterChange,
-            onRefresh = callbacks.onRefresh,
-            onLaunchApp = callbacks.onLaunchApp,
-            onOpenSettings = callbacks.onOpenSettings,
-            onFocusItem = callbacks.onFocusItem,
+            callbacks = callbacks,
         )
     } else {
         PhoneAndHandheldLibraryContent(

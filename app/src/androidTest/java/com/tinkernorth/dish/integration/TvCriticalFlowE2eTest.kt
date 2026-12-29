@@ -65,7 +65,9 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
         id: String,
     ) {
         assertTrue("TV Home should resume", await { resumedScreens().any { it is MainActivity } })
+        // 4-place TV drawer order (D-97): Home -> Controllers -> Connections -> Settings.
         shell("input keyevent KEYCODE_DPAD_LEFT")
+        shell("input keyevent KEYCODE_DPAD_DOWN")
         shell("input keyevent KEYCODE_DPAD_DOWN")
         shell("input keyevent KEYCODE_DPAD_CENTER")
         assertTrue(
@@ -106,6 +108,7 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
             await { !hasUiTextForTest(instrumentation, context, context.getString(R.string.pair_dialog_title)) },
         )
         shell("input keyevent KEYCODE_DPAD_LEFT")
+        shell("input keyevent KEYCODE_DPAD_UP")
         shell("input keyevent KEYCODE_DPAD_UP")
         shell("input keyevent KEYCODE_DPAD_CENTER")
         assertTrue(
@@ -192,11 +195,16 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
             "Menu key should summon overlay focused on Leave stream",
             await { isPlayViewFocused(instrumentation, play, R.id.btnPlayActionLeave) },
         )
-        // Leave stream -> Close app -> Telemetry
+        // Leave stream -> Close app -> Move screen -> Telemetry
         dispatchKeyOnPlayActivity(instrumentation, play, KeyEvent.KEYCODE_DPAD_RIGHT, InputDevice.SOURCE_DPAD)
         assertTrue(
             "DPAD_RIGHT should move focus to Close app",
             await { isPlayViewFocused(instrumentation, play, R.id.btnPlayActionCloseApp) },
+        )
+        dispatchKeyOnPlayActivity(instrumentation, play, KeyEvent.KEYCODE_DPAD_RIGHT, InputDevice.SOURCE_DPAD)
+        assertTrue(
+            "DPAD_RIGHT should move focus to Move screen",
+            await { isPlayViewFocused(instrumentation, play, R.id.btnPlayActionMoveScreen) },
         )
         dispatchKeyOnPlayActivity(instrumentation, play, KeyEvent.KEYCODE_DPAD_RIGHT, InputDevice.SOURCE_DPAD)
         assertTrue(
@@ -207,7 +215,8 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
         assertTrue("Telemetry HUD should mount when toggled on", await { isPlayViewVisible(instrumentation, play, R.id.playTelemetryHud) })
         assertTrue("Telemetry HUD must sit inside the 48x27 dp TV safe area", isTelemetryHudInsideTvSafeArea(play))
 
-        // Telemetry -> Close app -> Leave stream -> Select
+        // Telemetry -> Move screen -> Close app -> Leave stream -> Select
+        dispatchKeyOnPlayActivity(instrumentation, play, KeyEvent.KEYCODE_DPAD_LEFT, InputDevice.SOURCE_DPAD)
         dispatchKeyOnPlayActivity(instrumentation, play, KeyEvent.KEYCODE_DPAD_LEFT, InputDevice.SOURCE_DPAD)
         dispatchKeyOnPlayActivity(instrumentation, play, KeyEvent.KEYCODE_DPAD_LEFT, InputDevice.SOURCE_DPAD)
         assertTrue(

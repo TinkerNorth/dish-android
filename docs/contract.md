@@ -3,8 +3,8 @@
 The protocol contract (REST surface, UDP streams, crypto, liveness, identity)
 lives in ONE place: **`satellite/docs/contract.md`** in the
 [TinkerNorth/satellite](https://github.com/TinkerNorth/satellite) repo. This
-client implements protocol 7 against it (`DISH_PROTOCOL_CURRENT` in
-`core/net/DishProtocol.kt`; it offers 7 and downgrades inside 1 to 7 on a
+client implements protocol 8 against it (`DISH_PROTOCOL_CURRENT` in
+`core/net/DishProtocol.kt`; it offers 8 and downgrades inside 1 to 8 on a
 Satellite's 409 echo); this file only records the Android-side mapping.
 
 What each protocol version added, as this client meets it:

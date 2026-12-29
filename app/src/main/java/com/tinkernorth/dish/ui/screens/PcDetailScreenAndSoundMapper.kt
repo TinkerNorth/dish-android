@@ -13,10 +13,7 @@ import com.tinkernorth.dish.composer.formatPictureFigures
 import com.tinkernorth.dish.composer.leavingTvNoteFor
 import com.tinkernorth.dish.composer.pcDetailScreenRowStatusFor
 import com.tinkernorth.dish.composer.playCardFactsFor
-import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenPlace
-import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.net.SATELLITE_VERSION_FOR_SCREEN
@@ -72,13 +69,19 @@ internal fun buildPcScreenAndSoundUi(
     val (showOnChoice, showOnSummary, showOnCastId) = resolveShowOn(context, state?.video, holdsViewer, input.isTelevision)
     val tail = if (allowedSubStatus != null && facts.tailSoundOff) context.getString(R.string.dish_sound_off) else null
     val hostPipeline =
-        if (allowed) {
-            resolveHostPipeline(context, input.hostFeatures, state?.stream, input.viewerStatus)
-        } else {
-            null
-        }
+        if (allowed) resolveHostPipeline(context, input.hostFeatures, state?.stream, input.viewerStatus) else null
     val figures = if (allowed && pictureHere) resolvePictureFigures(input.screen.viewing.picture, input.viewerStatus) else null
-
+    val appRows =
+        buildPcDetailAppRows(
+            context = context,
+            hostId = input.row.summary.id,
+            state = state,
+            rememberedApps = input.rememberedApps,
+            allowed = allowed,
+            showRememberedOfflineApps = showRememberedOfflineApps,
+            pictureShowing = pictureShowing,
+            linkState = cardInput.linkState,
+        )
     return PcScreenAndSoundUi(
         screenLabel = display.label,
         screenHint = display.hint,
@@ -86,7 +89,7 @@ internal fun buildPcScreenAndSoundUi(
         allowed = allowed,
         allowedSubStatus = allowedSubStatus,
         allowedSubStatusTailMuted = tail,
-        apps = buildAppRows(context, state, input.rememberedApps, allowed, showRememberedOfflineApps, pictureShowing, cardInput.linkState),
+        apps = appRows,
         showAppsWhenNotAllowed = showRememberedOfflineApps,
         showOnChoice = showOnChoice,
         showOnSummary = showOnSummary,
@@ -94,6 +97,7 @@ internal fun buildPcScreenAndSoundUi(
         showOnPickerOpen = allowed && input.showOnPickerOpen,
         searchingTvs = input.searchingTvs,
         castTargets = visibleCastTargetsFor(input),
+        pcName = input.row.summary.label,
         soundSupported = input.hostFeatures?.sound ?: true,
         soundChoice = resolveSoundChoice(state?.audio?.route, state?.audio?.on, holdsViewer),
         offerSoundThisPhone = !input.isTelevision && !pictureHere,
@@ -102,6 +106,9 @@ internal fun buildPcScreenAndSoundUi(
         hostPipelineSummary = hostPipeline?.summary,
         hostPipelineSoftwareEncodingNote = hostPipeline?.softwareEncodingNote,
         pictureFigures = figures,
+        activeRosterCount = state?.roster?.size ?: 0,
+        isRosterAdmin = state?.multiStream?.isAdmin == true,
+        selfInputMode = state?.roster?.firstOrNull { it.isSelf }?.inputMode,
     )
 }
 
@@ -128,8 +135,15 @@ private fun showOfflineAppsFor(
 private fun visibleCastTargetsFor(input: PcScreenAndSoundInput): DishList<PcCastTargetUi> =
     input.castTargets
         .filterNot { it.id in input.removedCastTargetIds }
-        .map { PcCastTargetUi(id = it.id, name = it.name) }
-        .toDishList()
+        .map {
+            PcCastTargetUi(
+                id = it.id,
+                name = it.name,
+                model = it.model,
+                capabilityTier = it.capabilityTier,
+                nativeDish = it.nativeDish,
+            )
+        }.toDishList()
 
 private fun screenRowDisplayFor(
     context: Context,
@@ -168,43 +182,6 @@ private fun screenRowDisplayFor(
                 ScreenRowDisplay(context.getString(R.string.dish_not_available), null, starting = false)
             }
     }
-
-private fun buildAppRows(
-    context: Context,
-    state: ScreenState?,
-    rememberedApps: List<ScreenApp>,
-    allowed: Boolean,
-    showRememberedOfflineApps: Boolean,
-    pictureShowing: Boolean,
-    linkState: PlayCardLinkState,
-): DishList<PcDetailAppRowUi> {
-    val rawApps =
-        when {
-            allowed && !state?.apps.isNullOrEmpty() -> state.apps
-            allowed || showRememberedOfflineApps -> rememberedApps
-            else -> emptyList()
-        }
-    val currentAppId = if (allowed && pictureShowing) state?.app?.id else null
-    val enabled = linkState != PlayCardLinkState.STOPPED_RESPONDING
-    return rawApps
-        .map { app ->
-            val isDesktop = app.kind == ScreenAppKind.DESKTOP
-            val running = allowed && !isDesktop && app.running
-            val closing = allowed && !isDesktop && app.closing
-            val selected = currentAppId != null && app.id == currentAppId
-            PcDetailAppRowUi(
-                id = app.id,
-                name = appDisplayNameFor(context, app.kind, app.name),
-                iconRes = appIconResFor(app.kind),
-                running = running,
-                closing = closing,
-                selected = selected,
-                canClose = allowed && !isDesktop && (running || closing),
-                isCurrentPictureApp = selected,
-                enabled = enabled,
-            )
-        }.toDishList()
-}
 
 private fun resolveShowOn(
     context: Context,

@@ -7,12 +7,10 @@ import android.content.Context
 import android.content.DialogInterface
 import android.os.SystemClock
 import android.util.TypedValue
-import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isVisible
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CongestionWindowTracker
@@ -23,6 +21,8 @@ import com.tinkernorth.dish.composer.PlayAppCloseState
 import com.tinkernorth.dish.composer.PlayHudLabels
 import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.PlayOverlayAction
+import com.tinkernorth.dish.composer.PlayOverlayMediaSnapshot
+import com.tinkernorth.dish.composer.PlayOverlayMultiStreamFlags
 import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlayPillInput
 import com.tinkernorth.dish.composer.PlayPillMessageKind
@@ -50,6 +50,14 @@ import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
 import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
 
+internal class PlayPillSheetActions(
+    val onOpenStreamQuality: () -> Unit = {},
+    val onOpenAudioStream: () -> Unit = {},
+    val onOpenMoveScreen: () -> Unit = {},
+    val onOpenViewers: () -> Unit = {},
+    val onOpenControlsStrip: () -> Unit = {},
+)
+
 internal class PlayPillActions(
     val onLeaveStream: () -> Unit,
     val onSelectLayer: (PlayLayer) -> Unit,
@@ -58,8 +66,7 @@ internal class PlayPillActions(
     val onCycleTelemetry: () -> PlayTelemetryHudMode,
     val onCloseAppConfirmed: (ScreenApp, Boolean) -> Unit,
     val onToggleSessionMode: () -> SessionMode,
-    val onOpenStreamQuality: () -> Unit = {},
-    val onOpenAudioStream: () -> Unit = {},
+    val sheets: PlayPillSheetActions = PlayPillSheetActions(),
 )
 
 /**
@@ -102,6 +109,10 @@ internal class PlaySurfacePillController(
     private var currentScreen: PcScreen? = null
     private var currentFeatures: HostFeatureSet? = null
     private var currentStatus: ViewerStatus? = null
+    private var currentMediaSnapshot: PlayOverlayMediaSnapshot? = null
+    private var canMoveScreen: Boolean = false
+    private var showViewersAction: Boolean = false
+    private var activePolicyBadgeLabel: String? = null
     private var activeOverlayActions: List<PlayOverlayAction> = emptyList()
     private var focusedOverlayAction: PlayOverlayAction? = null
 
@@ -109,7 +120,6 @@ internal class PlaySurfacePillController(
     private var baseStartInsetPx = 0
     private var baseBottomInsetPx = 0
 
-    private var controlsPopup: PopupMenu? = null
     private var closeDialog: AlertDialog? = null
 
     private val lossWindow = TelemetryLossWindow()
@@ -152,7 +162,6 @@ internal class PlaySurfacePillController(
 
     private val overlayHoverListener = PlayOverlayHoverListener(this)
     private val closeDialogDismissListener = PlayCloseDialogDismissListener(this)
-    private val controlsDismissListener = PlayControlsPopupDismissListener(this)
 
     fun install(
         initialLayer: PlayLayer,
@@ -196,6 +205,21 @@ internal class PlaySurfacePillController(
         }
     }
 
+    fun updateMultiStreamUi(
+        canMove: Boolean,
+        showViewers: Boolean,
+        policyBadgeLabel: String?,
+    ) {
+        val changed = canMove != canMoveScreen || showViewers != showViewersAction || policyBadgeLabel != activePolicyBadgeLabel
+        canMoveScreen = canMove
+        showViewersAction = showViewers
+        activePolicyBadgeLabel = policyBadgeLabel
+        if (changed && overlayOpen) {
+            renderOverlayHeader()
+            refreshOverlayActions(resetFocus = false)
+        }
+    }
+
     fun updateState(
         screen: PcScreen?,
         features: HostFeatureSet?,
@@ -204,10 +228,12 @@ internal class PlaySurfacePillController(
         hasFirstPicture: Boolean,
         hostHidesScreen: Boolean,
         nowMs: Long = SystemClock.uptimeMillis(),
+        mediaSnapshot: PlayOverlayMediaSnapshot? = null,
     ) {
         currentScreen = screen
         currentFeatures = features
         currentStatus = status
+        currentMediaSnapshot = mediaSnapshot
         viewerPhase = phase
         hasShownFirstPicture = hasFirstPicture
         hostHidesItsScreen = hostHidesScreen
@@ -222,7 +248,7 @@ internal class PlaySurfacePillController(
         activeDiagnostic =
             diagnoseStreamingIssue(
                 status = status,
-                activeCodec = screen?.viewing?.picture?.codec,
+                activeCodec = (screen?.viewing?.picture ?: mediaSnapshot?.video)?.codec,
                 openingElapsedMs = (nowMs - openingStartedAtMs).coerceAtLeast(0L),
                 sustainedCongestion = sustainedCongestion,
             )
@@ -255,7 +281,7 @@ internal class PlaySurfacePillController(
 
     fun activateFocusedTvAction(): Boolean {
         val focused = focusedOverlayAction ?: return false
-        actionViewFor(focused).performClick()
+        playActionViewFor(binding, focused).performClick()
         return true
     }
 
@@ -301,8 +327,6 @@ internal class PlaySurfacePillController(
 
     fun dismissOverlay() {
         if (!overlayOpen) return
-        controlsPopup?.dismiss()
-        controlsPopup = null
         overlayOpen = false
         pointerHovered = false
         nonTvFocusInside = false
@@ -316,14 +340,12 @@ internal class PlaySurfacePillController(
     fun handleTvOverlayDpad(keyCode: Int): Boolean {
         val next = nextTvOverlayAction(activeOverlayActions, focusedOverlayAction, keyCode) ?: return false
         focusedOverlayAction = next
-        actionViewFor(next).requestFocus()
+        playActionViewFor(binding, next).requestFocus()
         scheduleOverlayAutoHide()
         return true
     }
 
     fun dismissPopups() {
-        controlsPopup?.dismiss()
-        controlsPopup = null
         closeDialog?.dismiss()
         closeDialog = null
         dismissOverlay()
@@ -369,6 +391,8 @@ internal class PlaySurfacePillController(
         binding.btnPlayActionResume.setOnClickListener { dismissOverlay() }
         binding.btnPlayActionLeave.setOnClickListener { onLeaveStreamClicked() }
         binding.btnPlayActionCloseApp.setOnClickListener { onCloseAppActionClicked() }
+        binding.btnPlayActionMoveScreen.setOnClickListener { onMoveScreenActionClicked() }
+        binding.btnPlayActionViewers.setOnClickListener { onViewersActionClicked() }
         binding.btnPlayActionTelemetry.setOnClickListener { onTelemetryActionClicked() }
         binding.btnPlayActionSound.setOnClickListener { onSoundActionClicked() }
         binding.btnPlayActionQuality.setOnClickListener { onQualityActionClicked() }
@@ -379,6 +403,8 @@ internal class PlaySurfacePillController(
         wireActionFocus(binding.btnPlayActionResume, PlayOverlayAction.RESUME)
         wireActionFocus(binding.btnPlayActionLeave, PlayOverlayAction.LEAVE_STREAM)
         wireActionFocus(binding.btnPlayActionCloseApp, PlayOverlayAction.CLOSE_APP)
+        wireActionFocus(binding.btnPlayActionMoveScreen, PlayOverlayAction.MOVE_SCREEN)
+        wireActionFocus(binding.btnPlayActionViewers, PlayOverlayAction.VIEWERS)
         wireActionFocus(binding.btnPlayActionTelemetry, PlayOverlayAction.TELEMETRY)
         wireActionFocus(binding.btnPlayActionSound, PlayOverlayAction.SOUND)
         wireActionFocus(binding.btnPlayActionQuality, PlayOverlayAction.QUALITY)
@@ -418,13 +444,6 @@ internal class PlaySurfacePillController(
         }
     }
 
-    internal fun onControlsPopupDismissed(menu: PopupMenu) {
-        if (controlsPopup === menu) {
-            controlsPopup = null
-            scheduleOverlayAutoHide()
-        }
-    }
-
     private fun onLeaveStreamClicked() {
         dismissOverlay()
         actions.onLeaveStream()
@@ -450,7 +469,17 @@ internal class PlaySurfacePillController(
 
     private fun onQualityActionClicked() {
         dismissOverlay()
-        actions.onOpenStreamQuality()
+        actions.sheets.onOpenStreamQuality()
+    }
+
+    private fun onMoveScreenActionClicked() {
+        dismissOverlay()
+        actions.sheets.onOpenMoveScreen()
+    }
+
+    private fun onViewersActionClicked() {
+        dismissOverlay()
+        actions.sheets.onOpenViewers()
     }
 
     private fun onModeActionClicked() {
@@ -470,7 +499,7 @@ internal class PlaySurfacePillController(
         when (spec.soundState) {
             PlaySoundActionState.AUDIO_STREAM -> {
                 dismissOverlay()
-                actions.onOpenAudioStream()
+                actions.sheets.onOpenAudioStream()
                 return
             }
             PlaySoundActionState.MUTE -> actions.onMuteSound()
@@ -482,28 +511,8 @@ internal class PlaySurfacePillController(
 
     private fun onControlsActionClicked() {
         if (isTelevision) return
-        controlsPopup?.dismiss()
-        val popup =
-            buildPlayControlsPopup(
-                activity = activity,
-                anchor = binding.btnPlayActionControls,
-                currentLayer = currentLayer,
-                onMenuClick = ::handleControlsMenuClick,
-                onDismiss = controlsDismissListener,
-            )
-        controlsPopup = popup
-        binding.playCommandOverlay.removeCallbacks(autoHideRunnable)
-        popup.show()
-    }
-
-    private fun handleControlsMenuClick(item: MenuItem): Boolean = playLayerForMenuItem(item.itemId)?.let(::selectLayer) ?: false
-
-    private fun selectLayer(layer: PlayLayer): Boolean {
-        currentLayer = layer
-        actions.onSelectLayer(layer)
-        renderSummonHandle()
-        scheduleOverlayAutoHide()
-        return true
+        dismissOverlay()
+        actions.sheets.onOpenControlsStrip()
     }
 
     private fun currentOverlaySpec(): PlayOverlaySpec =
@@ -515,20 +524,18 @@ internal class PlaySurfacePillController(
             isTelevision = isTelevision,
             telemetryMode = telemetryMode,
             useAudioStreamPopup = isSatellite,
+            mediaSnapshot = currentMediaSnapshot,
+            multiStream = PlayOverlayMultiStreamFlags(canMoveScreen = canMoveScreen, showViewers = showViewersAction),
         )
 
     private fun renderOverlayHeader() {
-        renderPlayOverlayHeader(binding, appName = currentAppDisplayName(), pcName = currentPcName)
-    }
-
-    private fun currentAppDisplayName(): String {
-        val currentId = currentScreen?.state?.app?.id ?: return ""
-        return currentScreen
-            ?.state
-            ?.apps
-            ?.firstOrNull { it.id == currentId }
-            ?.name
-            .orEmpty()
+        val appName = resolveOverlayAppDisplayName(currentScreen, currentMediaSnapshot)
+        renderPlayOverlayHeader(binding, appName = appName, pcName = currentPcName)
+        val badge = activePolicyBadgeLabel
+        binding.tvPlayOverlayPolicyBadge.isVisible = !badge.isNullOrBlank()
+        if (!badge.isNullOrBlank()) {
+            binding.tvPlayOverlayPolicyBadge.text = badge
+        }
     }
 
     private fun refreshOverlayActions(resetFocus: Boolean) {
@@ -540,46 +547,34 @@ internal class PlaySurfacePillController(
         val target = resolveTvOverlayFocusTarget(visibleActions, spec.defaultFocusAction, focusedOverlayAction, resetFocus)
         if (target != null) {
             focusedOverlayAction = target
-            actionViewFor(target).requestFocus()
+            playActionViewFor(binding, target).requestFocus()
         }
     }
 
-    private fun actionViewFor(action: PlayOverlayAction): View =
-        when (action) {
-            PlayOverlayAction.RESUME -> binding.btnPlayActionResume
-            PlayOverlayAction.LEAVE_STREAM -> binding.btnPlayActionLeave
-            PlayOverlayAction.CLOSE_APP -> binding.btnPlayActionCloseApp
-            PlayOverlayAction.TELEMETRY -> binding.btnPlayActionTelemetry
-            PlayOverlayAction.SOUND -> binding.btnPlayActionSound
-            PlayOverlayAction.QUALITY -> binding.btnPlayActionQuality
-            PlayOverlayAction.MODE -> binding.btnPlayActionMode
-            PlayOverlayAction.CONTROLS -> binding.btnPlayActionControls
-        }
+    @Volatile private var useComposeQuickPill: Boolean = false
+
+    fun setComposeQuickPillOwned(owned: Boolean) {
+        useComposeQuickPill = owned
+        renderSummonHandle()
+    }
 
     private fun renderSummonHandle() {
-        binding.playSummonHandle.isVisible = shouldShowPlaySummonHandle(isTelevision, currentLayer, overlayOpen)
+        binding.playSummonHandle.isVisible =
+            !useComposeQuickPill &&
+            shouldShowPlaySummonHandle(isTelevision, currentLayer, overlayOpen)
     }
 
     private fun renderBanner() {
-        val status = currentBannerStatus()
-        val diagnostic = activeDiagnostic
-        val qualityText = liveQualityBannerText
-        val modeText = modeNoticeText
+        val appName = closingApp?.name?.takeIf { it.isNotBlank() } ?: resolveOverlayAppDisplayName(currentScreen, currentMediaSnapshot)
         val (resolvedStatus, resolvedText) =
-            when {
-                qualityText != null ->
-                    PlayPillStatus(PlayPillMessageKind.STARTING, PlayPillTone.MUTED) to qualityText
-                status != null -> {
-                    val appName = closingApp?.name?.takeIf { it.isNotBlank() } ?: currentAppDisplayName()
-                    status to playBannerTextFor(activity, status.kind, appName)
-                }
-                diagnostic != null ->
-                    PlayPillStatus(PlayPillMessageKind.STOPPED_RESPONDING, PlayPillTone.WARNING) to
-                        streamingDiagnosticTextFor(activity, diagnostic)
-                modeText != null ->
-                    PlayPillStatus(PlayPillMessageKind.SOUND_OFF, PlayPillTone.MUTED) to modeText
-                else -> null to ""
-            }
+            resolvePlayBannerPresentation(
+                activity = activity,
+                status = currentBannerStatus(),
+                diagnostic = activeDiagnostic,
+                qualityText = liveQualityBannerText,
+                modeText = modeNoticeText,
+                appName = appName,
+            )
         renderPlayStatusBanner(activity, binding, resolvedStatus, resolvedText)
     }
 
@@ -601,7 +596,7 @@ internal class PlaySurfacePillController(
         nowMs: Long,
         precomputedLossPct: Double? = null,
     ) {
-        val video = currentScreen?.viewing?.picture
+        val video = currentScreen?.viewing?.picture ?: currentMediaSnapshot?.video
         if (telemetryMode == PlayTelemetryHudMode.OFF || video == null) {
             binding.playTelemetryHud.isVisible = false
             return
@@ -614,7 +609,16 @@ internal class PlaySurfacePillController(
                 } else {
                     0.0
                 }
-        val audioState = resolvePlayHudAudioState(currentScreen, currentFeatures, localMuted = isLocalSoundMuted())
+        val audioState =
+            if (currentScreen == null && currentMediaSnapshot != null) {
+                if (currentMediaSnapshot?.soundActive == true) {
+                    com.tinkernorth.dish.composer.PlayHudAudioState.SOUND_ON
+                } else {
+                    com.tinkernorth.dish.composer.PlayHudAudioState.SOUND_OFF
+                }
+            } else {
+                resolvePlayHudAudioState(currentScreen, currentFeatures, localMuted = isLocalSoundMuted())
+            }
         val condensed = isPhonePortraitSurface(activity, isTelevision)
         val strategy = resolvePlayHudCaptureStrategy(currentScreen?.state?.stream, currentFeatures)
         val audioChannels =
@@ -644,7 +648,7 @@ internal class PlaySurfacePillController(
             playOverlayAutoHidePaused(
                 pointerHovered = pointerHovered,
                 focusPinned = !isTelevision && nonTvFocusInside,
-                dialogOpen = isDialogOpen || controlsPopup != null,
+                dialogOpen = isDialogOpen,
                 screenReaderOn = isTouchExplorationActive(activity),
             )
         if (!paused) {
@@ -658,7 +662,7 @@ internal class PlaySurfacePillController(
             playOverlayAutoHidePaused(
                 pointerHovered = pointerHovered,
                 focusPinned = !isTelevision && nonTvFocusInside,
-                dialogOpen = isDialogOpen || controlsPopup != null,
+                dialogOpen = isDialogOpen,
                 screenReaderOn = isTouchExplorationActive(activity),
             )
         if (!paused) dismissOverlay()
@@ -718,11 +722,58 @@ internal class PlaySurfacePillController(
         renderBanner()
         if (overlayOpen) refreshOverlayActions(resetFocus = false)
     }
-
-    private companion object {
-        const val DEFAULT_AUDIO_CHANNELS = 2
-    }
 }
+
+private const val DEFAULT_AUDIO_CHANNELS = 2
+
+private fun resolveOverlayAppDisplayName(
+    screen: PcScreen?,
+    mediaSnapshot: PlayOverlayMediaSnapshot?,
+): String {
+    val currentId = screen?.state?.app?.id
+    if (currentId != null) {
+        return screen.state.apps
+            .firstOrNull { it.id == currentId }
+            ?.name
+            .orEmpty()
+    }
+    return mediaSnapshot?.runningApp?.name.orEmpty()
+}
+
+private fun playActionViewFor(
+    binding: ActivityPlaySurfaceBinding,
+    action: PlayOverlayAction,
+): View =
+    when (action) {
+        PlayOverlayAction.RESUME -> binding.btnPlayActionResume
+        PlayOverlayAction.LEAVE_STREAM -> binding.btnPlayActionLeave
+        PlayOverlayAction.CLOSE_APP -> binding.btnPlayActionCloseApp
+        PlayOverlayAction.MOVE_SCREEN -> binding.btnPlayActionMoveScreen
+        PlayOverlayAction.VIEWERS -> binding.btnPlayActionViewers
+        PlayOverlayAction.TELEMETRY -> binding.btnPlayActionTelemetry
+        PlayOverlayAction.SOUND -> binding.btnPlayActionSound
+        PlayOverlayAction.QUALITY -> binding.btnPlayActionQuality
+        PlayOverlayAction.MODE -> binding.btnPlayActionMode
+        PlayOverlayAction.CONTROLS -> binding.btnPlayActionControls
+    }
+
+private fun resolvePlayBannerPresentation(
+    activity: PlaySurfaceActivity,
+    status: PlayPillStatus?,
+    diagnostic: StreamingDiagnosticKind?,
+    qualityText: String?,
+    modeText: String?,
+    appName: String,
+): Pair<PlayPillStatus?, String> =
+    when {
+        qualityText != null -> PlayPillStatus(PlayPillMessageKind.STARTING, PlayPillTone.MUTED) to qualityText
+        status != null -> status to playBannerTextFor(activity, status.kind, appName)
+        diagnostic != null ->
+            PlayPillStatus(PlayPillMessageKind.STOPPED_RESPONDING, PlayPillTone.WARNING) to
+                streamingDiagnosticTextFor(activity, diagnostic)
+        modeText != null -> PlayPillStatus(PlayPillMessageKind.SOUND_OFF, PlayPillTone.MUTED) to modeText
+        else -> null to ""
+    }
 
 private fun isTouchExplorationActive(context: Context): Boolean {
     val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
@@ -769,10 +820,4 @@ private class PlayCloseDialogDismissListener(
     private val controller: PlaySurfacePillController,
 ) : DialogInterface.OnDismissListener {
     override fun onDismiss(dialog: DialogInterface) = controller.onCloseDialogDismissed(dialog)
-}
-
-private class PlayControlsPopupDismissListener(
-    private val controller: PlaySurfacePillController,
-) : PopupMenu.OnDismissListener {
-    override fun onDismiss(menu: PopupMenu) = controller.onControlsPopupDismissed(menu)
 }

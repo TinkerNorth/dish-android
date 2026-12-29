@@ -98,6 +98,16 @@ sealed interface ShellIntent {
 
     data object AddController : ShellIntent
 
+    data object DismissTvAddControllerDialog : ShellIntent
+
+    data object OpenTvBluetoothAccessoryPairing : ShellIntent
+
+    data object DismissPairRelay : ShellIntent
+
+    data object OpenPcFromPairRelay : ShellIntent
+
+    data object CopyPairRelayCode : ShellIntent
+
     data class Detail(
         val slotId: String,
         val intent: ControllerDetailIntent,
@@ -159,6 +169,10 @@ sealed interface ShellIntent {
     data class PlayContextMenu(
         val connectionId: String,
         val actionId: String,
+    ) : ShellIntent
+
+    data class OpenPlayDestination(
+        val connectionId: String,
     ) : ShellIntent
 
     data class OpenAppLibrary(

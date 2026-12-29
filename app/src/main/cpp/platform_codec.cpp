@@ -177,6 +177,10 @@ void PlatformCodec::setFrameRate(const int32_t framesPerSecond) noexcept {
     format_.framesPerSecond = framesPerSecond;
 }
 
+void PlatformCodec::applyWindowFrameRate(ANativeWindow* window) noexcept {
+    applyFrameRate(window, format_.framesPerSecond, apiLevel_);
+}
+
 bool PlatformCodec::create() {
     codec_ = AMediaCodec_createCodecByName(format_.decoderName.c_str());
     return codec_ != nullptr;

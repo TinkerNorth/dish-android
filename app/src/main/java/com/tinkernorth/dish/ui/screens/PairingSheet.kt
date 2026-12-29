@@ -79,6 +79,7 @@ data class PairingSheetUi(
     val submittingPin: Boolean,
     val wrongPinCount: Int,
     val errorMessage: String? = null,
+    val hostAddress: String? = null,
 )
 
 @Immutable

@@ -8,10 +8,9 @@ import com.tinkernorth.dish.composer.ALL_APPS_TILE_ID
 import com.tinkernorth.dish.composer.AutoBindCandidate
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.core.model.ScreenPlace
-import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SCREEN
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
-import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.main.SlotInputType
 
 internal fun MainShellController.handlePcDetailPlayIntent(
@@ -39,6 +38,10 @@ internal fun MainShellController.handlePcDetailPlayIntent(
         PcDetailIntent.SelectSoundOff -> playSession?.onSoundOff(connectionId)
         PcDetailIntent.OpenAppLibrary -> openAppLibrary(connectionId)
         PcDetailIntent.OpenStreamQuality -> openPcStreamQuality(connectionId)
+        PcDetailIntent.OpenStreamRoster -> playSession?.openStreamRoster(connectionId)
+        PcDetailIntent.OpenCastCompanion -> playSession?.openCastCompanion(connectionId)
+        PcDetailIntent.WakePc -> handleWakePc(connectionId, connectionsUi)
+        PcDetailIntent.SleepPc -> playSession?.sleepPc(connectionId)
         else -> Unit
     }
 }
@@ -50,6 +53,10 @@ internal fun MainShellController.handlePlayTile(
 ) {
     if (appId == ALL_APPS_TILE_ID) {
         openAppLibrary(connectionId)
+        return
+    }
+    if (connectionId.startsWith(MoonlightHost.ID_PREFIX)) {
+        launchMoonlightHomeApp(connectionId, appId)
         return
     }
     val row = knownSatelliteRowForPlay(connectionId, connectionsUi) ?: return
@@ -69,7 +76,26 @@ internal fun MainShellController.handlePlaySoundToggle(
     playSession?.onSoundHereToggle(connectionId, currentlyOn)
 }
 
+internal fun MainShellController.handleOpenPlayDestination(connectionId: String) {
+    if (connectionId.startsWith(MoonlightHost.ID_PREFIX)) return
+    val video =
+        screenController
+            ?.screens
+            ?.screenOf(connectionId)
+            ?.state
+            ?.video
+    if (video is ScreenPlace.Cast) {
+        playSession?.openCastCompanion(connectionId)
+    } else {
+        playSession?.openShowOnPicker(connectionId)
+    }
+}
+
 internal fun MainShellController.handlePlayStop(connectionId: String) {
+    if (connectionId.startsWith(MoonlightHost.ID_PREFIX)) {
+        deps.moonlight.disconnect(connectionId)
+        return
+    }
     playSession?.onStopPicture(connectionId)
 }
 
@@ -77,6 +103,10 @@ internal fun MainShellController.handlePlayFix(
     connectionId: String,
     connectionsUi: ConnectionsUiState,
 ) {
+    if (connectionId.startsWith(MoonlightHost.ID_PREFIX)) {
+        handleConnectionPrimary(connectionId, connectionsUi)
+        return
+    }
     val row = knownSatelliteRowForPlay(connectionId, connectionsUi) ?: return
     val features = deps.hostFeatures[connectionId]
     val needsSatelliteForScreen =
@@ -160,16 +190,6 @@ internal fun MainShellController.buildPlayAutoBindContext(
     return PlayAutoBindContext(pcName = pcName, candidates = candidates, usedSlots = usedSlots, maxSlots = maxSlots)
 }
 
-private fun MainShellController.togglePlaySoundHereFromMenu(connectionId: String) {
-    val screen = screenController?.screens?.screenOf(connectionId)
-    val state = screen?.state
-    val currentlyOn =
-        screen?.viewing != null &&
-            state?.audio?.route == SoundRoute.ONE_DEVICE &&
-            state.audio.on == ScreenPlace.Here
-    playSession?.onSoundHereToggle(connectionId, currentlyOn = currentlyOn)
-}
-
 private fun MainShellController.handlePcDetailPlayApp(
     connectionId: String,
     appId: String,
@@ -184,13 +204,3 @@ private fun MainShellController.handlePcDetailPlayApp(
         bindContext = buildPlayAutoBindContext(connectionId, connectionsUi),
     )
 }
-
-internal fun knownSatelliteRowForPlay(
-    connectionId: String?,
-    connectionsUi: ConnectionsUiState,
-): SatelliteRow.Known? =
-    connectionId?.let { id ->
-        connectionsUi.satelliteRows
-            .filterIsInstance<SatelliteRow.Known>()
-            .firstOrNull { it.summary.id == id }
-    }

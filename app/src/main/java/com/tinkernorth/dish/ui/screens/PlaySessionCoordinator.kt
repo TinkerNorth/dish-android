@@ -3,8 +3,10 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.AutoBindCandidate
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayAutoBindUndoToken
@@ -13,16 +15,25 @@ import com.tinkernorth.dish.composer.SoundEndedMessage
 import com.tinkernorth.dish.composer.applyPlayAutoBind
 import com.tinkernorth.dish.composer.soundEndedMessageFor
 import com.tinkernorth.dish.composer.undoPlayAutoBind
+import com.tinkernorth.dish.core.model.CastOverlayMode
+import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
+import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.StreamAudioRouteV8
+import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.core.net.WOL_POLL_BUDGET_MS
+import com.tinkernorth.dish.core.net.sendWakeOnLan
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ScreenResult
 import com.tinkernorth.dish.source.system.TvFormFactor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -34,6 +45,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -70,6 +82,11 @@ data class PlaySessionUiState(
     val localEndings: Map<String, LocalPictureEnding> = emptyMap(),
     val showOnPickerConnectionId: String? = null,
     val removedCastTargets: Map<String, Set<String>> = emptyMap(),
+    val castCompanionConnectionId: String? = null,
+    val rosterConnectionId: String? = null,
+    val tvOverlayModes: Map<String, CastOverlayMode> = emptyMap(),
+    val pendingMultiStreamJoin: MultiStreamJoinPromptUi? = null,
+    val pendingTakeoverPrompt: TvTakeoverPromptUi? = null,
 )
 
 @Immutable
@@ -89,6 +106,12 @@ sealed interface PlayUiEvent {
     @Immutable
     data class ShowSoundEnded(
         val message: SoundEndedMessage,
+    ) : PlayUiEvent
+
+    @Immutable
+    data class ShowNotice(
+        @param:StringRes val messageRes: Int,
+        val arg: String? = null,
     ) : PlayUiEvent
 }
 
@@ -130,6 +153,8 @@ class PlaySessionCoordinator internal constructor(
     val state: StateFlow<PlaySessionUiState> = _state.asStateFlow()
 
     private val localEndingExpiryJobs = ConcurrentHashMap<String, Job>()
+    private val pendingConfirmContexts = ConcurrentHashMap<String, PlayAutoBindContext>()
+    private val wakeJobs = ConcurrentHashMap<String, Job>()
 
     private val _events =
         MutableSharedFlow<PlayUiEvent>(
@@ -270,7 +295,8 @@ class PlaySessionCoordinator internal constructor(
         scope.launch {
             when (screenController.showHere(connectionId)) {
                 ScreenResult.DONE -> {
-                    if (!isTelevision) applyAutoBind(connectionId, bindContext)
+                    val undoToken = applyAutoBind(connectionId, bindContext)
+                    if (undoToken != null) _events.tryEmit(PlayUiEvent.AutoBoundControllers(undoToken))
                     _events.tryEmit(PlayUiEvent.OpenPlaySurface(connectionId))
                 }
                 ScreenResult.NO_DECODER,
@@ -282,17 +308,212 @@ class PlaySessionCoordinator internal constructor(
         }
     }
 
+    fun openCastCompanion(connectionId: String) {
+        _state.update { it.copy(castCompanionConnectionId = connectionId, showOnPickerConnectionId = null) }
+    }
+
+    fun closeCastCompanion() {
+        _state.update { it.copy(castCompanionConnectionId = null) }
+    }
+
+    fun setCastTvOverlay(
+        connectionId: String,
+        mode: CastOverlayMode,
+    ) {
+        _state.update { it.copy(tvOverlayModes = it.tvOverlayModes + (connectionId to mode)) }
+        scope.launch { screenController.setCastOverlay(connectionId, mode) }
+    }
+
+    fun openStreamRoster(connectionId: String) {
+        _state.update { it.copy(rosterConnectionId = connectionId) }
+    }
+
+    fun closeStreamRoster() {
+        _state.update { it.copy(rosterConnectionId = null) }
+    }
+
+    fun setStreamInputPolicy(
+        connectionId: String,
+        streamId: Long,
+        mode: InputControlMode,
+    ) {
+        scope.launch { screenController.setStreamInputPolicy(connectionId, streamId, mode) }
+    }
+
+    fun removeViewerStream(
+        connectionId: String,
+        streamId: Long,
+    ) {
+        scope.launch { screenController.removeViewerStream(connectionId, streamId) }
+    }
+
+    fun setRosterPanicMute(
+        connectionId: String,
+        muted: Boolean,
+    ) {
+        scope.launch { screenController.setRosterPanicMute(connectionId, muted) }
+    }
+
+    /** Sends a Wake-on-LAN magic packet and polls reconnect cleanly within [WOL_POLL_BUDGET_MS] (D-101). */
+    fun wakePc(
+        connectionId: String,
+        macAddress: String,
+        hostIp: String?,
+    ) {
+        wakeJobs.remove(connectionId)?.cancel()
+        _events.tryEmit(PlayUiEvent.ShowNotice(R.string.dish_waking_pc))
+        wakeJobs[connectionId] =
+            scope.launch {
+                val sent = withContext(Dispatchers.IO) { sendWakeOnLan(macAddress, hostIp) }
+                if (!sent) return@launch
+                var elapsedMs = 0L
+                while (elapsedMs < WOL_POLL_BUDGET_MS) {
+                    hub.reconnectForThePerson(connectionId)
+                    delay(WOL_RECONNECT_POLL_MS)
+                    elapsedMs += WOL_RECONNECT_POLL_MS
+                    if (screenController.screens.screenOf(connectionId)?.state != null) break
+                }
+            }
+    }
+
+    /** Requests host sleep via `POST /api/host/sleep` (D-101). */
+    fun sleepPc(connectionId: String) {
+        scope.launch { screenController.putHostToSleep(connectionId) }
+    }
+
+    fun dismissTvTakeover() {
+        val current = _state.value.pendingTakeoverPrompt ?: return
+        pendingConfirmContexts.remove(current.connectionId)
+        _state.update { it.copy(pendingTakeoverPrompt = null) }
+    }
+
+    fun confirmTvTakeover() {
+        val prompt = _state.value.pendingTakeoverPrompt ?: return
+        val ctx = pendingConfirmContexts.remove(prompt.connectionId) ?: PlayAutoBindContext(prompt.pcName, emptyList(), 0, 0)
+        _state.update { it.copy(pendingTakeoverPrompt = null) }
+        scope.launch { executePlay(prompt.connectionId, prompt.appId, ctx, confirmedTakeover = true) }
+    }
+
+    fun dismissMultiStreamJoin() {
+        val current = _state.value.pendingMultiStreamJoin ?: return
+        pendingConfirmContexts.remove(current.connectionId)
+        _state.update { it.copy(pendingMultiStreamJoin = null) }
+    }
+
+    fun joinWatchTogether() {
+        val prompt = _state.value.pendingMultiStreamJoin ?: return
+        val ctx = pendingConfirmContexts[prompt.connectionId] ?: PlayAutoBindContext(prompt.pcName, emptyList(), 0, 0)
+        val hasPad = ctx.candidates.any { it.isPhysical || it.boundConnectionId == prompt.connectionId }
+        val inputMode = if (hasPad) InputControlMode.GAMEPAD_ONLY else InputControlMode.VIEW_ONLY
+        val targetDisplay = prompt.fallbackDisplayId ?: prompt.activeDisplayId
+        launchMultiStreamJoin(
+            prompt = prompt,
+            ctx = ctx,
+            displayTarget = DisplayTargetRequestDto(mode = "attach", displayId = targetDisplay.ifBlank { null }),
+            requestedInputMode = inputMode,
+            takeOver = false,
+        )
+    }
+
+    fun joinCreateVirtualScreen(
+        width: Int,
+        height: Int,
+        refreshHz: Int,
+        hdr10: Boolean,
+    ) {
+        val prompt = _state.value.pendingMultiStreamJoin ?: return
+        val ctx = pendingConfirmContexts[prompt.connectionId] ?: PlayAutoBindContext(prompt.pcName, emptyList(), 0, 0)
+        launchMultiStreamJoin(
+            prompt = prompt,
+            ctx = ctx,
+            displayTarget =
+                DisplayTargetRequestDto(
+                    mode = "create_virtual",
+                    width = width.takeIf { it > 0 },
+                    height = height.takeIf { it > 0 },
+                    refreshHz = refreshHz.takeIf { it > 0 },
+                    hdr10 = hdr10,
+                ),
+            requestedInputMode = InputControlMode.INTERACTIVE,
+            takeOver = false,
+        )
+    }
+
+    fun joinTakeOver() {
+        val prompt = _state.value.pendingMultiStreamJoin ?: return
+        val ctx = pendingConfirmContexts[prompt.connectionId] ?: PlayAutoBindContext(prompt.pcName, emptyList(), 0, 0)
+        launchMultiStreamJoin(
+            prompt = prompt,
+            ctx = ctx,
+            displayTarget = DisplayTargetRequestDto(mode = "attach", displayId = prompt.activeDisplayId.ifBlank { null }),
+            requestedInputMode = InputControlMode.INTERACTIVE,
+            takeOver = true,
+        )
+    }
+
+    private fun launchMultiStreamJoin(
+        prompt: MultiStreamJoinPromptUi,
+        ctx: PlayAutoBindContext,
+        displayTarget: DisplayTargetRequestDto,
+        requestedInputMode: InputControlMode,
+        takeOver: Boolean,
+    ) {
+        _state.update { it.copy(pendingMultiStreamJoin = prompt.copy(isBusy = true, virtualLimitError = null)) }
+        scope.launch {
+            val outcome =
+                screenController.createMultiStream(
+                    id = prompt.connectionId,
+                    app = prompt.appId,
+                    displayTarget = displayTarget,
+                    requestedInputMode = requestedInputMode,
+                    takeOver = takeOver,
+                    audioRoute = StreamAudioRouteV8.WITH_STREAM,
+                )
+            when (outcome.result) {
+                ScreenResult.DONE -> {
+                    pendingConfirmContexts.remove(prompt.connectionId)
+                    _state.update { it.copy(pendingMultiStreamJoin = null) }
+                    applyAutoBind(prompt.connectionId, ctx)
+                    _events.tryEmit(PlayUiEvent.OpenPlaySurface(prompt.connectionId))
+                }
+                ScreenResult.VIRTUAL_DISPLAY_LIMIT_REACHED ->
+                    _state.update {
+                        it.copy(
+                            pendingMultiStreamJoin =
+                                prompt.copy(
+                                    isBusy = false,
+                                    canCreateVirtual = false,
+                                    virtualLimitError = "",
+                                    fallbackDisplayId = outcome.fallbackDisplayId ?: prompt.activeDisplayId,
+                                ),
+                        )
+                    }
+                ScreenResult.ENCODER_CAPACITY_EXHAUSTED -> {
+                    pendingConfirmContexts.remove(prompt.connectionId)
+                    _state.update { it.copy(pendingMultiStreamJoin = null) }
+                    _events.tryEmit(PlayUiEvent.ShowNotice(R.string.multistream_encoder_shared_note))
+                }
+                else -> {
+                    pendingConfirmContexts.remove(prompt.connectionId)
+                    _state.update { it.copy(pendingMultiStreamJoin = null) }
+                    recordLocalEnding(prompt.connectionId, EndReason.VIEWER_FAILED, app = prompt.appId)
+                }
+            }
+        }
+    }
+
     fun onShowOnCast(
         connectionId: String,
         targetId: String,
         bindContext: PlayAutoBindContext,
+        targetName: String? = null,
     ) {
         clearLocalEnding(connectionId)
         clearPendingPlay(connectionId)
         scope.launch {
             when (screenController.playOnCast(connectionId, targetId)) {
                 ScreenResult.DONE -> {
-                    val undoToken = if (isTelevision) null else applyAutoBind(connectionId, bindContext)
+                    val undoToken = applyAutoBind(connectionId, bindContext)
                     closeShowOnPicker()
                     if (undoToken != null) _events.tryEmit(PlayUiEvent.AutoBoundControllers(undoToken))
                 }
@@ -301,7 +522,13 @@ class PlaySessionCoordinator internal constructor(
                         val removed = current.removedCastTargets[connectionId].orEmpty() + targetId
                         current.copy(removedCastTargets = current.removedCastTargets + (connectionId to removed))
                     }
+                    _events.tryEmit(PlayUiEvent.ShowNotice(R.string.cast_target_gone_s, targetName.orEmpty()))
                 }
+                ScreenResult.NOTHING_PLAYABLE,
+                ScreenResult.UNREACHABLE,
+                ScreenResult.REFUSED,
+                ScreenResult.NOT_GRANTED,
+                -> _events.tryEmit(PlayUiEvent.ShowNotice(R.string.cast_could_not_show_on_tv))
                 else -> Unit
             }
         }
@@ -375,9 +602,12 @@ class PlaySessionCoordinator internal constructor(
         connectionId: String,
         appId: String,
         bindContext: PlayAutoBindContext,
+        confirmedTakeover: Boolean = false,
     ) {
         val before = screenController.screens.screenOf(connectionId)
-        val videoBefore = before?.state?.video
+        val stateBefore = before?.state
+        val videoBefore = stateBefore?.video
+        if (maybePromptMultiStreamOrTakeover(connectionId, appId, bindContext, before, confirmedTakeover)) return
         val willLandHere =
             isTelevision ||
                 videoBefore == null ||
@@ -391,7 +621,7 @@ class PlaySessionCoordinator internal constructor(
             }
         when (result) {
             ScreenResult.DONE -> {
-                val undoToken = if (isTelevision) null else applyAutoBind(connectionId, bindContext)
+                val undoToken = applyAutoBind(connectionId, bindContext)
                 val after = screenController.screens.screenOf(connectionId)
                 val openedHere =
                     isTelevision ||
@@ -409,6 +639,95 @@ class PlaySessionCoordinator internal constructor(
             ScreenResult.NO_VIEWER,
             -> if (willLandHere) recordLocalEnding(connectionId, EndReason.VIEWER_FAILED, app = appId)
             else -> Unit
+        }
+    }
+
+    private fun maybePromptMultiStreamOrTakeover(
+        connectionId: String,
+        appId: String,
+        bindContext: PlayAutoBindContext,
+        before: PcScreen?,
+        confirmedTakeover: Boolean,
+    ): Boolean {
+        val stateBefore = before?.state
+        val notViewingHere = before?.viewing?.picture == null
+        if (confirmedTakeover || stateBefore == null || !notViewingHere) return false
+        val multi = stateBefore.multiStream
+        val activeStreams = stateBefore.capacity?.activeStreams ?: 0
+        return when {
+            multi?.supported == true && activeStreams > 0 -> {
+                showMultiStreamJoinPrompt(connectionId, appId, bindContext, stateBefore, multi, activeStreams)
+                true
+            }
+            isTelevision && isVideoOccupiedElsewhere(stateBefore.video) -> {
+                showTvTakeoverPrompt(connectionId, appId, bindContext, stateBefore.video)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun isVideoOccupiedElsewhere(video: ScreenPlace): Boolean = video == ScreenPlace.AnotherDevice || video is ScreenPlace.Cast
+
+    private fun showMultiStreamJoinPrompt(
+        connectionId: String,
+        appId: String,
+        bindContext: PlayAutoBindContext,
+        stateBefore: com.tinkernorth.dish.core.model.ScreenState,
+        multi: com.tinkernorth.dish.core.model.MultiStreamMeta,
+        activeStreams: Int,
+    ) {
+        val activeDisplay =
+            stateBefore.streams.firstOrNull()?.displayId
+                ?: stateBefore.displays.firstOrNull { it.active }?.id
+                ?: ""
+        val appName =
+            stateBefore.apps
+                .firstOrNull { it.id == appId }
+                ?.name
+                .orEmpty()
+        pendingConfirmContexts[connectionId] = bindContext
+        _state.update {
+            it.copy(
+                pendingMultiStreamJoin =
+                    MultiStreamJoinPromptUi(
+                        connectionId = connectionId,
+                        pcName = bindContext.pcName,
+                        appId = appId,
+                        appName = appName,
+                        activeDisplayId = activeDisplay,
+                        activeViewerCount = activeStreams,
+                        canCreateVirtual = multi.virtualDisplayDriver.canCreateVirtual,
+                        isAdmin = multi.isAdmin,
+                    ),
+            )
+        }
+        scope.launch { refreshMultiStreamJoinDisplays(connectionId) }
+    }
+
+    private suspend fun refreshMultiStreamJoinDisplays(connectionId: String) {
+        val catalog = (screenController.fetchDisplays(connectionId) as? ScreenAnswer.Ok)?.value ?: return
+        _state.update { current -> mergeDisplaysCatalogIntoJoinState(current, connectionId, catalog) }
+    }
+
+    private fun showTvTakeoverPrompt(
+        connectionId: String,
+        appId: String,
+        bindContext: PlayAutoBindContext,
+        videoBefore: ScreenPlace,
+    ) {
+        val currentPlace = (videoBefore as? ScreenPlace.Cast)?.name.orEmpty()
+        pendingConfirmContexts[connectionId] = bindContext
+        _state.update {
+            it.copy(
+                pendingTakeoverPrompt =
+                    TvTakeoverPromptUi(
+                        connectionId = connectionId,
+                        pcName = bindContext.pcName,
+                        appId = appId,
+                        currentPlaceLabel = currentPlace,
+                    ),
+            )
         }
     }
 
@@ -464,7 +783,31 @@ class PlaySessionCoordinator internal constructor(
 
     private companion object {
         const val EVENT_BUFFER = 8
+        const val WOL_RECONNECT_POLL_MS = 5_000L
         val PENDING_WAIT_LINK_STATES =
             setOf(PlayCardLinkState.ONLINE, PlayCardLinkState.NOT_CONNECTED, PlayCardLinkState.CONNECTING)
     }
+}
+
+private fun mergeDisplaysCatalogIntoJoinState(
+    current: PlaySessionUiState,
+    connectionId: String,
+    catalog: DisplaysCatalog,
+): PlaySessionUiState {
+    val prompt = current.pendingMultiStreamJoin
+    if (prompt == null || prompt.connectionId != connectionId) return current
+    val activeDisplay =
+        prompt.activeDisplayId.ifBlank {
+            catalog.displays
+                .firstOrNull { it.active }
+                ?.id
+                .orEmpty()
+        }
+    return current.copy(
+        pendingMultiStreamJoin =
+            prompt.copy(
+                activeDisplayId = activeDisplay,
+                canCreateVirtual = catalog.virtualDisplayDriver.canCreateVirtual,
+            ),
+    )
 }

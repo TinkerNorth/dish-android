@@ -54,9 +54,45 @@ data class AppLibraryItemUi(
     val heroEtag: String? = null,
     val hasLogoArt: Boolean = false,
     val logoEtag: String? = null,
+    val hasIconArt: Boolean = false,
+    val iconEtag: String? = null,
     val customOverrideCount: Int = 0,
     val isPinnedLauncher: Boolean = false,
-)
+) {
+    val hasAnyPosterArt: Boolean get() = hasCoverArt || hasHeroArt || hasIconArt
+
+    val preferredPosterVariant: String
+        get() =
+            when {
+                hasCoverArt -> com.tinkernorth.dish.core.net.ScreenRoute.ART_VARIANT_COVER
+                hasHeroArt -> com.tinkernorth.dish.core.net.ScreenRoute.ART_VARIANT_HERO
+                else -> com.tinkernorth.dish.core.net.ScreenRoute.ART_VARIANT_ICON
+            }
+
+    val preferredPosterEtag: String?
+        get() =
+            when {
+                hasCoverArt -> coverEtag
+                hasHeroArt -> heroEtag
+                else -> iconEtag
+            }
+
+    val preferredHeroVariant: String
+        get() =
+            when {
+                hasHeroArt -> com.tinkernorth.dish.core.net.ScreenRoute.ART_VARIANT_HERO
+                hasCoverArt -> com.tinkernorth.dish.core.net.ScreenRoute.ART_VARIANT_COVER
+                else -> com.tinkernorth.dish.core.net.ScreenRoute.ART_VARIANT_ICON
+            }
+
+    val preferredHeroEtag: String?
+        get() =
+            when {
+                hasHeroArt -> heroEtag
+                hasCoverArt -> coverEtag
+                else -> iconEtag
+            }
+}
 
 fun buildAppLibraryItems(
     apps: List<ScreenApp>,
@@ -70,8 +106,10 @@ fun buildAppLibraryItems(
             val coverSlot = app.art?.cover
             val heroSlot = app.art?.hero
             val logoSlot = app.art?.logo
-            val hasCover = coverSlot?.available == true || app.hasArt
-            val coverEtag = coverSlot?.etag ?: app.artEtag
+            val iconSlot = app.art?.icon
+            val hasStructuredArt = app.art != null
+            val hasCover = if (hasStructuredArt) coverSlot?.available == true else app.hasArt
+            val coverEtag = if (hasStructuredArt) coverSlot?.etag else app.artEtag
             val isLauncher = isPinnedLauncherApp(app)
             AppLibraryItemUi(
                 id = app.id,
@@ -97,6 +135,8 @@ fun buildAppLibraryItems(
                 heroEtag = heroSlot?.etag,
                 hasLogoArt = logoSlot?.available == true,
                 logoEtag = logoSlot?.etag,
+                hasIconArt = iconSlot?.available == true,
+                iconEtag = iconSlot?.etag,
                 customOverrideCount = override?.overrideCount ?: 0,
                 isPinnedLauncher = isLauncher,
             )

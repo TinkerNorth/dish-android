@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -226,6 +227,7 @@ private fun PcStreamQualityDrawer(
     onResetAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    BackHandler(enabled = true, onBack = onDismiss)
     val colors = DishTheme.colors
     val firstFocus = remember { FocusRequester() }
     val scrimInteraction = remember { MutableInteractionSource() }

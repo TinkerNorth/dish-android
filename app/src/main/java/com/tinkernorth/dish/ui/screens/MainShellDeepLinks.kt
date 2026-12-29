@@ -120,6 +120,7 @@ internal fun MainShellController.dispatchDeepLink(
             }
         }
         is DishDeepLink.CustomConnection -> openAddAddressPrefilled(deepLink)
+        is DishDeepLink.PairRelay -> navViewModel.update { it.copy(pendingPairRelay = deepLink) }
         is DishDeepLink.PlayGamepad -> openGamepadFromDeepLink(deepLink.connectionId, mainUi)
         is DishDeepLink.PlayTouchpad -> openTouchpadFromDeepLink(deepLink.slotId, mainUi)
         is DishDeepLink.PlayMouse -> openMouseFromDeepLink(deepLink.connectionId, connectionsUi)

@@ -148,6 +148,7 @@ data class EndedViewingDto(
 @Serializable
 data class ScreenStateDto(
     val epoch: Long = 0,
+    val protocolVersion: Int = 0,
     val apps: List<ScreenAppDto> = emptyList(),
     val app: CurrentAppDto? = null,
     val video: ScreenPlaceDto = ScreenPlaceDto(),
@@ -155,6 +156,7 @@ data class ScreenStateDto(
     val stream: ScreenStreamDto? = null,
     val ended: EndedViewingDto? = null,
     val sessionMode: String? = null,
+    val multiStream: MultiStreamMetaDto? = null,
 )
 
 @Serializable
@@ -164,34 +166,29 @@ data class ScreenLibraryDto(
 )
 
 @Serializable
-data class HostInfoDto(
-    val name: String = "",
-    val machineId: String = "",
-    val protocolVersion: Int = 0,
-    val udpPort: Int = 9876,
-    val httpPort: Int = 9443,
-    val macAddress: String? = null,
-    val macAddresses: List<String> = emptyList(),
-)
-
-@Serializable
 data class CastTargetDto(
     val id: String = "",
     val kind: String = "",
     val name: String = "",
     val model: String = "",
+    val capabilityTier: String? = null,
+    val nativeDish: NativeDishTvMatchDto? = null,
 )
 
 @Serializable
 data class CastTargetsDto(
     val searching: Boolean = false,
     val targets: List<CastTargetDto> = emptyList(),
+    val castBlocked: Boolean = false,
 )
 
 @Serializable
 data class ScreenErrorDto(
     val error: String = "",
     val code: String = "",
+    val maxVirtualDisplays: Int? = null,
+    val fallbackAttachDisplayId: String? = null,
+    val fallbackDisplayId: String? = null,
 )
 
 @Serializable
@@ -372,9 +369,7 @@ private fun screenAppArtOf(
             null
         }
     }
-    val cover =
-        artSlotFromJson(obj["cover"])
-            ?: if (legacyHasArt) ScreenAppArtSlot(available = true, etag = cleanEtag, aspect = "2:3") else null
+    val cover = artSlotFromJson(obj["cover"])
     val hero = artSlotFromJson(obj["hero"])
     val logo = artSlotFromJson(obj["logo"])
     val icon = artSlotFromJson(obj["icon"])
@@ -415,20 +410,44 @@ private fun screenAppOf(dto: ScreenAppDto): ScreenApp {
     )
 }
 
-internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
-    ScreenState(
+internal fun screenStateOf(
+    dto: ScreenStateDto,
+    selfDeviceId: String? = null,
+): ScreenState {
+    val stream = dto.stream?.let(::screenStreamOf)
+    val parsedV8 = dto.multiStream?.let { multiStreamParsedOf(it, selfDeviceId = selfDeviceId, selfStreamId = stream?.id) }
+    return ScreenState(
         epoch = dto.epoch,
         apps = dto.apps.filter { it.id.isNotEmpty() && !it.hidden }.map(::screenAppOf),
         app = dto.app?.takeIf { it.id.isNotEmpty() }?.let { CurrentApp(it.id, starting = it.state == STARTING) },
         video = placeOf(dto.video.on, dto.video.target, dto.video.name, dto.video.sentBy),
         audio = soundOf(dto.audio),
-        stream = dto.stream?.let(::screenStreamOf),
+        stream = stream,
         ended = dto.ended?.let(::endedViewingOf),
         sessionMode = sessionModeOf(dto.sessionMode),
+        multiStream = parsedV8?.meta,
+        capacity = parsedV8?.capacity,
+        displays = parsedV8?.displays.orEmpty(),
+        streams = parsedV8?.streams.orEmpty(),
+        roster = parsedV8?.roster.orEmpty(),
     )
+}
 
 internal fun screenLibraryOf(dto: ScreenLibraryDto): ScreenLibrary =
     ScreenLibrary(apps = dto.apps.filter { it.id.isNotEmpty() && !it.hidden }.map(::screenAppOf))
 
 internal fun castTargetsOf(dto: CastTargetsDto): CastTargets =
-    CastTargets(dto.searching, dto.targets.filter { it.id.isNotEmpty() }.map { CastTarget(it.id, it.name, it.model) })
+    CastTargets(
+        searching = dto.searching,
+        targets =
+            dto.targets.filter { it.id.isNotEmpty() }.map {
+                CastTarget(
+                    id = it.id,
+                    name = it.name,
+                    model = it.model,
+                    capabilityTier = castCapabilityTierOf(it.capabilityTier),
+                    nativeDish = nativeDishTvMatchOf(it.nativeDish),
+                )
+            },
+        castBlocked = dto.castBlocked,
+    )

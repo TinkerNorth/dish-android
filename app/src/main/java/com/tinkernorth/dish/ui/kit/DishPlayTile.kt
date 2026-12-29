@@ -3,16 +3,18 @@
 
 package com.tinkernorth.dish.ui.kit
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -24,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -39,7 +42,6 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -122,13 +124,10 @@ private fun DishPlayTileHorizontal(
 ) {
     val colors = DishTheme.colors
     val palette = playTilePalette(colors, tile)
-    val artBitmap =
-        if (!tile.isAllApps && tile.hasArt && !tile.hostId.isNullOrBlank()) {
-            LocalDishTileArtProvider.current?.invoke(tile.hostId, tile.id, tile.artEtag)
-        } else {
-            null
-        }
-    val labelColor = if (artBitmap != null && tile.enabled) colors.artOnScrim else palette.text
+    val artBitmap = resolveCoverTileBitmap(tile)
+    val useFallbackArt = artBitmap == null && !tile.isAllApps && tile.isOpenName && tile.enabled
+    val hasVisualBackdrop = artBitmap != null || useFallbackArt
+    val labelColor = if (hasVisualBackdrop && tile.enabled) colors.artOnScrim else palette.text
     val ripple = remember(labelColor) { DishColorRipple(color = labelColor) }
     val selectedBar = if (tile.selected) Modifier.drawSelectedFootBar(palette.bar) else Modifier
     Box(
@@ -142,30 +141,13 @@ private fun DishPlayTileHorizontal(
                 .clickable(interactionSource = null, indication = ripple, enabled = tile.enabled, role = Role.Button, onClick = onClick)
                 .playTileSemantics(tile),
     ) {
-        if (artBitmap != null) {
-            DishPlayTileArtBackdrop(art = DishArtBitmap(artBitmap), scrimColor = colors.artScrim)
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = TILE_HORIZONTAL_PAD, vertical = TILE_TOP_PAD),
-        ) {
-            if (artBitmap == null) {
-                DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TILE_GLYPH_SIZE)
-                Spacer(modifier = Modifier.height(DishSpace.s2))
-            } else {
-                Spacer(modifier = Modifier.height(TILE_GLYPH_SIZE + DishSpace.s2))
-            }
-            DishText(
-                text = tile.label,
-                style = CenteredCaptionStyle,
-                color = labelColor,
-                maxLines = MAX_TILE_NAME_LINES,
-                overflow = if (tile.isOpenName) TextOverflow.Ellipsis else TextOverflow.Clip,
-            )
-        }
+        PlayTileHorizontalBackdrop(tile = tile, art = artBitmap?.let(::DishArtBitmap), useFallbackArt = useFallbackArt)
+        PlayTileHorizontalContent(
+            tile = tile,
+            glyphColor = palette.glyph,
+            labelColor = labelColor,
+            hasVisualBackdrop = hasVisualBackdrop,
+        )
         if (tile.running) {
             DishStatusDot(
                 tone = DishTone.SUCCESS,
@@ -182,6 +164,12 @@ private fun DishPlayTileStacked(
 ) {
     val colors = DishTheme.colors
     val palette = playTilePalette(colors, tile)
+    val artBitmap =
+        if (!tile.isAllApps && tile.hasArt && !tile.hostId.isNullOrBlank()) {
+            LocalDishTileArtProvider.current?.invoke(tile.hostId, tile.id, "cover", tile.artEtag)
+        } else {
+            null
+        }
     val ripple = remember(palette.text) { DishColorRipple(color = palette.text) }
     val selectedBar = if (tile.selected) Modifier.drawSelectedLeadingBar(palette.bar) else Modifier
     Row(
@@ -199,7 +187,23 @@ private fun DishPlayTileStacked(
                 .padding(horizontal = DishSpace.s6, vertical = DishSpace.s4)
                 .playTileSemantics(tile),
     ) {
-        DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TILE_GLYPH_SIZE)
+        if (artBitmap != null) {
+            Image(
+                bitmap = artBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(STACKED_THUMB_SIZE).clip(DishShape.chip),
+            )
+        } else if (!tile.isAllApps) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(STACKED_THUMB_SIZE).clip(DishShape.chip).background(colors.surface),
+            ) {
+                DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TILE_GLYPH_SIZE)
+            }
+        } else {
+            DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TILE_GLYPH_SIZE)
+        }
         DishText(
             text = tile.label,
             style = DishType.caption,
@@ -213,6 +217,8 @@ private fun DishPlayTileStacked(
         }
     }
 }
+
+private val STACKED_THUMB_SIZE = 40.dp
 
 private fun playTilePalette(
     colors: DishColors,
@@ -334,10 +340,8 @@ private object HorizontalThirdsRowPolicy : MeasurePolicy {
     }
 }
 
-private val CenteredCaptionStyle = DishType.caption.copy(textAlign = TextAlign.Center)
 private val TILE_GAP = 8.dp
 private val TILE_HORIZONTAL_PAD = 3.dp
-private val TILE_TOP_PAD = 10.dp
 private val TILE_MIN_HEIGHT = 64.dp
 private val TILE_GLYPH_SIZE = 24.dp
 private val SELECTED_BAR_LENGTH = 24.dp

@@ -28,16 +28,44 @@ import kotlin.math.max
 // the focus came back. A window that loses them is given new insets, so below 11 the frame hides the
 // bars again whenever its insets change: after the insets' own pass, since the flags set during it
 // would wait for the next.
-internal fun Activity.installImmersiveFrame(root: View) {
+internal fun Activity.installImmersiveFrame(
+    root: View,
+    onInsets: ((View, WindowInsetsCompat) -> WindowInsetsCompat)? = null,
+) {
     hideSystemBarsImmersively()
-    ViewCompat.setOnApplyWindowInsetsListener(root, ::applyImmersiveInsets)
+    if (onInsets != null) {
+        ViewCompat.setOnApplyWindowInsetsListener(root, ChainedImmersiveInsetsListener(this, onInsets))
+    } else {
+        ViewCompat.setOnApplyWindowInsetsListener(root, ::applyImmersiveInsets)
+    }
+}
+
+private class ChainedImmersiveInsetsListener(
+    private val activity: Activity,
+    private val onInsets: (View, WindowInsetsCompat) -> WindowInsetsCompat,
+) : androidx.core.view.OnApplyWindowInsetsListener {
+    override fun onApplyWindowInsets(
+        view: View,
+        insets: WindowInsetsCompat,
+    ): WindowInsetsCompat {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            view.post(HideBarsRunnable(activity))
+        }
+        return onInsets(view, insets)
+    }
+}
+
+private class HideBarsRunnable(
+    private val activity: Activity,
+) : Runnable {
+    override fun run() = activity.hideSystemBarsImmersively()
 }
 
 private fun Activity.applyImmersiveInsets(
     view: View,
     insets: WindowInsetsCompat,
 ): WindowInsetsCompat {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) view.post { hideSystemBarsImmersively() }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) view.post(HideBarsRunnable(this))
     return applyMirroredInsets(view, insets)
 }
 

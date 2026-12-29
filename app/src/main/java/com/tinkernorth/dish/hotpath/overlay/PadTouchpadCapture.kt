@@ -76,6 +76,8 @@ class PadTouchpadCapture(
 
     @Volatile private var focused = false
 
+    @Volatile var externalCaptureArbiter: (() -> Unit)? = null
+
     private val frames = CapturedTouchFrames { slotId -> reachability.state.value[slotId] }
 
     // Dedicated URGENT_AUDIO thread so edge-burst resends aren't jittered by the shared Default
@@ -120,13 +122,24 @@ class PadTouchpadCapture(
         resendThread = null
     }
 
+    fun needsCapture(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && shouldCapture(routes, focused)
+
     private fun apply() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val external = externalCaptureArbiter
         if (shouldCapture(routes, focused)) {
-            if (!rootView.hasPointerCapture()) rootView.requestPointerCapture()
+            if (external != null) {
+                external.invoke()
+            } else if (!rootView.hasPointerCapture()) {
+                rootView.requestPointerCapture()
+            }
             startResend()
         } else {
-            if (rootView.hasPointerCapture()) rootView.releasePointerCapture()
+            if (external != null) {
+                external.invoke()
+            } else if (rootView.hasPointerCapture()) {
+                rootView.releasePointerCapture()
+            }
             // The lift is a final frame like any other, and the resend loop
             // is what heals a lost one: it keeps ticking until the burst has
             // gone out and forgets the slot itself (resendDue). Stopping it

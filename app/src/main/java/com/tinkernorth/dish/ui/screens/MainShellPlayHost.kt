@@ -145,38 +145,24 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
     val activePairing by remember(sources.controller) { sources.controller.activePairing }
         .collectAsStateWithLifecycle(initialValue = initialPairing)
     val detailInput = rememberPcScreenAndSoundInput(sources, connUi, animatedConnectionId, scrollToScreenAndSoundToken)
-    val streamDeps = LocalMainShellStreamDeps.current
-    val perPcMap =
-        streamDeps
-            ?.streamSettings
-            ?.perPcOverrides
-            ?.collectAsStateWithLifecycle()
-            ?.value
-            .orEmpty()
-    val panel =
-        streamDeps
-            ?.streamSettings
-            ?.panelState
-            ?.collectAsStateWithLifecycle()
-            ?.value
-    val qualitySummary =
-        remember(context, animatedConnectionId, perPcMap, panel) {
-            if (animatedConnectionId == null || panel == null) {
-                null
-            } else {
-                formatPcStreamQualitySummary(context, perPcMap[animatedConnectionId], formatAutoDisplaySummary(context, panel))
-            }
+    val qualitySummary = rememberPcQualitySummary(context, animatedConnectionId)
+    val macAvailable =
+        remember(animatedConnectionId, sources.viewModels.connections) {
+            animatedConnectionId != null && sources.viewModels.connections.rememberedMacFor(animatedConnectionId) != null
         }
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput, activePairing, qualitySummary) {
-            val base =
-                animatedConnectionId?.let {
-                    pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTv)
-                }
-            val withScreen = if (base != null && detailInput != null) base.withScreenAndSound(context, detailInput) else base
-            withScreen
-                ?.withActivePairingPin(activePairing)
-                ?.let { detail -> if (qualitySummary != null) detail.copy(streamQualitySummary = qualitySummary) else detail }
+        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput, activePairing, qualitySummary, macAvailable) {
+            assembleSelectedPcDetailUi(
+                context = context,
+                connUi = connUi,
+                connectionId = animatedConnectionId,
+                canPinShortcut = canPinShortcut,
+                isTv = isTv,
+                detailInput = detailInput,
+                activePairing = activePairing,
+                qualitySummary = qualitySummary,
+                macAvailable = macAvailable,
+            )
         }
     if (selectedPcDetail == null) {
         EmptyDetailPane()
@@ -191,6 +177,60 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
             },
         )
     }
+}
+
+@Composable
+private fun rememberPcQualitySummary(
+    context: Context,
+    connectionId: String?,
+): String? {
+    val streamDeps = LocalMainShellStreamDeps.current
+    val perPcMap =
+        streamDeps
+            ?.streamSettings
+            ?.perPcOverrides
+            ?.collectAsStateWithLifecycle()
+            ?.value
+            .orEmpty()
+    val panel =
+        streamDeps
+            ?.streamSettings
+            ?.panelState
+            ?.collectAsStateWithLifecycle()
+            ?.value
+    return remember(context, connectionId, perPcMap, panel) {
+        if (connectionId == null || panel == null) {
+            null
+        } else {
+            formatPcStreamQualitySummary(context, perPcMap[connectionId], formatAutoDisplaySummary(context, panel))
+        }
+    }
+}
+
+private fun assembleSelectedPcDetailUi(
+    context: Context,
+    connUi: ConnectionsUiState,
+    connectionId: String?,
+    canPinShortcut: Boolean,
+    isTv: Boolean,
+    detailInput: PcScreenAndSoundInput?,
+    activePairing: ActivePairingState?,
+    qualitySummary: String?,
+    macAvailable: Boolean,
+): PcDetailUi? {
+    val base = connectionId?.let { pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTv) }
+    val withScreen = if (base != null && detailInput != null) base.withScreenAndSound(context, detailInput) else base
+    val isOfflineSat = detailInput != null && base?.canDisconnect != true
+    val isOnlineSat = detailInput?.screen?.grant?.granted == true && base?.canDisconnect == true
+    return withScreen
+        ?.withActivePairingPin(activePairing)
+        ?.let { detail ->
+            detail.copy(
+                streamQualitySummary = qualitySummary ?: detail.streamQualitySummary,
+                canWakePc = isOfflineSat && macAvailable,
+                canSleepPc = isOnlineSat,
+            )
+        }
 }
 
 @Composable

@@ -145,18 +145,18 @@ class PlaySurfaceVideoPlayerOverlayTest : DirectPadDeviceTest() {
         instrumentation.runOnMainSync { playActivity.findViewById<View>(R.id.pictureFrame).performClick() }
         assertTrue("Overlay should open", await { isPlayViewVisible(instrumentation, playActivity, R.id.playCommandOverlay) })
         instrumentation.runOnMainSync { playActivity.findViewById<View>(R.id.btnPlayActionControls).performClick() }
-        clickUiLabelForTest(instrumentation, context, context.getString(R.string.dish_gamepad))
-        instrumentation.runOnMainSync { playActivity.findViewById<View>(R.id.btnPlayActionResume).performClick() }
+        clickUiLabelForTest(instrumentation, context, context.getString(R.string.play_mode_gamepad))
         assertTrue(
-            "Gamepad layer should activate and reveal quiet top summon handle",
+            "Gamepad layer should activate while legacy XML summon handle stays hidden under Compose Quick-Pill",
             await {
                 isPlayViewVisible(instrumentation, playActivity, R.id.playGamepadLayer) &&
-                    isPlayViewVisible(instrumentation, playActivity, R.id.playSummonHandle)
+                    !isPlayViewVisible(instrumentation, playActivity, R.id.playSummonHandle)
             },
         )
-        instrumentation.runOnMainSync { playActivity.findViewById<View>(R.id.playSummonHandle).performClick() }
+        clickUiLabelForTest(instrumentation, context, context.getString(R.string.play_overlay_summon_handle))
+        clickUiLabelForTest(instrumentation, context, context.getString(R.string.dish_more))
         assertTrue(
-            "Top summon handle should open Command Overlay while touch pad is active",
+            "Quick-Pill More chip should open Command Overlay while touch pad is active",
             await { isPlayViewVisible(instrumentation, playActivity, R.id.playCommandOverlay) },
         )
         instrumentation.runOnMainSync { playActivity.onBackPressedDispatcher.onBackPressed() }

@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.DishPlatformPolicy
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.source.store.DimTimeout
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
@@ -329,6 +330,7 @@ private fun LazyListScope.settingsSectionsForPlatform(
     onIntent: (SettingsIntent) -> Unit,
     tvFirstControlFocusRequester: FocusRequester? = null,
 ) {
+    val policy = if (isTv) DishPlatformPolicy.Television else DishPlatformPolicy.Phone
     if (showTitle || headerAccessory != null) {
         item(key = "title", contentType = "settings_title") { SettingsHeaderRow(showTitle, compactHeight, headerAccessory) }
     }
@@ -355,48 +357,57 @@ private fun LazyListScope.settingsSectionsForPlatform(
             onIntent = onIntent,
         )
     }
-    if (!isTv) settingsNonTvCoreSections(ui = ui, onIntent = onIntent)
-    settingsLowerSections(ui = ui, isTv = isTv, onIntent = onIntent)
+    settingsPolicyCoreSections(ui = ui, policy = policy, onIntent = onIntent)
+    settingsLowerSections(ui = ui, policy = policy, onIntent = onIntent)
 }
 
-private fun LazyListScope.settingsNonTvCoreSections(
+private fun LazyListScope.settingsPolicyCoreSections(
     ui: SettingsScreenUi,
+    policy: DishPlatformPolicy,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    item(key = "s3_forwarded", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_forwarded_features) }
-    item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") {
-        SettingsForwardedFeaturesCard(
-            ui.globalFeatures,
-            ui.anyPadHasMotion,
-            ui.anyPadHasRumble,
-            ui.anyPadHasTouchpad,
-            ui.anyPadHasLightBar,
-            onIntent,
-        )
+    if (policy.showsForwardedFeaturesSettings) {
+        item(key = "s3_forwarded", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_forwarded_features) }
+        item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") {
+            SettingsForwardedFeaturesCard(
+                ui.globalFeatures,
+                ui.anyPadHasMotion,
+                ui.anyPadHasRumble,
+                ui.anyPadHasTouchpad,
+                ui.anyPadHasLightBar,
+                onIntent,
+            )
+        }
     }
-    item(key = "s4_power", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_power_screen) }
-    item(key = "s4_dim_card", contentType = "settings_filter_chips_card") {
-        SettingsPowerDimCard(ui.dimTimeout, DishCardGroupPosition.TOP, onIntent)
+    if (policy.showsPowerAndScreenSettings) {
+        item(key = "s4_power", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_power_screen) }
+        item(key = "s4_dim_card", contentType = "settings_filter_chips_card") {
+            SettingsPowerDimCard(ui.dimTimeout, DishCardGroupPosition.TOP, onIntent)
+        }
+        item(key = "s4_leave_card", contentType = "settings_chip_card") {
+            SettingsPowerLeaveCard(ui.leaveBehavior, ui.canFloatTile, ui.leaveDetailText, DishCardGroupPosition.BOTTOM, onIntent)
+        }
     }
-    item(key = "s4_leave_card", contentType = "settings_chip_card") {
-        SettingsPowerLeaveCard(ui.leaveBehavior, ui.canFloatTile, ui.leaveDetailText, DishCardGroupPosition.BOTTOM, onIntent)
+    if (policy.showsPlatformAndInputSettings) {
+        item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
+        item(key = "s5_platform_card", contentType = "settings_platform_card") { SettingsPlatformSection(ui.usbPreferences, onIntent) }
     }
-    item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
-    item(key = "s5_platform_card", contentType = "settings_platform_card") { SettingsPlatformSection(ui.usbPreferences, onIntent) }
 }
 
 private fun LazyListScope.settingsLowerSections(
     ui: SettingsScreenUi,
-    isTv: Boolean,
+    policy: DishPlatformPolicy,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    if (!isTv || ui.appUpdatesSupported) {
-        val updatesHeader = if (isTv) R.string.settings_section_updates else R.string.settings_section_updates_and_db
+    val isTv = policy.isTelevision
+    if (policy.showsControllerDatabase || ui.appUpdatesSupported) {
+        val updatesHeader =
+            if (policy.showsControllerDatabase) R.string.settings_section_updates_and_db else R.string.settings_section_updates
         item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(updatesHeader) }
         if (ui.appUpdatesSupported) {
             item(key = "s6_app_update_card", contentType = "settings_switch_card") { SettingsAppUpdatesCardFromUi(ui, isTv, onIntent) }
         }
-        if (!isTv) {
+        if (policy.showsControllerDatabase) {
             item(key = "s6_controller_db_card", contentType = "settings_switch_card") { SettingsControllerDbCardFromUi(ui, onIntent) }
         }
     }

@@ -52,6 +52,35 @@
     <color name="dish_mic_chip_live">#FF9C271B</color>
     <color name="dish_art_scrim">#CC060818</color>
     <color name="dish_art_on_scrim">#FFE6ECFF</color>
+    <color name="dish_telemetry_hud_scrim">#EB060818</color>
+    <color name="dish_telemetry_hud_border">#FF6C7799</color>
+    <color name="dish_telemetry_hud_text">#FFE6ECFF</color>
+    <color name="dish_telemetry_hud_muted">#FF93A0C8</color>
+    <color name="dish_play_overlay_scrim">#AD000000</color>
+    <color name="dish_play_summon_handle">#47FFFFFF</color>
+    <color name="dish_art_top_scrim">#A6060818</color>
+    <color name="dish_pad_arrange_scrim">#2E000000</color>
+    <color name="dish_touch_cursor_reticle">#FF4FE3FF</color>
+    <color name="dish_pad_overlay_fill">#52060818</color>
+    <color name="dish_pad_overlay_stroke">#C7E6ECFF</color>
+    <color name="dish_pad_overlay_halo">#80000000</color>
+    <color name="dish_pad_overlay_active_fill">#664FE3FF</color>
+    <color name="dish_fallback_palette_0_start">#FF141B3A</color>
+    <color name="dish_fallback_palette_0_end">#FF0A0E22</color>
+    <color name="dish_fallback_palette_1_start">#FF0F2933</color>
+    <color name="dish_fallback_palette_1_end">#FF08161E</color>
+    <color name="dish_fallback_palette_2_start">#FF261738</color>
+    <color name="dish_fallback_palette_2_end">#FF120B1F</color>
+    <color name="dish_fallback_palette_3_start">#FF162442</color>
+    <color name="dish_fallback_palette_3_end">#FF0B1224</color>
+    <color name="dish_fallback_palette_4_start">#FF301E16</color>
+    <color name="dish_fallback_palette_4_end">#FF170E0B</color>
+    <color name="dish_fallback_palette_5_start">#FF122B22</color>
+    <color name="dish_fallback_palette_5_end">#FF091712</color>
+    <color name="dish_fallback_palette_6_start">#FF331622</color>
+    <color name="dish_fallback_palette_6_end">#FF180A11</color>
+    <color name="dish_fallback_palette_7_start">#FF1E2538</color>
+    <color name="dish_fallback_palette_7_end">#FF0F131F</color>
 
     <dimen name="dish_s0">0dp</dimen>
     <dimen name="dish_s1">2dp</dimen>
@@ -144,10 +173,20 @@
     <dimen name="dish_handheld_drawer_width">340dp</dimen>
     <dimen name="dish_desktop_inspector_width">340dp</dimen>
     <dimen name="dish_poster_card_min_width">156dp</dimen>
+    <dimen name="dish_tv_halo_gutter_android">16dp</dimen>
+    <dimen name="dish_tv_halo_gutter_apple">24dp</dimen>
+    <dimen name="dish_tv_poster_card_width_android">140dp</dimen>
+    <dimen name="dish_tv_launcher_card_width_android">224dp</dimen>
+    <dimen name="dish_tv_hero_card_min_width">280dp</dimen>
+    <dimen name="dish_touch_edge_safe_inset">24dp</dimen>
+    <dimen name="dish_touch_exclusion_max_height">200dp</dimen>
     <item name="dish_opacity_hover" format="float" type="dimen">0.08</item>
     <item name="dish_opacity_pressed" format="float" type="dimen">0.12</item>
     <item name="dish_opacity_dragged" format="float" type="dimen">0.16</item>
     <item name="dish_opacity_disabled" format="float" type="dimen">0.38</item>
+    <item name="dish_opacity_touch_overlay_default" format="float" type="dimen">0.4</item>
+    <item name="dish_opacity_touch_overlay_active" format="float" type="dimen">0.75</item>
+    <item name="dish_opacity_touch_pill_idle" format="float" type="dimen">0.24</item>
     <item name="dish_press_scale" format="float" type="dimen">0.97</item>
     <item name="dish_tv_focus_scale" format="float" type="dimen">1.07</item>
     <item name="dish_handheld_focus_scale" format="float" type="dimen">1.04</item>

@@ -21,6 +21,7 @@ import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.databinding.ActivityConnectionsBinding
+import com.tinkernorth.dish.repository.AppArtRepository
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
 import com.tinkernorth.dish.source.connection.ConnectionEvent
@@ -34,6 +35,7 @@ import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.requestPinPcShortcut
+import com.tinkernorth.dish.ui.common.AppArtLoader
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
@@ -79,6 +81,8 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     @Inject lateinit var foregroundDiscovery: ForegroundDiscoveryCoordinator
 
     @Inject lateinit var blockerFeed: ConnectionsBlockerFeed
+
+    @Inject lateinit var appArtRepository: AppArtRepository
 
     private lateinit var binding: ActivityConnectionsBinding
     private val viewModel: ConnectionsViewModel by viewModels()
@@ -147,6 +151,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 
     private fun installComposeContent() {
         val actions = ConnectionsComposeActions(this)
+        val artLoader = AppArtLoader(appArtRepository)
         binding.composeConnections.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         binding.composeConnections.setContent {
             ConnectionsActivityComposeBody(
@@ -157,6 +162,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
                 deviceNameStore = deviceNameStore,
                 themePreferenceStore = themePreferenceStore,
                 actions = actions,
+                appArtLoader = artLoader,
             )
         }
     }

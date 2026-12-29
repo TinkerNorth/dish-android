@@ -83,6 +83,7 @@ class MoonlightConnection(
     host: MoonlightHost,
     private val scope: CoroutineScope,
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher,
+    private val onVideoActiveChanged: (() -> Unit)? = null,
 ) : TelemetrySink {
     private val _host = MutableStateFlow(host)
     val host: StateFlow<MoonlightHost> = _host.asStateFlow()
@@ -122,6 +123,8 @@ class MoonlightConnection(
 
     @Volatile var activeVideo: StreamVideo? = null
         private set
+
+    val isSoundEnabled: Boolean get() = pendingSoundOn
 
     @Volatile private var pendingSurface: Surface? = null
 
@@ -286,6 +289,7 @@ class MoonlightConnection(
         mediaViewer?.let { old -> bestEffort(old::close) }
         mediaViewer = viewer
         activeVideo = video
+        onVideoActiveChanged?.invoke()
         viewer.setSound(pendingSoundOn)
         viewer.setPicturePacing(pendingPacingCode)
         pendingSurface?.let(viewer::setSurface)
@@ -299,6 +303,7 @@ class MoonlightConnection(
     fun stopMediaViewer() {
         pendingSurface = null
         activeVideo = null
+        onVideoActiveChanged?.invoke()
         val viewer = mediaViewer
         mediaViewer = null
         if (viewer != null) {
@@ -718,6 +723,7 @@ class MoonlightConnection(
         pinger?.close()
         pinger = null
         activeVideo = null
+        onVideoActiveChanged?.invoke()
         mediaViewer?.let { v -> bestEffort(v::close) }
         mediaViewer = null
         session?.let { s -> scope.launch(ioDispatcher) { bestEffort { s.stop() } } }

@@ -4,7 +4,9 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,12 +31,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishApplyOverlay
 import com.tinkernorth.dish.ui.kit.DishCard
@@ -47,9 +53,14 @@ import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishReject
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.rememberTvBringIntoViewSpec
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -75,6 +86,7 @@ fun EditBindingScreen(
     var confirmStreamingUnbind by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    val isTv = LocalIsTelevision.current
     val listState = remember(ui.slotId) { LazyListState() }
     val requestLeave = { handleLeaveEditBinding(isDirty = ui.isDirty, onPromptDiscard = { confirmDiscard = true }, onLeave = onBack) }
     LaunchedEffect(ui.applyErrorMessage) {
@@ -83,7 +95,7 @@ fun EditBindingScreen(
     BackHandler(enabled = ui.applyingMessage != null) { onIntent(EditBindingIntent.CancelApply) }
 
     DishPredictiveBackContainer(
-        enabled = (showBackButton || ui.isDirty) && ui.applyingMessage == null,
+        enabled = (showBackButton || isTv || ui.isDirty) && ui.applyingMessage == null,
         resist = ui.isDirty,
         onBack = requestLeave,
         modifier = modifier.fillMaxSize(),
@@ -122,6 +134,7 @@ private fun EditBindingScaffoldBody(
     onIntent: (EditBindingIntent) -> Unit,
     onRequestStreamingUnbind: () -> Unit,
 ) {
+    val isTv = LocalIsTelevision.current
     val titleRes = if (ui.isBound) R.string.edit_binding_title else R.string.edit_binding_new_title
     val subtitle =
         if (ui.isBound && !ui.boundHostLabel.isNullOrBlank()) {
@@ -132,24 +145,18 @@ private fun EditBindingScaffoldBody(
     Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                DishOverlayDetailTopAppBarContainer(
+                EditBindingContentPane(
+                    ui = ui,
+                    listState = listState,
+                    isTv = isTv,
                     title = stringResource(id = titleRes),
                     subtitle = subtitle,
                     showBackButton = showBackButton,
-                    backDescription = stringResource(id = R.string.action_back),
-                    onBack = onRequestLeave,
-                    resetKey = ui.slotId,
-                    actions = { EditBindingStatusAction(ui = ui) },
-                ) { topBarPadding ->
-                    EditBindingBody(
-                        ui = ui,
-                        listState = listState,
-                        topBarPadding = topBarPadding,
-                        batteryBadge = batteryBadge,
-                        telemetryFooter = telemetryFooter,
-                        onIntent = onIntent,
-                    )
-                }
+                    batteryBadge = batteryBadge,
+                    telemetryFooter = telemetryFooter,
+                    onRequestLeave = onRequestLeave,
+                    onIntent = onIntent,
+                )
             }
             EditBindingFooter(
                 ui = ui,
@@ -170,50 +177,146 @@ private fun EditBindingScaffoldBody(
 }
 
 @Composable
+private fun EditBindingContentPane(
+    ui: EditBindingUi,
+    listState: LazyListState,
+    isTv: Boolean,
+    title: String,
+    subtitle: String,
+    showBackButton: Boolean,
+    batteryBadge: (@Composable () -> Unit)?,
+    telemetryFooter: (@Composable () -> Unit)?,
+    onRequestLeave: () -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
+) {
+    if (isTv) {
+        EditBindingBody(
+            ui = ui,
+            listState = listState,
+            topBarPadding = 0.dp,
+            tvHeaderTitle = title,
+            tvHeaderSubtitle = subtitle,
+            batteryBadge = batteryBadge,
+            telemetryFooter = telemetryFooter,
+            onIntent = onIntent,
+        )
+    } else {
+        DishOverlayDetailTopAppBarContainer(
+            title = title,
+            subtitle = subtitle,
+            showBackButton = showBackButton,
+            backDescription = stringResource(id = R.string.action_back),
+            onBack = onRequestLeave,
+            resetKey = ui.slotId,
+            actions = { EditBindingStatusAction(ui = ui) },
+        ) { topBarPadding ->
+            EditBindingBody(
+                ui = ui,
+                listState = listState,
+                topBarPadding = topBarPadding,
+                tvHeaderTitle = null,
+                tvHeaderSubtitle = null,
+                batteryBadge = batteryBadge,
+                telemetryFooter = telemetryFooter,
+                onIntent = onIntent,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+@Composable
 private fun EditBindingBody(
     ui: EditBindingUi,
     listState: LazyListState,
     topBarPadding: Dp,
+    tvHeaderTitle: String?,
+    tvHeaderSubtitle: String?,
     batteryBadge: (@Composable () -> Unit)?,
     telemetryFooter: (@Composable () -> Unit)?,
     onIntent: (EditBindingIntent) -> Unit,
 ) {
-    LazyColumn(
-        state = listState,
-        contentPadding =
+    val isTv = LocalIsTelevision.current
+    val contentPadding =
+        if (isTv) {
+            PaddingValues(
+                start = TV_HALO_GUTTER,
+                top = TV_SAFE_VERTICAL,
+                end = TV_SAFE_HORIZONTAL,
+                bottom = DishSpace.s6,
+            )
+        } else {
             PaddingValues(
                 start = DishSpace.s8,
                 top = topBarPadding + DishSpace.s6,
                 end = DishSpace.s8,
                 bottom = DishSpace.s6,
-            ),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
-        modifier = Modifier.fillMaxSize(),
+            )
+        }
+    val listModifier = if (isTv) Modifier.fillMaxSize().focusRestorer() else Modifier.fillMaxSize()
+    val listContent: @Composable () -> Unit = {
+        LazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
+            modifier = listModifier,
+        ) {
+            if (isTv && tvHeaderTitle != null) {
+                item(key = "tv_binding_header", contentType = "tv_header") {
+                    EditBindingTvHeader(ui = ui, title = tvHeaderTitle, subtitle = tvHeaderSubtitle)
+                }
+            }
+            if (ui.applyErrorMessage != null) {
+                item(key = "apply_error", contentType = "error_banner") {
+                    DishErrorBanner(
+                        message = ui.applyErrorMessage,
+                        actionLabel = stringResource(id = R.string.dish_try_again),
+                        onAction = { onIntent(EditBindingIntent.ApplyBinding) },
+                    )
+                }
+            }
+            item(key = "controller_header", contentType = "edit_binding_header") {
+                EditBindingControllerHeaderCard(ui = ui, batteryBadge = batteryBadge, onIntent = onIntent)
+            }
+            if (!ui.controllerPresent) {
+                item(key = "gone_banner", contentType = "gone_banner") { EditBindingGoneBannerCard(ui = ui) }
+            } else {
+                editBindingDraftItems(ui = ui, isTv = isTv, telemetryFooter = telemetryFooter, onIntent = onIntent)
+            }
+        }
+    }
+    if (isTv) {
+        val bringIntoViewSpec = rememberTvBringIntoViewSpec()
+        CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) { listContent() }
+    } else {
+        listContent()
+    }
+}
+
+@Composable
+private fun EditBindingTvHeader(
+    ui: EditBindingUi,
+    title: String,
+    subtitle: String?,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        if (ui.applyErrorMessage != null) {
-            item(key = "apply_error", contentType = "error_banner") {
-                DishErrorBanner(
-                    message = ui.applyErrorMessage,
-                    actionLabel = stringResource(id = R.string.dish_try_again),
-                    onAction = { onIntent(EditBindingIntent.ApplyBinding) },
-                )
+        Column(modifier = Modifier.weight(1f)) {
+            DishText(text = title, style = DishType.title, color = DishTheme.colors.onSurface)
+            if (!subtitle.isNullOrBlank()) {
+                DishText(text = subtitle, style = DishType.detail, color = DishTheme.colors.muted)
             }
         }
-        item(key = "controller_header", contentType = "edit_binding_header") {
-            EditBindingControllerHeaderCard(ui = ui, batteryBadge = batteryBadge, onIntent = onIntent)
-        }
-        if (!ui.controllerPresent) {
-            item(key = "gone_banner", contentType = "gone_banner") {
-                EditBindingGoneBannerCard(ui = ui)
-            }
-        } else {
-            editBindingDraftItems(ui = ui, telemetryFooter = telemetryFooter, onIntent = onIntent)
-        }
+        EditBindingStatusAction(ui = ui)
     }
 }
 
 private fun LazyListScope.editBindingDraftItems(
     ui: EditBindingUi,
+    isTv: Boolean,
     telemetryFooter: (@Composable () -> Unit)?,
     onIntent: (EditBindingIntent) -> Unit,
 ) {
@@ -238,11 +341,11 @@ private fun LazyListScope.editBindingDraftItems(
     item(key = "feature_preview", contentType = "feature_preview_section") {
         UnifiedFeaturePreviewSection(ui = ui, onIntent = onIntent)
     }
-    val hasPlayAction = ui.canOpenGamepad || ui.canOpenTouchpad
+    val hasPlayAction = !isTv && (ui.canOpenGamepad || ui.canOpenTouchpad)
     val hasTelemetry = ui.liveSlotFact != null || telemetryFooter != null
     if (ui.isBound && (hasPlayAction || hasTelemetry)) {
         item(key = "live_play_and_telemetry", contentType = "live_binding_card") {
-            EditBindingLiveCard(ui = ui, telemetryFooter = telemetryFooter, onIntent = onIntent)
+            EditBindingLiveCard(ui = ui, isTv = isTv, telemetryFooter = telemetryFooter, onIntent = onIntent)
         }
     }
 }
@@ -302,6 +405,7 @@ private fun EditBindingControllerHeaderCard(
 @Composable
 private fun EditBindingLiveCard(
     ui: EditBindingUi,
+    isTv: Boolean,
     telemetryFooter: (@Composable () -> Unit)?,
     onIntent: (EditBindingIntent) -> Unit,
 ) {
@@ -315,7 +419,7 @@ private fun EditBindingLiveCard(
             DishText(text = description, style = DishType.detail, color = DishTheme.colors.onSurface)
         }
         telemetryFooter?.invoke()
-        if (ui.canOpenGamepad || ui.canOpenTouchpad) {
+        if (!isTv && (ui.canOpenGamepad || ui.canOpenTouchpad)) {
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishWrapRow(horizontalSpacing = DishSpace.s3, verticalSpacing = DishSpace.s3) {
                 if (ui.canOpenGamepad) {

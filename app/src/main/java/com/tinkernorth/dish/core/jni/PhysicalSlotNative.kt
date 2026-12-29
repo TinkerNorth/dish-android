@@ -87,4 +87,21 @@ object PhysicalSlotNative {
 
     // JSON snapshot of a device's wire-facing input state; empty string for an unknown device.
     external fun deviceStateJson(deviceId: Int): String
+
+    // Unified Play-surface chord interception & Desktop Mode suppression across USB-Direct + Framework.
+    external fun setPlayInterceptFlags(
+        active: Boolean,
+        desktopMode: Boolean,
+        overlayOpen: Boolean,
+    )
+
+    // Polls lock-free chord timers and expired Start tap pulses; returns CHORD_EVENT_* bitmask.
+    external fun pollPlayChordAndTimers(nowNs: Long): Int
+
+    // Reads latest Desktop Mode physical pad snapshot into caller-owned IntArray(7) (0 allocs):
+    // [wButtons, bLT, bRT, sLX, sLY, sRX, sRY].
+    external fun readDesktopPadSnapshot(out7: IntArray): Boolean
 }
+
+const val NATIVE_CHORD_EVENT_OVERLAY = 1 shl 0
+const val NATIVE_CHORD_EVENT_TOGGLE_MODE = 1 shl 1

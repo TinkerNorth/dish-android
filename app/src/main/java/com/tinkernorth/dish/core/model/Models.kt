@@ -48,6 +48,8 @@ val DiscoveredServer.stableKey: String
 data class PairResponse(
     val ok: Boolean = false,
     val error: String? = null,
+    val code: String? = null,
+    val retryAfterSec: Int? = null,
     val sharedKey: String? = null,
     // 409 protocol rejection echo: the ONE version this satellite speaks.
     val supported: Int = 0,

@@ -228,4 +228,15 @@
     <dimen name="play_overlay_bar_padding_v">@dimen/size_8</dimen>
     <dimen name="play_overlay_action_padding_h">@dimen/size_16</dimen>
     <dimen name="play_overlay_action_padding_v">@dimen/size_10</dimen>
+
+    <!-- D-106 Play surface translucent controls, screen-as-mouse, IME proxy & <=200dp gesture exclusion -->
+    <dimen name="ime_proxy_size">1dp</dimen>
+    <dimen name="play_touch_tap_slop">8dp</dimen>
+    <dimen name="play_touch_scroll_unit">12dp</dimen>
+    <dimen name="play_touch_pinch_slop">12dp</dimen>
+    <dimen name="play_touch_swipe_down">40dp</dimen>
+    <dimen name="play_touch_bezel_guard">16dp</dimen>
+    <dimen name="play_touch_dp_unit">1dp</dimen>
+    <dimen name="play_gesture_exclusion_edge">32dp</dimen>
+    <dimen name="play_gesture_exclusion_max_budget">200dp</dimen>
 </resources>

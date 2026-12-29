@@ -189,3 +189,133 @@ TEST(Protocol7Wire, Gf256XorAndUnrolledAddScaledMatchScalar) {
     EXPECT_EQ(dstXor, refXor);
     EXPECT_EQ(dstMul, refMul);
 }
+
+TEST(Protocol7Wire, MatchesAll11CanonicalCrossRepoGoldenHexVectors) {
+    auto frameInner = [](uint16_t msgType, const uint8_t* payload, size_t len) {
+        std::vector<uint8_t> out(dish_wire::INNER_HEADER_BYTES + len);
+        dish_bits::storeBe16(out.data(), msgType);
+        dish_bits::storeBe16(out.data() + 2, static_cast<uint16_t>(len));
+        for (size_t i = 0; i < len; ++i) out[4 + i] = payload[i];
+        return out;
+    };
+
+    // 1. 0x0019 MSG_KEYBOARD (14 B)
+    uint8_t kb[dish_wire::KEYBOARD_PAYLOAD_BYTES]{};
+    dish_wire::encodeKeyboardPayload(kb, 0x0006, 0x01, 0x01, 42, 0x01020304U);
+    EXPECT_EQ(frameInner(dish_wire::MSG_KEYBOARD, kb, sizeof(kb)),
+              (std::vector<uint8_t>{0x00, 0x19, 0x00, 0x0A, 0x06, 0x00, 0x01, 0x01, 0x2A, 0x00,
+                                    0x04, 0x03, 0x02, 0x01}));
+
+    // 2. 0x001A MSG_TEXT (10 B)
+    uint8_t txt[16]{};
+    const uint8_t hi[2] = {'H', 'i'};
+    const size_t txtLen = dish_wire::encodeTextPayload(txt, 7, hi, sizeof(hi));
+    EXPECT_EQ(frameInner(dish_wire::MSG_TEXT, txt, txtLen),
+              (std::vector<uint8_t>{0x00, 0x1A, 0x00, 0x06, 0x07, 0x00, 0x02, 0x00, 0x48, 0x69}));
+
+    // 3. 0x001B MSG_POINTER_ABS (20 B)
+    uint8_t pAbs[dish_wire::POINTER_ABS_PAYLOAD_BYTES]{};
+    dish_wire::encodePointerAbsPayload(pAbs, 0x8000, 0x4000, 0x01, 0x07, -120, 60, 5, 100000U);
+    EXPECT_EQ(frameInner(dish_wire::MSG_POINTER_ABS, pAbs, sizeof(pAbs)),
+              (std::vector<uint8_t>{0x00, 0x1B, 0x00, 0x10, 0x00, 0x80, 0x00, 0x40, 0x01, 0x07,
+                                    0x88, 0xFF, 0x3C, 0x00, 0x05, 0x00, 0xA0, 0x86, 0x01, 0x00}));
+
+    // 4. 0x001C MSG_POINTER_REL (18 B)
+    uint8_t pRel[dish_wire::POINTER_REL_PAYLOAD_BYTES]{};
+    dish_wire::encodePointerRelPayload(pRel, -15, 24, 0x02, 0x03, 120, -60, 1000000U);
+    EXPECT_EQ(frameInner(dish_wire::MSG_POINTER_REL, pRel, sizeof(pRel)),
+              (std::vector<uint8_t>{0x00, 0x1C, 0x00, 0x0E, 0xF1, 0xFF, 0x18, 0x00, 0x02, 0x03,
+                                    0x78, 0x00, 0xC4, 0xFF, 0x40, 0x42, 0x0F, 0x00}));
+
+    // 5. 0x001D MSG_TOUCH (22 B)
+    uint8_t touch[32]{};
+    dish_wire::TouchContactWire tc{};
+    tc.pointerId = 1;
+    tc.eventType = 1;
+    tc.rotationDeg = 0xFF;
+    tc.normX = 0x4000;
+    tc.normY = 0x8000;
+    tc.pressure = 0xFFFF;
+    tc.contactRadius = 20;
+    const size_t touchLen = dish_wire::encodeTouchPayload(touch, 0x00, &tc, 1);
+    EXPECT_EQ(frameInner(dish_wire::MSG_TOUCH, touch, touchLen),
+              (std::vector<uint8_t>{0x00, 0x1D, 0x00, 0x12, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00,
+                                    0x00, 0x00, 0x01, 0xFF, 0x00, 0x40, 0x00, 0x80, 0xFF, 0xFF,
+                                    0x14, 0x00}));
+
+    // 6. 0x001E MSG_PEN (22 B)
+    uint8_t pen[dish_wire::PEN_PAYLOAD_BYTES]{};
+    dish_wire::encodePenPayload(pen, 2, 0x11, 0x2000, 0x6000, 0x8000, -30, 45, 180, 1000U);
+    EXPECT_EQ(frameInner(dish_wire::MSG_PEN, pen, sizeof(pen)),
+              (std::vector<uint8_t>{0x00, 0x1E, 0x00, 0x12, 0x02, 0x11, 0x00, 0x20, 0x00, 0x60,
+                                    0x00, 0x80, 0xE2, 0xFF, 0x2D, 0x00, 0xB4, 0x00, 0xE8, 0x03,
+                                    0x00, 0x00}));
+
+    // 7. 0x001F MSG_CLIPBOARD (16 B)
+    uint8_t clip[32]{};
+    const uint8_t okBytes[2] = {'O', 'K'};
+    const size_t clipLen =
+        dish_wire::encodeClipboardPayload(clip, 0x11223344U, 0, 1, 0, 0, okBytes, sizeof(okBytes));
+    EXPECT_EQ(frameInner(dish_wire::MSG_CLIPBOARD, clip, clipLen),
+              (std::vector<uint8_t>{0x00, 0x1F, 0x00, 0x0C, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00,
+                                    0x00, 0x01, 0x00, 0x00, 0x4F, 0x4B}));
+
+    // 8. 0x0020 MSG_SESSION_MODE (12 B)
+    uint8_t sm[dish_wire::SESSION_MODE_PAYLOAD_BYTES]{};
+    dish_wire::encodeSessionModePayload(sm, dish_wire::SessionModePayload{1, 2, 3, 42U});
+    EXPECT_EQ(frameInner(dish_wire::MSG_SESSION_MODE, sm, sizeof(sm)),
+              (std::vector<uint8_t>{0x00, 0x20, 0x00, 0x08, 0x01, 0x02, 0x00, 0x03, 0x00, 0x00,
+                                    0x00, 0x2A}));
+
+    // 9. MediaKind::Cursor 0x07 Pos (12 B)
+    const std::array<uint8_t, 12> curPos{0x07, 0x01, 0x00, 0x03, 0x03, 0xC0,
+                                         0x02, 0x1C, 0x00, 0x00, 0x00, 0x00};
+    dish_screen::CursorHeader hPos{};
+    ASSERT_TRUE(dish_screen::decodeCursor(curPos.data(), curPos.size(), hPos));
+    EXPECT_TRUE(hPos.visible);
+    EXPECT_FALSE(hPos.hasShape);
+    EXPECT_FALSE(hPos.standardShape);
+    EXPECT_EQ(hPos.shapeGen, 3U);
+    EXPECT_EQ(hPos.x, 960);
+    EXPECT_EQ(hPos.y, 540);
+    EXPECT_EQ(hPos.hotspotX, 0U);
+    EXPECT_EQ(hPos.hotspotY, 0U);
+
+    // 10. MediaKind::Cursor 0x07 Std (13 B)
+    const std::array<uint8_t, 13> curStd{0x07, 0x05, 0x00, 0x04, 0xFF, 0xF6, 0x00,
+                                         0x14, 0x00, 0x04, 0x00, 0x08, 0x02};
+    dish_screen::CursorHeader hStd{};
+    ASSERT_TRUE(dish_screen::decodeCursor(curStd.data(), curStd.size(), hStd));
+    EXPECT_TRUE(hStd.visible);
+    EXPECT_FALSE(hStd.hasShape);
+    EXPECT_TRUE(hStd.standardShape);
+    EXPECT_EQ(hStd.shapeGen, 4U);
+    EXPECT_EQ(hStd.x, -10);
+    EXPECT_EQ(hStd.y, 20);
+    EXPECT_EQ(hStd.hotspotX, 4U);
+    EXPECT_EQ(hStd.hotspotY, 8U);
+    EXPECT_EQ(hStd.standardShapeId, 2U);
+
+    // 11. MediaKind::Cursor 0x07 Shape (22 B)
+    const std::array<uint8_t, 22> curShape{0x07, 0x03, 0x00, 0x05, 0x00, 0x64, 0x00, 0xC8,
+                                           0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01,
+                                           0x00, 0x01, 0x4F, 0xE3, 0xFF, 0xFF};
+    dish_screen::CursorHeader hShape{};
+    ASSERT_TRUE(dish_screen::decodeCursor(curShape.data(), curShape.size(), hShape));
+    EXPECT_TRUE(hShape.visible);
+    EXPECT_TRUE(hShape.hasShape);
+    EXPECT_FALSE(hShape.standardShape);
+    EXPECT_EQ(hShape.shapeGen, 5U);
+    EXPECT_EQ(hShape.x, 100);
+    EXPECT_EQ(hShape.y, 200);
+    EXPECT_EQ(hShape.width, 1U);
+    EXPECT_EQ(hShape.height, 1U);
+    EXPECT_EQ(hShape.chunkIdx, 0U);
+    EXPECT_EQ(hShape.chunkTotal, 1U);
+    ASSERT_EQ(hShape.shapeLen, 4U);
+    ASSERT_NE(hShape.shapeBytes, nullptr);
+    EXPECT_EQ(hShape.shapeBytes[0], 0x4FU);
+    EXPECT_EQ(hShape.shapeBytes[1], 0xE3U);
+    EXPECT_EQ(hShape.shapeBytes[2], 0xFFU);
+    EXPECT_EQ(hShape.shapeBytes[3], 0xFFU);
+}

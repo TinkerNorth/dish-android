@@ -4,9 +4,13 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,10 +20,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -36,12 +42,18 @@ import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTwoPaneListDetailScaffold
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
+import com.tinkernorth.dish.ui.kit.rememberTvBringIntoViewSpec
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -69,7 +81,8 @@ fun ControllersScreen(
     onCardMenuAction: (String, String) -> Unit = { _, _ -> },
     batteryBadge: (@Composable (String) -> Unit)? = null,
 ) {
-    val twoPane = currentDishWindowMetrics().supportsTwoPane
+    val isTv = LocalIsTelevision.current
+    val twoPane = !isTv && currentDishWindowMetrics().supportsTwoPane
     val callbacks =
         ControllersListCallbacks(
             onAddController = onAddController,
@@ -180,8 +193,9 @@ private fun ControllersListPane(
     callbacks: ControllersListCallbacks,
     modifier: Modifier = Modifier,
 ) {
+    val isTv = LocalIsTelevision.current
     val metrics = currentDishWindowMetrics()
-    val useMediumTopBar = dishUsesMediumTopAppBar(metrics = metrics)
+    val useMediumTopBar = !isTv && dishUsesMediumTopAppBar(metrics = metrics)
     val title = stringResource(id = R.string.nav_controllers)
     if (useMediumTopBar) {
         DishMediumTopAppBarContainer(
@@ -236,50 +250,125 @@ private fun ControllersListContent(
     headerAccessory: (@Composable () -> Unit)?,
     callbacks: ControllersListCallbacks,
 ) {
+    val isTv = LocalIsTelevision.current
     val metrics = currentDishWindowMetrics()
     val reduceMotion = LocalDishReduceMotion.current
+    val contentPadding = rememberControllersContentPadding(isTv, metrics, useMediumTopBar)
+    val tvRows = remember(controllers, isTv) { if (isTv) controllers.chunked(2) else emptyList() }
+    val pivotSpec = rememberTvBringIntoViewSpec(parentFraction = 0.24f, haloMargin = TV_SAFE_VERTICAL)
+    val listBody: @Composable () -> Unit = {
+        LazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
+            modifier = if (isTv) Modifier.fillMaxSize().focusRestorer().focusGroup() else Modifier.fillMaxSize(),
+        ) {
+            controllersHeaderItem(
+                useMediumTopBar = useMediumTopBar,
+                title = title,
+                listState = listState,
+                compactHeight = metrics.isCompactHeight,
+                headerAccessory = headerAccessory,
+                onAddController = callbacks.onAddController,
+            )
+            controllersListBodyItems(
+                controllers = controllers,
+                tvRows = tvRows,
+                selectedSlotId = selectedSlotId,
+                showEmpty = showNoControllersEmpty || controllers.isEmpty(),
+                isTv = isTv,
+                reduceMotion = reduceMotion,
+                callbacks = callbacks,
+            )
+        }
+    }
+    if (isTv) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides pivotSpec, content = listBody)
+    } else {
+        listBody()
+    }
+}
+
+@Composable
+private fun rememberControllersContentPadding(
+    isTv: Boolean,
+    metrics: com.tinkernorth.dish.ui.kit.DishWindowMetrics,
+    useMediumTopBar: Boolean,
+): PaddingValues {
+    if (isTv) {
+        return PaddingValues(start = TV_HALO_GUTTER, top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL, bottom = TV_SAFE_VERTICAL)
+    }
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
-    val contentPadding =
-        rememberDishClearedContentPadding(
-            start = metrics.listPanePageInset,
-            top = if (useMediumTopBar) 0.dp else verticalPad,
-            end = metrics.listPanePageInset,
-            baseBottom = verticalPad,
-        )
-    LazyColumn(
-        state = listState,
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        if (useMediumTopBar) {
-            item(key = "expanded_title", contentType = "expanded_title") {
-                DishCollapsingExpandedTitle(title = title, listState = listState)
-            }
-        } else {
-            item(key = "hdr", contentType = "controllers_header") {
-                ControllersHeaderRow(metrics.isCompactHeight, headerAccessory, callbacks.onAddController)
+    return rememberDishClearedContentPadding(
+        start = metrics.listPanePageInset,
+        top = if (useMediumTopBar) 0.dp else verticalPad,
+        end = metrics.listPanePageInset,
+        baseBottom = verticalPad,
+    )
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.controllersHeaderItem(
+    useMediumTopBar: Boolean,
+    title: String,
+    listState: LazyListState,
+    compactHeight: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
+    onAddController: () -> Unit,
+) {
+    if (useMediumTopBar) {
+        item(key = "expanded_title", contentType = "expanded_title") {
+            DishCollapsingExpandedTitle(title = title, listState = listState)
+        }
+    } else {
+        item(key = "hdr", contentType = "controllers_header") {
+            ControllersHeaderRow(compactHeight, headerAccessory, onAddController)
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.controllersListBodyItems(
+    controllers: DishList<DishControllerCardUi>,
+    tvRows: List<List<DishControllerCardUi>>,
+    selectedSlotId: String?,
+    showEmpty: Boolean,
+    isTv: Boolean,
+    reduceMotion: Boolean,
+    callbacks: ControllersListCallbacks,
+) {
+    if (showEmpty) {
+        item(key = "empty", contentType = "empty_card") {
+            DishEmptyCard(
+                iconRes = R.drawable.ic_gamepad,
+                title = stringResource(id = R.string.dish_no_controllers_yet),
+                body = stringResource(id = R.string.dish_wired_bluetooth_or_on_screen),
+                actionLabel = stringResource(id = R.string.dish_add_a_controller),
+                onAction = callbacks.onAddController,
+                modifier = if (isTv) Modifier.tvLeftEdgeOpensDrawer() else Modifier,
+            )
+        }
+    } else if (isTv) {
+        items(items = tvRows, key = { row -> "tv_ctrl_${row.first().id}" }, contentType = { "tv_ctrl_row" }) { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(DishSpace.s6), modifier = Modifier.fillMaxWidth()) {
+                pair.forEachIndexed { index, card ->
+                    val edgeMod = if (index == 0) Modifier.tvLeftEdgeOpensDrawer() else Modifier
+                    ControllerCardListItem(
+                        card = card,
+                        selected = card.id == selectedSlotId,
+                        callbacks = callbacks.card,
+                        modifier = Modifier.weight(1f).then(edgeMod),
+                    )
+                }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
-        if (showNoControllersEmpty || controllers.isEmpty()) {
-            item(key = "empty", contentType = "empty_card") {
-                DishEmptyCard(
-                    iconRes = R.drawable.ic_gamepad,
-                    title = stringResource(id = R.string.dish_no_controllers_yet),
-                    body = stringResource(id = R.string.dish_wired_bluetooth_or_on_screen),
-                    actionLabel = stringResource(id = R.string.dish_add_a_controller),
-                    onAction = callbacks.onAddController,
-                )
-            }
-        } else {
-            items(items = controllers, key = { it.id }, contentType = { "controller_card" }) { card ->
-                ControllerCardListItem(
-                    card = card,
-                    selected = card.id == selectedSlotId,
-                    callbacks = callbacks.card,
-                    modifier = Modifier.dishAnimateItem(this, reduceMotion),
-                )
-            }
+    } else {
+        items(items = controllers, key = { it.id }, contentType = { "controller_card" }) { card ->
+            ControllerCardListItem(
+                card = card,
+                selected = card.id == selectedSlotId,
+                callbacks = callbacks.card,
+                modifier = Modifier.dishAnimateItem(this, reduceMotion),
+            )
         }
     }
 }

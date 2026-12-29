@@ -87,7 +87,18 @@ internal fun MainShellController.handleControllerAndBindingIntent(
             performUnbind(intent.slotId, mainUi)
         }
         ShellIntent.DismissContextUnbind -> navViewModel.update { it.copy(pendingContextUnbind = null) }
-        ShellIntent.AddController -> deps.nav.toSetupInput()
+        ShellIntent.AddController ->
+            if (deps.isTelevision) {
+                navViewModel.update { it.copy(showTvAddControllerDialog = true) }
+            } else {
+                deps.nav.toSetupInput()
+            }
+        ShellIntent.DismissTvAddControllerDialog ->
+            navViewModel.update { it.copy(showTvAddControllerDialog = false) }
+        ShellIntent.OpenTvBluetoothAccessoryPairing -> {
+            navViewModel.update { it.copy(showTvAddControllerDialog = false) }
+            deps.nav.openTvBluetoothAccessoryPairing()
+        }
         is ShellIntent.Detail -> handleDetailIntent(intent.slotId, intent.intent, mainUi)
         is ShellIntent.SetRemap -> deps.detailViewModel.setRemap(intent.slotId, intent.source, intent.target)
         is ShellIntent.ResetRemaps -> deps.detailViewModel.resetRemaps(intent.slotId)

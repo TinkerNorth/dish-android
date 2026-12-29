@@ -14,6 +14,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.core.model.DishPlatformPolicy
 import com.tinkernorth.dish.databinding.ActivityDiagnosticsBinding
 import com.tinkernorth.dish.databinding.DiagnosticsCardActionsBinding
 import com.tinkernorth.dish.source.controllerdb.ControllerDbStatus
@@ -65,7 +66,9 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
         binding.sectionLatency.labelSection.setText(R.string.diagnostics_section_latency)
         binding.sectionEvents.labelSection.setText(R.string.diagnostics_section_events)
         binding.btnCopyEvents.setOnClickListener { copyEventsToClipboard() }
-        if (isTelevision()) applyTvDiagnosticsOmissions()
+        if (!DishPlatformPolicy(isTelevision = isTelevision()).showsDiagnosticsControllersAndBench) {
+            applyDiagnosticsControllerOmissions()
+        }
 
         // Seed the switch synchronously BEFORE the listener exists: the collector below runs
         // async (onStart), so with profiling already on, its first emission would flip a live
@@ -97,7 +100,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
 
     // ── Radios ──────────────────────────────────────────────────────────────
 
-    private fun applyTvDiagnosticsOmissions() {
+    private fun applyDiagnosticsControllerOmissions() {
         binding.sectionControllerDb.root.visibility = View.GONE
         binding.containerControllerDb.visibility = View.GONE
         binding.btnControllerDbCheckNow.visibility = View.GONE
@@ -108,8 +111,9 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     }
 
     private fun renderRadios(overview: Overview) {
+        val showAllRadios = DishPlatformPolicy(isTelevision = isTelevision()).showsDiagnosticsControllersAndBench
         val specs =
-            if (isTelevision()) {
+            if (!showAllRadios) {
                 listOf(
                     DiagCardSpec(key = "wifi", title = getString(R.string.diagnostics_wifi), lines = wifiLines(overview.radios)),
                 )

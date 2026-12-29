@@ -36,7 +36,12 @@ const val DISH_PROTOCOL_MIN = 1
 // desktop/game mode messages 0x0019..0x0020 (keyboard, UTF-8 text, absolute/relative
 // pointer, multi-touch, pen, clipboard, session mode), AV1 + YUV 4:4:4 + 5.1/7.1 surround
 // Opus, hardware cursor standard shapes, and app artwork/library + host sleep endpoints.
-const val DISH_PROTOCOL_CURRENT = 7
+//
+// 8 adds multi-stream sessions (/api/screen/streams, /api/screen/displays,
+// /api/screen/streams/:id/input-policy, /api/screen/roster/panic-mute, /api/screen/overlay),
+// Cast capabilityTier & nativeDish deduplication, and clientFormFactor/clientPlatform identity
+// on PUT /api/connections.
+const val DISH_PROTOCOL_CURRENT = 8
 
 // v2 replaced the appended touchpad fields with the pointer frame that carries the
 // mouse buttons and the wheel, so extended mouse is exactly "the satellite is v2+".
@@ -50,6 +55,9 @@ const val DISH_PROTOCOL_SCREEN = 6
 
 // v7 adds desktop/game mode input messages (0x0019..0x0020), AV1, surround Opus and library art.
 const val DISH_PROTOCOL_V7 = 7
+
+// v8 adds multi-stream sessions, per-stream PATCH/DELETE, host roster, and Cast overlay control.
+const val DISH_PROTOCOL_V8 = 8
 
 // The Satellite release version that ships protocol 6 (screen, sound and apps), read by every
 // place that shows "Needs Satellite {v} or later". Set at release.

@@ -192,15 +192,27 @@ internal class SatellitePairingCoordinator(
     private fun parsePairReply(reply: HttpReply?): PairParse =
         when {
             reply == null || reply.unreachable -> PairParse.Failed(unreachableMessage(reply))
+            reply.status == HTTP_TOO_MANY_REQUESTS -> PairParse.Failed(parseRateLimitedPairingError(reply.body))
             reply.status == SatelliteProtocolNegotiator.HTTP_SERVICE_UNAVAILABLE ->
                 PairParse.Failed(ConnectionError.ServerBusy)
             reply.status == SatelliteProtocolNegotiator.HTTP_CONFLICT ->
                 PairParse.Failed(protocol.protocolRejectMessage(reply.body))
             else -> {
                 val decoded = runCatching { json.decodeFromString(PairResponse.serializer(), reply.body) }.getOrNull()
-                if (decoded == null) PairParse.Failed(ConnectionError.ServerUnreachable) else PairParse.Ready(decoded)
+                if (decoded == null) {
+                    PairParse.Failed(ConnectionError.ServerUnreachable)
+                } else if (decoded.error == ERROR_PIN_BURNED || decoded.code == CODE_PAKE_CONFIRM_FAILED) {
+                    PairParse.Failed(ConnectionError.PairingRateLimited(decoded.retryAfterSec?.takeIf { it > 0 }))
+                } else {
+                    PairParse.Ready(decoded)
+                }
             }
         }
+
+    private fun parseRateLimitedPairingError(body: String): ConnectionError {
+        val decoded = runCatching { json.decodeFromString(PairResponse.serializer(), body) }.getOrNull()
+        return ConnectionError.PairingRateLimited(decoded?.retryAfterSec?.takeIf { it > 0 })
+    }
 
     private suspend fun handleMissingKey(
         conn: SatelliteConnection,
@@ -237,5 +249,8 @@ internal class SatellitePairingCoordinator(
         // Matches the satellite's 2-minute pairing-request TTL. Stop waiting
         // once the request can no longer be accepted on the other side.
         const val APPROVAL_TIMEOUT_MS = 120_000L
+        const val HTTP_TOO_MANY_REQUESTS = 429
+        const val ERROR_PIN_BURNED = "pinBurned"
+        const val CODE_PAKE_CONFIRM_FAILED = "pakeConfirmFailed"
     }
 }

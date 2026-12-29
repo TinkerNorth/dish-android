@@ -5,9 +5,12 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
+import com.tinkernorth.dish.core.model.CastCapabilityTier
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.InputControlMode
+import com.tinkernorth.dish.core.model.NativeDishTvMatch
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ViewerStatus
@@ -44,6 +47,10 @@ data class PcDetailAppRowUi(
     val canClose: Boolean,
     val isCurrentPictureApp: Boolean,
     val enabled: Boolean = true,
+    val hostId: String = "",
+    val hasArt: Boolean = false,
+    val artEtag: String? = null,
+    val isLauncher: Boolean = false,
 )
 
 @Immutable
@@ -58,6 +65,9 @@ enum class PcDetailShowOnChoice {
 data class PcCastTargetUi(
     val id: String,
     val name: String,
+    val model: String = "",
+    val capabilityTier: CastCapabilityTier = CastCapabilityTier.UNKNOWN,
+    val nativeDish: NativeDishTvMatch? = null,
 )
 
 @Immutable
@@ -84,6 +94,7 @@ data class PcScreenAndSoundUi(
     val showOnPickerOpen: Boolean = false,
     val searchingTvs: Boolean = false,
     val castTargets: DishList<PcCastTargetUi> = emptyDishList(),
+    val pcName: String = "",
     val soundSupported: Boolean = true,
     val soundChoice: PcDetailSoundChoice = PcDetailSoundChoice.WITH_THE_SCREEN,
     val offerSoundThisPhone: Boolean = true,
@@ -92,6 +103,9 @@ data class PcScreenAndSoundUi(
     val hostPipelineSummary: String? = null,
     val hostPipelineSoftwareEncodingNote: String? = null,
     val pictureFigures: String? = null,
+    val activeRosterCount: Int = 0,
+    val isRosterAdmin: Boolean = false,
+    val selfInputMode: InputControlMode? = null,
 )
 
 internal data class HostPipelineDisplay(

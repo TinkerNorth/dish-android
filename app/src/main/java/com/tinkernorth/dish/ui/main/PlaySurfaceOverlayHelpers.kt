@@ -137,6 +137,8 @@ internal fun renderPlayOverlayActions(
         }
     binding.btnPlayActionTelemetry.setText(telemetryLabelRes)
     bindPlaySoundAction(activity, binding, spec.soundState)
+    binding.btnPlayActionMoveScreen.isVisible = PlayOverlayAction.MOVE_SCREEN in visibleActions
+    binding.btnPlayActionViewers.isVisible = PlayOverlayAction.VIEWERS in visibleActions
     binding.btnPlayActionQuality.isVisible = PlayOverlayAction.QUALITY in visibleActions
     binding.btnPlayActionMode.isVisible = PlayOverlayAction.MODE in visibleActions
     binding.btnPlayActionControls.isVisible = PlayOverlayAction.CONTROLS in visibleActions

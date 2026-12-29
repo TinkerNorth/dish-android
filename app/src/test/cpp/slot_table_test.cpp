@@ -819,3 +819,130 @@ TEST_F(Slots, AUrbCarriesTheTouchFramesRightButtonAndWheelOnAProtocol2Session) {
     EXPECT_EQ(inner->payload[17], 240 & 0xFF);
     EXPECT_EQ(inner->payload[18], 0);
 }
+
+namespace {
+std::atomic<uint64_t> g_testClockNs{1'000'000'000ULL};
+uint64_t readTestClockNs() noexcept { return g_testClockNs.load(std::memory_order_relaxed); }
+} // namespace
+
+TEST_F(Slots, PlayInterceptZeroLeakChordsAndStartTapPulseWorkOnUsbAndFramework) {
+    g_testClockNs.store(1'000'000'000ULL);
+    slots->setClockNsForTest(&readTestClockNs);
+    slots->prewarmDevice(1);
+    slots->prewarmDevice(2);
+    slots->bindSatellite(1, handle, 0);
+    slots->bindSatellite(2, handle, 1);
+    slots->setPlayInterceptFlags(/*active=*/true, /*desktopMode=*/false, /*overlayOpen=*/false);
+    (void)sentBytes();
+
+    // 1. Hold Start alone on USB-Direct: zero wire leak before 800 ms; fires TOGGLE_MODE at 800 ms.
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_START));
+    EXPECT_TRUE(sentButtons().empty());
+    EXPECT_EQ(slots->pollPlayChordAndTimers(1'799'000'000ULL), 0U);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(1'800'000'000ULL), dish_slots::CHORD_EVENT_TOGGLE_MODE);
+    // Releasing Start after hold fired must NOT emit a synthetic Start tap!
+    g_testClockNs.store(1'850'000'000ULL);
+    slots->applyUsbReport(1, buttons(0));
+    EXPECT_TRUE(sentButtons().empty());
+
+    // 2. Short Start tap (< 800 ms) on Framework pad: zero leak on DOWN, 40 ms synthetic pulse on UP.
+    g_testClockNs.store(2'000'000'000ULL);
+    ASSERT_TRUE(slots->applyFrameworkKey(2, gamepad::KC_BUTTON_START, gamepad::KEY_ACTION_DOWN));
+    EXPECT_TRUE(sentButtons().empty());
+    g_testClockNs.store(2'100'000'000ULL);
+    ASSERT_TRUE(slots->applyFrameworkKey(2, gamepad::KC_BUTTON_START, gamepad::KEY_ACTION_UP));
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{gamepad::XUSB_START}));
+    EXPECT_EQ(slots->pollPlayChordAndTimers(2'130'000'000ULL), 0U);
+    EXPECT_TRUE(sentButtons().empty());
+    EXPECT_EQ(slots->pollPlayChordAndTimers(2'145'000'000ULL), 0U);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0}));
+
+    // 3. Select+Start hold >= 600 ms on USB-Direct: zero leak, fires OVERLAY.
+    g_testClockNs.store(3'000'000'000ULL);
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_START | gamepad::XUSB_BACK));
+    EXPECT_TRUE(sentButtons().empty());
+    EXPECT_EQ(slots->pollPlayChordAndTimers(3'599'000'000ULL), 0U);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(3'600'000'000ULL), dish_slots::CHORD_EVENT_OVERLAY);
+    slots->applyUsbReport(1, buttons(0));
+
+    // 4. Instant 4-button chord (LB+RB+Select+Start) fires OVERLAY immediately without leaking Start/Back.
+    g_testClockNs.store(4'000'000'000ULL);
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_LB | gamepad::XUSB_RB | gamepad::XUSB_BACK |
+                                     gamepad::XUSB_START));
+    EXPECT_EQ(slots->pollPlayChordAndTimers(4'000'000'000ULL), dish_slots::CHORD_EVENT_OVERLAY);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{gamepad::XUSB_LB | gamepad::XUSB_RB}));
+    slots->setPlayInterceptFlags(false, false, false);
+}
+
+TEST_F(Slots, DesktopModeSuppressesGamepadWireAndPublishesSeqlockSnapshotForUsbAndFramework) {
+    g_testClockNs.store(5'000'000'000ULL);
+    slots->setClockNsForTest(&readTestClockNs);
+    slots->bindSatellite(1, handle, 0);
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_A));
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{gamepad::XUSB_A}));
+
+    // Entering Desktop Mode sends neutral once, then suppresses outbound gamepad wire reports.
+    slots->setPlayInterceptFlags(/*active=*/true, /*desktopMode=*/true, /*overlayOpen=*/false);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0}));
+
+    gamepad::DeviceState usb{};
+    usb.wButtons = gamepad::XUSB_A | gamepad::XUSB_B;
+    usb.bLT = 128;
+    usb.bRT = 200;
+    usb.sLX = 12000;
+    usb.sLY = -14000;
+    usb.sRX = 18000;
+    usb.sRY = -22000;
+    slots->applyUsbReport(1, usb);
+    EXPECT_TRUE(sentBytes().empty());
+
+    dish_slots::DesktopPadSnapshot snap{};
+    ASSERT_TRUE(slots->readDesktopPadSnapshot(snap));
+    EXPECT_EQ(snap.wButtons, static_cast<uint16_t>(gamepad::XUSB_A | gamepad::XUSB_B));
+    EXPECT_EQ(snap.bLT, 128U);
+    EXPECT_EQ(snap.bRT, 200U);
+    EXPECT_EQ(snap.sLX, 12000);
+    EXPECT_EQ(snap.sLY, -14000);
+    EXPECT_EQ(snap.sRX, 18000);
+    EXPECT_EQ(snap.sRY, -22000);
+
+    // Exiting Desktop Mode clears snapshot validity.
+    slots->setPlayInterceptFlags(true, false, false);
+    EXPECT_FALSE(slots->readDesktopPadSnapshot(snap));
+}
+
+TEST_F(Slots, PollPlayChordZeroTimestampUsesUnifiedMonotonicClockAndFlushDoesNotLeakStart) {
+    g_testClockNs.store(10'000'000'000ULL);
+    slots->setClockNsForTest(&readTestClockNs);
+    slots->prewarmDevice(1);
+    slots->bindSatellite(1, handle, 0);
+    slots->setPlayInterceptFlags(/*active=*/true, /*desktopMode=*/false, /*overlayOpen=*/false);
+    (void)sentBytes();
+
+    // Pressing Start and polling with nowNs=0 uses SlotTable's unified monotonic clock (never
+    // CLOCK_BOOTTIME skew), so a 16 ms poll never misfires TOGGLE_MODE.
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_START));
+    EXPECT_TRUE(sentButtons().empty());
+    g_testClockNs.store(10'016'000'000ULL);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(0ULL), 0U);
+    EXPECT_TRUE(sentButtons().empty());
+
+    // Releasing Start after 80 ms emits the synthetic 40 ms XUSB_START tap pulse.
+    g_testClockNs.store(10'080'000'000ULL);
+    slots->applyUsbReport(1, buttons(0));
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{gamepad::XUSB_START}));
+
+    // Advancing past the 40 ms pulse with nowNs=0 flushes cleanly to neutral (0) via
+    // publishInterceptedIfChanged without leaking any newly held Start bit.
+    g_testClockNs.store(10'125'000'000ULL);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(0ULL), 0U);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0}));
+
+    // Re-pressing Start right after pulse expiry must still be intercepted (zero wire leak).
+    g_testClockNs.store(10'130'000'000ULL);
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_START));
+    EXPECT_TRUE(sentButtons().empty());
+    g_testClockNs.store(10'930'000'000ULL);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(0ULL), dish_slots::CHORD_EVENT_TOGGLE_MODE);
+    slots->setPlayInterceptFlags(false, false, false);
+}

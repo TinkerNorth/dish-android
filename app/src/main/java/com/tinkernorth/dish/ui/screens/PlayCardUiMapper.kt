@@ -31,6 +31,7 @@ import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPlayCardUi
+import com.tinkernorth.dish.ui.kit.DishPlayDestinationPillUi
 import com.tinkernorth.dish.ui.kit.DishPlaySoundActionUi
 import com.tinkernorth.dish.ui.kit.DishPlayTileUi
 import com.tinkernorth.dish.ui.kit.toDishList
@@ -125,6 +126,13 @@ internal fun playCardUiFor(
             screen?.state?.apps?.forEach { put(it.id, it) }
         }
 
+    val destinationPill =
+        if (!isTelevision && screen?.grant?.granted == true && input.linkState == PlayCardLinkState.ONLINE) {
+            playDestinationPillFor(context, screen.state?.video)
+        } else {
+            null
+        }
+
     return DishPlayCardUi(
         id = row.summary.id,
         name = pcName,
@@ -156,8 +164,31 @@ internal fun playCardUiFor(
         fixAction = bar.fixAction,
         fixSpokenDescription = bar.fixDescription,
         noAppsLine = noAppsLine,
+        destinationPill = destinationPill,
     )
 }
+
+private fun playDestinationPillFor(
+    context: Context,
+    video: com.tinkernorth.dish.core.model.ScreenPlace?,
+): DishPlayDestinationPillUi =
+    when (video) {
+        is com.tinkernorth.dish.core.model.ScreenPlace.Cast ->
+            DishPlayDestinationPillUi(
+                label = context.getString(R.string.cast_play_on_value, video.name),
+                isCasting = true,
+            )
+        com.tinkernorth.dish.core.model.ScreenPlace.AnotherDevice ->
+            DishPlayDestinationPillUi(
+                label = context.getString(R.string.cast_play_on_value, context.getString(R.string.dish_on_another_device)),
+                isCasting = false,
+            )
+        else ->
+            DishPlayDestinationPillUi(
+                label = context.getString(R.string.cast_play_on_value, context.getString(R.string.dish_this_phone)),
+                isCasting = false,
+            )
+    }
 
 private fun resolveNoAppsLineText(
     context: Context,
@@ -205,7 +236,7 @@ internal fun resolvePlayCardMenuItems(
             }
         }.toDishList()
 
-private fun knownTileNamesFor(context: Context): DishList<String> =
+internal fun knownTileNamesFor(context: Context): DishList<String> =
     listOf(
         context.getString(R.string.dish_desktop),
         APP_NAME_STEAM_BIG_PICTURE,
@@ -284,8 +315,10 @@ private fun playTileUiFor(
             else -> null
         }
     val spokenState = listOfNotNull(runWords, disabledReason).joinToString(separator = ", ").ifEmpty { null }
-    val hasArt = !tile.isAllApps && (app?.hasArt == true || app?.art?.cover?.available == true)
+    val hasArt = !tile.isAllApps && (app?.hasArt == true || app?.art?.cover?.available == true || app?.art?.hero?.available == true)
     val artEtag = app?.art?.cover?.etag ?: app?.artEtag
+    val hasHeroArt = !tile.isAllApps && app?.art?.hero?.available == true
+    val heroEtag = app?.art?.hero?.etag
     return DishPlayTileUi(
         id = tile.id,
         label = label,
@@ -300,6 +333,8 @@ private fun playTileUiFor(
         hostId = hostId,
         hasArt = hasArt,
         artEtag = artEtag,
+        hasHeroArt = hasHeroArt,
+        heroEtag = heroEtag,
     )
 }
 

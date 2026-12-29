@@ -53,6 +53,16 @@ sealed interface TvHomeFocusTarget {
         val laneId: String,
         val kind: TvLaneActionKind,
     ) : TvHomeFocusTarget
+
+    @Immutable
+    data class BindingCard(
+        val slotId: String,
+    ) : TvHomeFocusTarget
+
+    @Immutable
+    data class ControllerCard(
+        val slotId: String,
+    ) : TvHomeFocusTarget
 }
 
 /**
@@ -136,6 +146,9 @@ fun reconcileTvHomeFocus(
         is TvHomeFocusTarget.LaneTile,
         is TvHomeFocusTarget.LaneAction,
         -> reconcileLaneFocus(before, after, current, primerVisible)
+        is TvHomeFocusTarget.BindingCard,
+        is TvHomeFocusTarget.ControllerCard,
+        -> current
     }
 }
 
@@ -185,7 +198,11 @@ private fun TvHomeFocusTarget.laneIdOrNull(): String? =
         is TvHomeFocusTarget.LaneHeader -> laneId
         is TvHomeFocusTarget.LaneTile -> laneId
         is TvHomeFocusTarget.LaneAction -> laneId
-        TvHomeFocusTarget.Primer, TvHomeFocusTarget.EmptyAction -> null
+        TvHomeFocusTarget.Primer,
+        TvHomeFocusTarget.EmptyAction,
+        is TvHomeFocusTarget.BindingCard,
+        is TvHomeFocusTarget.ControllerCard,
+        -> null
     }
 
 /**

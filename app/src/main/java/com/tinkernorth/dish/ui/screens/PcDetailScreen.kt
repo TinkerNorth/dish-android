@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -45,7 +44,6 @@ import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishChevronRight
 import com.tinkernorth.dish.ui.kit.DishEyebrow
-import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishOverlayDetailTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishPredictiveBackContainer
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
@@ -62,7 +60,6 @@ import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
-import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -118,6 +115,8 @@ data class PcDetailUi(
     val canOpenLibrary: Boolean = false,
     val canConfigureStreamQuality: Boolean = false,
     val streamQualitySummary: String? = null,
+    val canWakePc: Boolean = false,
+    val canSleepPc: Boolean = false,
 )
 
 @Immutable
@@ -177,6 +176,14 @@ sealed interface PcDetailIntent {
     data object OpenAppLibrary : PcDetailIntent
 
     data object OpenStreamQuality : PcDetailIntent
+
+    data object OpenStreamRoster : PcDetailIntent
+
+    data object OpenCastCompanion : PcDetailIntent
+
+    data object WakePc : PcDetailIntent
+
+    data object SleepPc : PcDetailIntent
 }
 
 /**
@@ -195,6 +202,7 @@ fun PcDetailScreen(
 ) {
     val isTv = LocalIsTelevision.current
     var confirmForget by rememberSaveable { mutableStateOf(false) }
+    var confirmSleep by rememberSaveable { mutableStateOf(false) }
     val listState = remember(ui.id) { LazyListState() }
     val subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
     val screenAndSoundIndex = screenAndSoundItemIndexFor(ui, isTelevision = isTv)
@@ -233,26 +241,20 @@ fun PcDetailScreen(
                     liveTelemetryCard = liveTelemetryCard,
                     onIntent = onIntent,
                     onRequestForget = { confirmForget = true },
+                    onRequestSleep = { confirmSleep = true },
                 )
             }
         }
     }
 
-    if (confirmForget) {
-        val boundNames = remember(ui.boundControllerNames) { ui.boundControllerNames.toDishList() }
-        ConfirmForgetPcDialog(
-            pcName = ui.name,
-            boundControllerNames = boundNames,
-            alsoStopsTvNote = ui.forgetAlsoStopsTvNote,
-            onDismiss = { confirmForget = false },
-            onConfirm = {
-                closeAndInvoke(
-                    dismiss = { confirmForget = false },
-                    action = { onIntent(PcDetailIntent.ForgetConfirmed) },
-                )
-            },
-        )
-    }
+    PcDetailConfirmDialogs(
+        ui = ui,
+        confirmSleep = confirmSleep,
+        confirmForget = confirmForget,
+        onDismissSleep = { confirmSleep = false },
+        onDismissForget = { confirmForget = false },
+        onIntent = onIntent,
+    )
 }
 
 @Composable
@@ -263,6 +265,7 @@ private fun PcDetailBody(
     liveTelemetryCard: (@Composable () -> Unit)?,
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
+    onRequestSleep: () -> Unit,
 ) {
     val isTv = LocalIsTelevision.current
     val tvBodyFocusRequester = remember(ui.id) { FocusRequester() }
@@ -310,7 +313,12 @@ private fun PcDetailBody(
         item(key = "actions", contentType = "pc_management_card") {
             val focusReq = if (firstFocusTarget == PcDetailFirstFocus.MANAGEMENT) tvFirstControlFocusRequester else null
             CompositionLocalProvider(LocalTvFirstFocusRequester provides focusReq) {
-                PcDetailManagementItem(ui = ui, onIntent = onIntent, onRequestForget = onRequestForget)
+                PcDetailManagementItem(
+                    ui = ui,
+                    onIntent = onIntent,
+                    onRequestForget = onRequestForget,
+                    onRequestSleep = onRequestSleep,
+                )
             }
         }
     }
@@ -321,24 +329,19 @@ private fun PcDetailManagementItem(
     ui: PcDetailUi,
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
+    onRequestSleep: () -> Unit,
 ) {
     if (ui.disconnectTvStaysNote != null && ui.canDisconnect) {
-        PcManagementCardWithTvNote(ui, ui.disconnectTvStaysNote, onIntent, onRequestForget)
+        PcManagementCardWithTvNote(ui, ui.disconnectTvStaysNote, onIntent, onRequestForget, onRequestSleep)
         return
     }
     val isTv = LocalIsTelevision.current
     PcManagementCard(
-        canDisconnect = ui.canDisconnect,
-        disconnectLabelRes = ui.disconnectLabelRes,
-        canEditAddress = ui.canEditAddress,
+        ui = ui,
         canCopyAddress = !isTv && !ui.address.isNullOrBlank(),
-        canForget = ui.canForget,
         canPinShortcut = !isTv && ui.canPinShortcut,
-        onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
-        onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
-        onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
-        onInspect = { onIntent(PcDetailIntent.InspectHost) },
-        onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
+        onIntent = onIntent,
+        onRequestSleep = onRequestSleep,
         onRequestForget = onRequestForget,
     )
 }
@@ -387,7 +390,7 @@ private fun PcStatusAndSlotsCard(
 }
 
 @Composable
-private fun PcBoundControllerRow(
+internal fun PcBoundControllerRow(
     controller: PcBoundControllerUi,
     onOpen: () -> Unit,
 ) {
@@ -458,139 +461,94 @@ private fun PcSecurityCard(fingerprint: String) {
 
 @Composable
 private fun PcManagementCard(
-    canDisconnect: Boolean,
-    disconnectLabelRes: Int,
-    canEditAddress: Boolean,
+    ui: PcDetailUi,
     canCopyAddress: Boolean,
-    canForget: Boolean,
     canPinShortcut: Boolean,
-    onDisconnect: () -> Unit,
-    onEditAddress: () -> Unit,
-    onCopyAddress: () -> Unit,
-    onInspect: () -> Unit,
-    onPinShortcut: () -> Unit,
+    onIntent: (PcDetailIntent) -> Unit,
+    onRequestSleep: () -> Unit,
     onRequestForget: () -> Unit,
 ) {
     val firstActionFocusRequester = LocalTvFirstFocusRequester.current
-    val firstTarget = pcManagementFirstActionFor(canDisconnect, canEditAddress, canCopyAddress)
+    val firstTarget = pcManagementFirstActionFor(ui.canDisconnect, ui.canEditAddress, canCopyAddress)
     DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
-        DishWrapRow(
-            horizontalSpacing = DishSpace.s4,
-            verticalSpacing = DishSpace.s3,
-        ) {
-            if (canDisconnect) {
-                DishSecondaryButton(
-                    text = stringResource(id = disconnectLabelRes),
-                    onClick = onDisconnect,
-                    modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.DISCONNECT, firstActionFocusRequester),
-                )
-            }
-            if (canEditAddress) {
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.pc_detail_edit_address),
-                    onClick = onEditAddress,
-                    modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.EDIT_ADDRESS, firstActionFocusRequester),
-                )
-            }
-            if (canCopyAddress) {
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.pc_detail_copy_address),
-                    onClick = onCopyAddress,
-                    modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.COPY_ADDRESS, firstActionFocusRequester),
-                )
-            }
-            DishSecondaryButton(
-                text = stringResource(id = R.string.pc_detail_inspect),
-                onClick = onInspect,
-                modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.INSPECT, firstActionFocusRequester),
+        DishWrapRow(horizontalSpacing = DishSpace.s4, verticalSpacing = DishSpace.s3) {
+            PcManagementPowerActions(ui, firstTarget, firstActionFocusRequester, onIntent, onRequestSleep)
+            PcManagementAdminActions(
+                ui = ui,
+                canCopyAddress = canCopyAddress,
+                canPinShortcut = canPinShortcut,
+                firstTarget = firstTarget,
+                firstActionFocusRequester = firstActionFocusRequester,
+                onIntent = onIntent,
+                onRequestForget = onRequestForget,
             )
-            if (canPinShortcut) {
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.pc_detail_pin_shortcut),
-                    onClick = onPinShortcut,
-                )
-            }
-            if (canForget) {
-                DishTextButton(
-                    text = stringResource(id = R.string.dish_forget),
-                    contentColor = DishTheme.colors.error,
-                    onClick = onRequestForget,
-                )
-            }
         }
     }
 }
 
 @Composable
-internal fun BindControllerPickerDialog(
-    prompt: PendingBindControllerPicker,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit,
+private fun PcManagementPowerActions(
+    ui: PcDetailUi,
+    firstTarget: PcManagementFirstAction,
+    firstFocus: androidx.compose.ui.focus.FocusRequester?,
+    onIntent: (PcDetailIntent) -> Unit,
+    onRequestSleep: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            DishText(
-                text = stringResource(id = R.string.pc_detail_bind_controller_title, prompt.pcName),
-                style = DishType.heading,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
-                prompt.options.forEach { option ->
-                    key(option.slotId) {
-                        PcBoundControllerRow(
-                            controller = PcBoundControllerUi(slotId = option.slotId, name = option.name, detail = option.detail),
-                            onOpen = { onSelect(option.slotId) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            DishTextButton(
-                text = stringResource(id = R.string.dish_cancel),
-                onClick = onDismiss,
-            )
-        },
-    )
+    if (ui.canWakePc) {
+        DishSecondaryButton(text = stringResource(id = R.string.dish_wake_pc), onClick = { onIntent(PcDetailIntent.WakePc) })
+    }
+    if (ui.canDisconnect) {
+        DishSecondaryButton(
+            text = stringResource(id = ui.disconnectLabelRes),
+            onClick = { onIntent(PcDetailIntent.Disconnect) },
+            modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.DISCONNECT, firstFocus),
+        )
+    }
+    if (ui.canSleepPc) {
+        DishSecondaryButton(text = stringResource(id = R.string.dish_sleep_pc), onClick = onRequestSleep)
+    }
 }
 
 @Composable
-internal fun ConfirmForgetPcDialog(
-    pcName: String,
-    boundControllerNames: DishList<String>,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-    alsoStopsTvNote: String? = null,
+private fun PcManagementAdminActions(
+    ui: PcDetailUi,
+    canCopyAddress: Boolean,
+    canPinShortcut: Boolean,
+    firstTarget: PcManagementFirstAction,
+    firstActionFocusRequester: androidx.compose.ui.focus.FocusRequester?,
+    onIntent: (PcDetailIntent) -> Unit,
+    onRequestForget: () -> Unit,
 ) {
-    val baseBody =
-        if (boundControllerNames.isEmpty()) {
-            stringResource(id = R.string.pc_forget_confirm_body_plain, pcName)
-        } else {
-            stringResource(
-                id = R.string.pc_forget_confirm_body_bound,
-                pcName,
-                boundControllerNames.joinToString(separator = ", "),
-            )
-        }
-    val body = if (alsoStopsTvNote != null) "$baseBody\n\n$alsoStopsTvNote" else baseBody
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { DishText(text = stringResource(id = R.string.pc_forget_confirm_title, pcName), style = DishType.heading) },
-        text = { DishText(text = body, style = DishType.detail) },
-        confirmButton = {
-            DishTextButton(
-                text = stringResource(id = R.string.dish_forget),
-                contentColor = DishTheme.colors.error,
-                onClick = onConfirm,
-            )
-        },
-        dismissButton = {
-            DishTextButton(
-                text = stringResource(id = R.string.dish_cancel),
-                onClick = onDismiss,
-            )
-        },
+    if (ui.canEditAddress) {
+        DishSecondaryButton(
+            text = stringResource(id = R.string.pc_detail_edit_address),
+            onClick = { onIntent(PcDetailIntent.EditAddress) },
+            modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.EDIT_ADDRESS, firstActionFocusRequester),
+        )
+    }
+    if (canCopyAddress) {
+        DishSecondaryButton(
+            text = stringResource(id = R.string.pc_detail_copy_address),
+            onClick = { onIntent(PcDetailIntent.CopyAddress) },
+            modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.COPY_ADDRESS, firstActionFocusRequester),
+        )
+    }
+    DishSecondaryButton(
+        text = stringResource(id = R.string.pc_detail_inspect),
+        onClick = { onIntent(PcDetailIntent.InspectHost) },
+        modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.INSPECT, firstActionFocusRequester),
     )
+    if (canPinShortcut) {
+        DishSecondaryButton(
+            text = stringResource(id = R.string.pc_detail_pin_shortcut),
+            onClick = { onIntent(PcDetailIntent.PinToHomeScreen) },
+        )
+    }
+    if (ui.canForget) {
+        DishTextButton(
+            text = stringResource(id = R.string.dish_forget),
+            contentColor = DishTheme.colors.error,
+            onClick = onRequestForget,
+        )
+    }
 }

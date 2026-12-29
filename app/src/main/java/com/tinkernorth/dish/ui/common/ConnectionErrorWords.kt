@@ -55,6 +55,12 @@ internal fun connectionErrorWords(
                 R.string.conn_error_title_pairing_failed,
                 strings.format(R.string.conn_error_pairing_refused, error.reason),
             )
+        is ConnectionError.PairingRateLimited ->
+            ConnectionErrorWords(
+                R.string.conn_error_title_pairing_failed,
+                error.retryAfterSec?.let { strings.format(R.string.conn_error_pairing_rate_limited_d, it.toString()) }
+                    ?: strings.format(R.string.conn_error_pairing_rate_limited),
+            )
         ConnectionError.SessionFailed ->
             ConnectionErrorWords(R.string.conn_error_title_session_failed, strings.format(R.string.conn_error_session_failed))
         is ConnectionError.SessionRefused ->

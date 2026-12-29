@@ -4,6 +4,7 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.repository.AppArtRepository
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
@@ -70,6 +71,7 @@ class ConnectionCoordinator
         private val hostFacts: SatelliteHostFacts,
         private val composer: ConnectionsComposer,
         private val gamepadRegistry: PhysicalGamepadRegistry,
+        private val appArtRepository: AppArtRepository?,
     ) {
         internal constructor(
             satellite: SatelliteConnectionManager,
@@ -90,6 +92,7 @@ class ConnectionCoordinator
             hostFacts = hostFacts,
             composer = composer,
             gamepadRegistry = gamepadRegistry,
+            appArtRepository = null,
         )
 
         private val bindingStore: SlotBindingStore get() = slotStores.bindings
@@ -174,6 +177,7 @@ class ConnectionCoordinator
             typeStore.clearConnection(connectionId)
             hostFacts.features.clearConnection(connectionId)
             hostFacts.runtime.clearConnection(connectionId)
+            appArtRepository?.evictHost(connectionId)
             when {
                 connectionId.startsWith(MoonlightHost.ID_PREFIX) ->
                     moonlight.forget(connectionId)

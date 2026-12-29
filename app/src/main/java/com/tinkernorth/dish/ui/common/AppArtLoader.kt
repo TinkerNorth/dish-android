@@ -14,6 +14,9 @@ import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.repository.AppArtRepository
 import com.tinkernorth.dish.repository.DEFAULT_COVER_HEIGHT_PX
 import com.tinkernorth.dish.repository.DEFAULT_COVER_WIDTH_PX
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.firstOrNull
 
 /**
  * Stable Compose bridge over [AppArtRepository] keeping all artwork caching, ETag validation, and
@@ -46,6 +49,12 @@ class AppArtLoader(
         repository
             .loadBitmap(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx)
             ?.asImageBitmap()
+
+    fun readinessFlow(hostId: String): Flow<Int> = repository.readinessFlow(hostId)
+
+    fun notifyHostReady(hostId: String) = repository.notifyHostReady(hostId)
+
+    fun evictHost(hostId: String) = repository.evictHost(hostId)
 }
 
 val LocalAppArtLoader = compositionLocalOf<AppArtLoader?> { null }
@@ -75,6 +84,24 @@ fun rememberAppArtImage(
             return@produceState
         }
         val loaded = activeLoader.loadImage(cleanHostId, cleanAppId, variant, expectedEtag, maxWidthPx, maxHeightPx)
-        if (loaded != null) value = loaded
+        if (loaded != null) {
+            value = loaded
+            return@produceState
+        }
+        // Cold-boot / offline retry (RC-3): wait for host readiness signal and retry until artwork resolves.
+        val resolved =
+            activeLoader
+                .readinessFlow(cleanHostId)
+                .drop(1)
+                .firstOrNull {
+                    val retried = activeLoader.loadImage(cleanHostId, cleanAppId, variant, expectedEtag, maxWidthPx, maxHeightPx)
+                    if (retried != null) {
+                        value = retried
+                        true
+                    } else {
+                        false
+                    }
+                }
+        if (resolved != null) Unit
     }
 }

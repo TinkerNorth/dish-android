@@ -301,6 +301,11 @@ data class ScreenState(
     val stream: ScreenStream? = null,
     val ended: EndedViewing? = null,
     val sessionMode: SessionMode? = null,
+    val multiStream: MultiStreamMeta? = null,
+    val capacity: StreamCapacity? = null,
+    val displays: List<DisplaySourceInfo> = emptyList(),
+    val streams: List<ActiveStreamInfo> = emptyList(),
+    val roster: List<RosterMemberInfo> = emptyList(),
 )
 
 data class ScreenLibrary(
@@ -321,9 +326,12 @@ data class CastTarget(
     val id: String,
     val name: String,
     val model: String,
+    val capabilityTier: CastCapabilityTier = CastCapabilityTier.UNKNOWN,
+    val nativeDish: NativeDishTvMatch? = null,
 )
 
 data class CastTargets(
     val searching: Boolean = false,
     val targets: List<CastTarget> = emptyList(),
+    val castBlocked: Boolean = false,
 )

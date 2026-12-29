@@ -30,7 +30,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishMotion
+import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishTheme
 
 /** Callback provided by the TV drawer shell to open the leading drawer from a row's left edge. */
@@ -57,14 +59,15 @@ private fun FocusEnterExitScope.handleTvLeftEdgeExit(openDrawer: () -> Unit) {
 }
 
 /** Android TV overscan-safe margins (D-92): 48 dp horizontal, 27 dp vertical on 960 × 540 dp. */
-val TV_SAFE_HORIZONTAL: Dp = 48.dp
-val TV_SAFE_VERTICAL: Dp = 27.dp
+val TV_SAFE_HORIZONTAL: Dp = DishLayout.tvSafeXAndroid
+val TV_SAFE_VERTICAL: Dp = DishLayout.tvSafeYAndroid
+val TV_HALO_GUTTER: Dp = DishLayout.tvHaloGutterAndroid
 
-/** Focused tile/button growth factor matching `androidx.tv.material3` default `1.1f`. */
-const val TV_FOCUS_SCALE: Float = 1.1f
+/** Focused tile/button growth factor unified across Android TV and tvOS (`1.07x`). */
+const val TV_FOCUS_SCALE: Float = DishMotion.TV_FOCUS_SCALE
 const val TV_PRESS_SCALE: Float = DishMotion.PRESS_SCALE
 
-val TV_FOCUS_RING_WIDTH: Dp = 2.dp
+val TV_FOCUS_RING_WIDTH: Dp = DishSize.tvFocusRing
 val TV_FOCUS_RING_OUTSET: Dp = 2.dp
 
 /**

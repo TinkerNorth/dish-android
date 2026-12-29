@@ -36,6 +36,10 @@ sealed interface ConnectionError {
         val reason: String,
     ) : ConnectionError
 
+    data class PairingRateLimited(
+        val retryAfterSec: Int? = null,
+    ) : ConnectionError
+
     data object SessionFailed : ConnectionError
 
     data class SessionRefused(

@@ -111,6 +111,18 @@ class SatelliteHttpClient
     constructor(
         private val pins: SatellitePinRepository,
     ) {
+        @Volatile private var defaultClientFormFactor: String? = null
+
+        @Volatile private var defaultClientPlatform: String? = null
+
+        fun setClientIdentity(
+            formFactor: String?,
+            platform: String?,
+        ) {
+            defaultClientFormFactor = formFactor
+            defaultClientPlatform = platform
+        }
+
         // One context per request: the trust manager is bound to the address it pins for.
         private fun socketFactoryOver(trust: TofuTrustManager): SSLSocketFactory =
             SSLContext
@@ -143,7 +155,17 @@ class SatelliteHttpClient
                 path = "/api/connections",
                 deviceId = deviceId,
                 hmacProof = hmacProof,
-                body = sessionPutBody(deviceId, deviceName, protocolVersion, descriptorsJson, requestMouseControl, requestScreen),
+                body =
+                    sessionPutBody(
+                        deviceId = deviceId,
+                        deviceName = deviceName,
+                        protocolVersion = protocolVersion,
+                        descriptorsJson = descriptorsJson,
+                        requestMouseControl = requestMouseControl,
+                        requestScreen = requestScreen,
+                        clientFormFactor = defaultClientFormFactor,
+                        clientPlatform = defaultClientPlatform,
+                    ),
             )
 
         // GET /api/connections/{id}: the reconcile endpoint (applied state + epoch).

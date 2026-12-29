@@ -6,13 +6,18 @@ package com.tinkernorth.dish.source.screen
 import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.core.jni.ControllerRepository
+import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.CastTargets
+import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
+import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenTelemetrySnapshot
 import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.ViewerDto
@@ -23,6 +28,7 @@ import com.tinkernorth.dish.repository.RememberedScreenAppsRepository
 import com.tinkernorth.dish.repository.RememberedScreenGrant
 import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
 import com.tinkernorth.dish.repository.RememberedScreenMemory
+import com.tinkernorth.dish.repository.toRememberedScreenApp
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteScreenApi
 import com.tinkernorth.dish.source.store.SatelliteScreenFacts
@@ -272,10 +278,54 @@ class ScreenController
         suspend fun stopThePicture(id: String): ScreenResult = perform(id, ScreenAsk.StopThePicture)
 
         // Stops the picture on the process scope so leaving a play surface never races its
-        // Activity lifecycle destruction.
+        // Activity lifecycle destruction. Uses non-destructive v8 DELETE /streams/:id?stopApp=false
+        // when the host supports multi-stream so sibling viewers and the running game stay alive.
         fun stopThePictureAsync(id: String) {
-            scope.launch { perform(id, ScreenAsk.StopThePicture) }
+            scope.launch { onSession(id) { it.leaveStream(stopApp = false) } }
         }
+
+        suspend fun createMultiStream(
+            id: String,
+            app: String? = null,
+            displayTarget: DisplayTargetRequestDto,
+            requestedInputMode: InputControlMode? = null,
+            takeOver: Boolean = false,
+            audioRoute: StreamAudioRouteV8 = StreamAudioRouteV8.WITH_STREAM,
+        ): MultiStreamCreateOutcome {
+            yieldOtherPcsOnThisDevice(id)
+            val session = sessions[id] ?: return MultiStreamCreateOutcome(ScreenResult.NOT_GRANTED)
+            return scope.async { session.createMultiStream(app, displayTarget, requestedInputMode, takeOver, audioRoute) }.await()
+        }
+
+        suspend fun switchStreamDisplay(
+            id: String,
+            displayId: String,
+        ): ScreenResult = onSession(id) { it.switchStreamDisplay(displayId) }
+
+        suspend fun setStreamInputPolicy(
+            id: String,
+            streamId: Long,
+            mode: InputControlMode,
+        ): ScreenResult = onSession(id) { it.setStreamInputPolicy(streamId, mode) }
+
+        suspend fun removeViewerStream(
+            id: String,
+            streamId: Long,
+        ): ScreenResult = onSession(id) { it.removeViewerStream(streamId) }
+
+        suspend fun setRosterPanicMute(
+            id: String,
+            muted: Boolean,
+        ): ScreenResult = onSession(id) { it.setRosterPanicMute(muted) }
+
+        suspend fun fetchDisplays(id: String): ScreenAnswer<DisplaysCatalog> = api.displays(id)
+
+        suspend fun setCastOverlay(
+            id: String,
+            mode: CastOverlayMode,
+        ): Boolean = api.setCastOverlay(id, mode)
+
+        suspend fun putHostToSleep(id: String): Boolean = api.putHostToSleep(id)
 
         suspend fun takeTheSoundHere(id: String): ScreenResult = perform(id, ScreenAsk.TakeTheSoundHere)
 
@@ -394,6 +444,17 @@ class ScreenController
             sessions[id]?.acknowledgeTheEnd()
         }
 
+        /** Persists a host's full library catalog (Satellite or Moonlight, up to 500 entries) for offline browsing (RC-4). */
+        fun rememberLibraryApps(
+            id: String,
+            apps: List<com.tinkernorth.dish.core.model.ScreenApp>,
+        ) {
+            val repo = memory.apps ?: return
+            if (apps.isEmpty()) return
+            val capped = apps.filterNot { it.hidden }.take(MAX_REMEMBERED_LIBRARY_APPS).map { it.toRememberedScreenApp() }
+            repo.put(RememberedScreenApps(id = id, apps = capped))
+        }
+
         private fun onStreamOpenedOn(openedId: String) {
             scope.launch { yieldOtherPcsOnThisDevice(openedId) }
         }
@@ -459,5 +520,6 @@ class ScreenController
 
         companion object {
             const val CAST_LOOK_EVERY_MS = 2_000L
+            private const val MAX_REMEMBERED_LIBRARY_APPS = 500
         }
     }

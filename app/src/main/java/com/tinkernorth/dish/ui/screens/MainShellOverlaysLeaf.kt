@@ -34,34 +34,74 @@ internal fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
             isLandscapePhoneWithController = isLandscapePhoneWithPad(LocalConfiguration.current, hasPhysicalPad),
         )
     val onIntent = controller::handle
-    val onSubmitSatellite = remember(controller) { DishSuspendCallback(controller::submitManualSatellite) }
-    val onSubmitMoonlight = remember(controller) { DishSuspendCallback(controller::submitManualMoonlight) }
 
     CompositionLocalProvider(LocalIsHandheld provides isHandheldActive) {
-        if (overlay.showAddAddressSheet) {
-            val prefill = overlay.addAddressPrefill
-            val editing = prefill?.editingConnectionId != null
-            AddByAddressModalSheet(
-                initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
-                initialHostPort = prefill?.host.orEmpty(),
-                initialUdpPort = prefill?.udpPort.orEmpty(),
-                titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
-                submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
-                lockKind = editing,
-                onSubmitSatellite = onSubmitSatellite,
-                onSubmitMoonlight = onSubmitMoonlight,
-                onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
-            )
-        }
+        ShellAddAddressSheetLeaf(overlay = overlay, controller = controller, onIntent = onIntent)
         ShellConfirmDialogsLeaf(overlay = overlay, onIntent = onIntent)
-        val streamQualityConnectionId = overlay.streamQualityConnectionId
-        if (streamQualityConnectionId != null) {
-            PcStreamQualityOverlayLeaf(
-                connectionId = streamQualityConnectionId,
-                sources = sources,
-                onDismiss = { onIntent(ShellIntent.DismissPcStreamQuality) },
-            )
-        }
+        ShellSecondaryOverlaysLeaf(
+            overlay = overlay,
+            connectedUsbCount = structuralMain.physicalSlots.size,
+            sources = sources,
+            onIntent = onIntent,
+        )
+        ShellPlayOverlaysLeaf(sources = sources)
+    }
+}
+
+@Composable
+private fun ShellAddAddressSheetLeaf(
+    overlay: ShellOverlayState,
+    controller: MainShellController,
+    onIntent: (ShellIntent) -> Unit,
+) {
+    if (!overlay.showAddAddressSheet) return
+    val onSubmitSatellite = remember(controller) { DishSuspendCallback(controller::submitManualSatellite) }
+    val onSubmitMoonlight = remember(controller) { DishSuspendCallback(controller::submitManualMoonlight) }
+    val prefill = overlay.addAddressPrefill
+    val editing = prefill?.editingConnectionId != null
+    AddByAddressModalSheet(
+        initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
+        initialHostPort = prefill?.host.orEmpty(),
+        initialUdpPort = prefill?.udpPort.orEmpty(),
+        titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
+        submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
+        lockKind = editing,
+        onSubmitSatellite = onSubmitSatellite,
+        onSubmitMoonlight = onSubmitMoonlight,
+        onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
+    )
+}
+
+@Composable
+private fun ShellSecondaryOverlaysLeaf(
+    overlay: ShellOverlayState,
+    connectedUsbCount: Int,
+    sources: MainShellComposeSources,
+    onIntent: (ShellIntent) -> Unit,
+) {
+    val streamQualityConnectionId = overlay.streamQualityConnectionId
+    if (streamQualityConnectionId != null) {
+        PcStreamQualityOverlayLeaf(
+            connectionId = streamQualityConnectionId,
+            sources = sources,
+            onDismiss = { onIntent(ShellIntent.DismissPcStreamQuality) },
+        )
+    }
+    if (overlay.showTvAddControllerDialog) {
+        TvAddControllerDialog(
+            connectedUsbCount = connectedUsbCount,
+            onOpenBluetoothAccessoryPairing = { onIntent(ShellIntent.OpenTvBluetoothAccessoryPairing) },
+            onDismiss = { onIntent(ShellIntent.DismissTvAddControllerDialog) },
+        )
+    }
+    val pairRelay = overlay.pendingPairRelay
+    if (pairRelay != null) {
+        CompanionPairRelaySheet(
+            relay = pairRelay,
+            onOpenPcPairing = { onIntent(ShellIntent.OpenPcFromPairRelay) },
+            onCopyCode = { onIntent(ShellIntent.CopyPairRelayCode) },
+            onDismiss = { onIntent(ShellIntent.DismissPairRelay) },
+        )
     }
 }
 

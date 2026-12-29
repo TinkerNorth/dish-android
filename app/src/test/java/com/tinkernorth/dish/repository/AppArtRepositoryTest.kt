@@ -60,9 +60,7 @@ class AppArtRepositoryTest {
                         transport = transport,
                         decoder = FakeArtDecoder(validateHeader = true),
                         ioDispatcher = Dispatchers.IO,
-                        memoryGet = mem::get,
-                        memoryPut = mem::put,
-                        memoryClear = mem::clear,
+                        memoryCache = MapAppArtMemoryCache(mem),
                     )
 
                 // Concurrent cold loads for the same asset collapse into a single transport request.
@@ -136,10 +134,8 @@ class AppArtRepositoryTest {
                         transport = FakeArtTransport(AppArtFetchResult(HttpURLConnection.HTTP_OK, payload, "\"e\"")),
                         decoder = FakeArtDecoder(validateHeader = false),
                         ioDispatcher = Dispatchers.IO,
+                        memoryCache = MapAppArtMemoryCache(mem),
                         maxDiskBytes = payload.size.toLong() * 2L,
-                        memoryGet = mem::get,
-                        memoryPut = mem::put,
-                        memoryClear = mem::clear,
                     )
                 assertNotNull(engine.load("pc-1", "a", "cover"))
                 assertNotNull(engine.load("pc-1", "b", "cover"))
@@ -164,9 +160,7 @@ class AppArtRepositoryTest {
                         transport = transport,
                         decoder = FakeArtDecoder(validateHeader = true),
                         ioDispatcher = Dispatchers.IO,
-                        memoryGet = mem::get,
-                        memoryPut = mem::put,
-                        memoryClear = mem::clear,
+                        memoryCache = MapAppArtMemoryCache(mem),
                     )
 
                 // Warm both memory and disk with v1.
@@ -211,9 +205,7 @@ class AppArtRepositoryTest {
                         transport = transport,
                         decoder = FakeArtDecoder(validateHeader = true),
                         ioDispatcher = Dispatchers.IO,
-                        memoryGet = mem::get,
-                        memoryPut = mem::put,
-                        memoryClear = mem::clear,
+                        memoryCache = MapAppArtMemoryCache(mem),
                     )
 
                 var leaderCancelled = false

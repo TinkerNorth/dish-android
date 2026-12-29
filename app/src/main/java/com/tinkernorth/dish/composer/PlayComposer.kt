@@ -6,6 +6,7 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.slotNeedsTheWindow
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.PcScreenStore
 import com.tinkernorth.dish.source.store.DEFAULT_LEAVE_BEHAVIOR
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 import javax.inject.Inject
@@ -28,7 +30,11 @@ import javax.inject.Singleton
 // playing pad holds. The sound alone needs no lit screen.
 enum class ViewingHere { NOTHING, SOUND, PICTURE }
 
-internal fun viewingHereOf(screens: Collection<PcScreen>): ViewingHere {
+internal fun viewingHereOf(
+    screens: Collection<PcScreen>,
+    moonlightVideoActive: Boolean = false,
+): ViewingHere {
+    if (moonlightVideoActive) return ViewingHere.PICTURE
     val viewings = screens.mapNotNull(PcScreen::viewing)
     return when {
         viewings.isEmpty() -> ViewingHere.NOTHING
@@ -160,8 +166,7 @@ private fun playStateIn(
 
 @Singleton
 class PlayComposer
-    @Inject
-    constructor(
+    internal constructor(
         private val hub: ConnectionCoordinator,
         private val registry: PhysicalGamepadRegistry,
         private val presence: PresenceSource,
@@ -169,16 +174,43 @@ class PlayComposer
         private val backgroundAsks: BackgroundAskSource,
         private val screens: PcScreenStore,
         scope: CoroutineScope,
+        private val moonlightVideoPlaying: Flow<Boolean> = flowOf(false),
     ) : AbstractComposer<PlayState>(scope, PlayState.Idle) {
+        @Inject
+        constructor(
+            hub: ConnectionCoordinator,
+            registry: PhysicalGamepadRegistry,
+            presence: PresenceSource,
+            leaveBehavior: LeaveBehaviorStore,
+            backgroundAsks: BackgroundAskSource,
+            screens: PcScreenStore,
+            moonlight: MoonlightConnectionManager,
+            scope: CoroutineScope,
+        ) : this(
+            hub = hub,
+            registry = registry,
+            presence = presence,
+            leaveBehavior = leaveBehavior,
+            backgroundAsks = backgroundAsks,
+            screens = screens,
+            scope = scope,
+            moonlightVideoPlaying = moonlight.activeVideoPlaying,
+        )
+
         override fun upstream(): Flow<PlayState> =
             combine(
                 hub.bindings,
                 hub.connections,
                 registry.devices.map { it.keys }.distinctUntilChanged(),
                 whereabouts(),
-                screens.state.map { viewingHereOf(it.values) }.distinctUntilChanged(),
+                viewingHere(),
                 ::playStateIn,
             ).distinctUntilChanged()
+
+        private fun viewingHere(): Flow<ViewingHere> =
+            combine(screens.state, moonlightVideoPlaying) { screenMap, moonlightActive ->
+                viewingHereOf(screenMap.values, moonlightVideoActive = moonlightActive)
+            }.distinctUntilChanged()
 
         // The fold's seed is no sighting at all, so it is dropped rather than published.
         private fun whereabouts(): Flow<Whereabouts> =

@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.source.connection
 
 import android.content.Context
+import android.os.Build
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.ControllerApplyDto
@@ -19,6 +20,8 @@ import com.tinkernorth.dish.repository.RememberedSatellite
 import com.tinkernorth.dish.repository.SatelliteAddressUpdateResult
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.system.isGranted
+import com.tinkernorth.dish.source.system.isKnownAndroidHandheldHardware
+import com.tinkernorth.dish.source.system.isTelevision
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +49,8 @@ import javax.inject.Provider
 import javax.inject.Singleton
 
 private const val EVENT_BUFFER = 8
+private const val DISC_PORT = 9879
+private const val DISC_TIMEOUT_MS = 4000
 
 @Singleton
 class SatelliteConnectionManager
@@ -107,6 +112,8 @@ class SatelliteConnectionManager
             )
 
         init {
+            val (formFactor, platform) = resolveSatelliteClientIdentity(context)
+            discoveryRepo.setClientIdentity(formFactor, platform)
             // The composer's wire projection moves only when a descriptor would (caps bits or
             // touchpad mode), so every emission is a reason to converge EVERY bound slot.
             scope.launch {
@@ -167,6 +174,7 @@ class SatelliteConnectionManager
                 discoveryLock.withLock {
                     val servers = discoveryRepo.discoverServers(DISC_PORT, DISC_TIMEOUT_MS)
                     currentCoroutineContext().ensureActive()
+                    servers.forEach { srv -> hostFacts.rememberedMacs?.learnMac(satelliteConnectionIdFor(srv), srv.macAddress) }
                     store.refreshFromDiscovery(servers)
                     val targets = collectDiscoveredRetryTargets(servers, _connections.value, store, gate)
                     val normalized =
@@ -603,10 +611,8 @@ class SatelliteConnectionManager
             serverName: String,
             failures: List<ControllerApplyDto>,
         ) {
-            val detail = failures.joinToString { "#${it.ctrlIdx}: ${it.result}" }
-            scope.launch {
-                _events.emit(ConnectionEvent.Error(ConnectionError.ApplyFailed(serverName, detail)))
-            }
+            val error = ConnectionError.ApplyFailed(serverName, formatApplyFailureDetail(failures))
+            scope.launch { _events.emit(ConnectionEvent.Error(error)) }
         }
 
         private fun handleServerClose(
@@ -707,13 +713,11 @@ class SatelliteConnectionManager
             if (ended && emitUserError) emitErrorIfUserInitiated(intent, error)
         }
 
-        private suspend fun emitErrorIfUserInitiated(
+        private fun emitErrorIfUserInitiated(
             intent: ConnectIntent,
             error: ConnectionError,
         ) {
-            if (intent == ConnectIntent.USER_INITIATED) {
-                _events.emit(ConnectionEvent.Error(error))
-            }
+            if (intent == ConnectIntent.USER_INITIATED) _events.tryEmit(ConnectionEvent.Error(error))
         }
 
         // A session opened before its PC's capabilities were read could not ask for the screen. Once
@@ -773,12 +777,9 @@ class SatelliteConnectionManager
             protocol.forget(id)
             _connections.update { it - id }
         }
-
-        companion object {
-            private const val DISC_PORT = 9879
-            private const val DISC_TIMEOUT_MS = 4000
-        }
     }
+
+private fun formatApplyFailureDetail(failures: List<ControllerApplyDto>): String = failures.joinToString { "#${it.ctrlIdx}: ${it.result}" }
 
 private fun sessionGrantOf(
     handle: Int,
@@ -863,3 +864,25 @@ private fun satelliteHostsDiffer(
     current: List<DiscoveredServer>,
     incoming: List<DiscoveredServer>,
 ): Boolean = current.map(::satelliteHostProjection).sortedBy { it.id } != incoming.map(::satelliteHostProjection).sortedBy { it.id }
+
+internal fun resolveSatelliteClientIdentity(context: Context): Pair<String?, String?> =
+    runCatching {
+        val isTv = context.isTelevision()
+        val isHandheld = !isTv && isKnownAndroidHandheldHardware(Build.MANUFACTURER, Build.MODEL, Build.DEVICE)
+        val sw = context.resources?.configuration?.smallestScreenWidthDp ?: 0
+        val formFactor =
+            when {
+                isTv -> "tv"
+                isHandheld -> "handheld"
+                sw >= 600 -> "tablet"
+                sw > 0 -> "phone"
+                else -> null
+            }
+        val platform =
+            when {
+                formFactor == null -> null
+                isTv -> "androidtv"
+                else -> "android"
+            }
+        formFactor to platform
+    }.getOrDefault(null to null)

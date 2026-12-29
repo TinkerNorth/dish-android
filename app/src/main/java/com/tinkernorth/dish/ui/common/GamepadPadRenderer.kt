@@ -129,6 +129,26 @@ internal class GamepadPadRenderer(
                     0xB0,
                 )
         }
+    private val paintOverlayHalo =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = ContextCompat.getColor(context, R.color.dish_pad_overlay_halo)
+        }
+    private val paintOverlayStroke =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = ContextCompat.getColor(context, R.color.dish_pad_overlay_stroke)
+        }
+    private val paintOverlayFill =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = ContextCompat.getColor(context, R.color.dish_pad_overlay_fill)
+        }
+    private val paintOverlayActiveFill =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = ContextCompat.getColor(context, R.color.dish_pad_overlay_active_fill)
+        }
     private val triggerClipPath = Path()
 
     fun draw(
@@ -142,11 +162,66 @@ internal class GamepadPadRenderer(
         drawBackground(canvas, view)
         val l = layout ?: return
         val s = recognizer.state
+        val overVideoLayer =
+            if (view.overPicture) {
+                val baseOpacity = if (view.arranging) maxOf(view.overlayOpacity, ARRANGE_MIN_OPACITY) else view.overlayOpacity
+                val alphaInt = (baseOpacity * FULL_ALPHA_BYTE).toInt().coerceIn(MIN_OVERLAY_ALPHA_BYTE, FULL_ALPHA_BYTE)
+                canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), alphaInt)
+            } else {
+                -1
+            }
         for (control in PAD_DRAW_ORDER) {
+            if (shouldSkipHybridRightControl(view, control)) continue
             drawPlaced(canvas, view, l, recognizer, s, control, density, trackpadClickFlash)
         }
-        drawPlayerLeds(canvas, view.playerLedMask, l, density)
+        drawPlayerLeds(canvas, view.playerLedMask, l, density, paintLedOn, paintLedOff)
+        if (overVideoLayer >= 0) {
+            canvas.restoreToCount(overVideoLayer)
+            drawOverPictureHaloAccents(canvas, view, l, s, density)
+        }
         if (view.arranging) drawSelection(canvas, view.selected, l, density)
+    }
+
+    private fun shouldSkipHybridRightControl(
+        view: GamepadTouchView,
+        control: PadControl,
+    ): Boolean {
+        val hybridActive = view.overPicture && view.hybridLeftOnly && !view.arranging
+        return hybridActive && isRightSideHybridControl(control)
+    }
+
+    // Draws high-contrast dual-layer translucent halo + active highlight over live video using
+    // synced Wave 0 DishPadOverlayColors tokens so controls stay legible over snow & night frames.
+    private fun drawOverPictureHaloAccents(
+        c: Canvas,
+        view: GamepadTouchView,
+        l: GamepadLayout,
+        s: GamepadTouchView.GamepadState,
+        density: Float,
+    ) {
+        val activeAlpha =
+            ((view.overlayOpacity + OVERLAY_ACTIVE_BOOST).coerceAtMost(OVERLAY_ACTIVE_MAX) * FULL_ALPHA_BYTE).toInt()
+        paintOverlayHalo.strokeWidth = OVERLAY_HALO_STROKE_DP * density
+        paintOverlayStroke.strokeWidth = OVERLAY_RING_STROKE_DP * density
+        paintOverlayActiveFill.alpha = activeAlpha
+        paintOverlayFill.alpha = (view.overlayOpacity * FULL_ALPHA_BYTE).toInt()
+        if (l.shows(PadControl.LEFT_STICK)) {
+            val lx = if (view.leftStickTracker.active) view.leftStickTracker.originX else l.leftStick.cx
+            val ly = if (view.leftStickTracker.active) view.leftStickTracker.originY else l.leftStick.cy
+            c.drawCircle(lx, ly, l.leftStick.radius, paintOverlayHalo)
+            c.drawCircle(lx, ly, l.leftStick.radius, paintOverlayStroke)
+            if (view.leftStickTracker.active) c.drawCircle(lx, ly, l.leftStick.radius, paintOverlayActiveFill)
+        }
+        if (!view.hybridLeftOnly && l.shows(PadControl.RIGHT_STICK)) {
+            val rx = if (view.rightStickTracker.active) view.rightStickTracker.originX else l.rightStick.cx
+            val ry = if (view.rightStickTracker.active) view.rightStickTracker.originY else l.rightStick.cy
+            c.drawCircle(rx, ry, l.rightStick.radius, paintOverlayHalo)
+            c.drawCircle(rx, ry, l.rightStick.radius, paintOverlayStroke)
+            if (view.rightStickTracker.active) c.drawCircle(rx, ry, l.rightStick.radius, paintOverlayActiveFill)
+        }
+        if (s.buttons != 0) {
+            paintOverlayFill.alpha = activeAlpha
+        }
     }
 
     // A pad with a light bar tints its whole surface towards the bar's colour, which is the
@@ -194,10 +269,23 @@ internal class GamepadPadRenderer(
         when (control) {
             PadControl.DPAD -> drawDpad(c, l, s)
             PadControl.FACE_BUTTONS -> drawAbxy(c, l, s)
-            PadControl.LEFT_STICK -> drawStick(c, l.leftStick, recognizer.leftStickDx, recognizer.leftStickDy, "L", density)
-            PadControl.RIGHT_STICK -> drawStick(c, l.rightStick, recognizer.rightStickDx, recognizer.rightStickDy, "R", density)
-            PadControl.L3 -> drawStick(c, l.l3Stick, recognizer.l3StickDx, recognizer.l3StickDy, "L3", density)
-            PadControl.R3 -> drawStick(c, l.r3Stick, recognizer.r3StickDx, recognizer.r3StickDy, "R3", density)
+            PadControl.LEFT_STICK ->
+                drawTrackedStick(c, view, l.leftStick, view.leftStickTracker, recognizer.leftStickDx, recognizer.leftStickDy, "L", density)
+            PadControl.RIGHT_STICK ->
+                drawTrackedStick(
+                    c,
+                    view,
+                    l.rightStick,
+                    view.rightStickTracker,
+                    recognizer.rightStickDx,
+                    recognizer.rightStickDy,
+                    "R",
+                    density,
+                )
+            PadControl.L3 ->
+                drawStick(c, l.l3Stick.cx, l.l3Stick.cy, l.l3Stick.radius, recognizer.l3StickDx, recognizer.l3StickDy, "L3", density)
+            PadControl.R3 ->
+                drawStick(c, l.r3Stick.cx, l.r3Stick.cy, l.r3Stick.radius, recognizer.r3StickDx, recognizer.r3StickDy, "R3", density)
             PadControl.TRACKPAD -> drawTrackpad(c, view, l, recognizer, s, density, trackpadClickFlash)
             PadControl.SELECT -> drawCentreButton(c, drawables.icSelect, l.select, s.buttons and GamepadTouchView.BTN_SELECT != 0)
             PadControl.START -> drawCentreButton(c, drawables.icStart, l.start, s.buttons and GamepadTouchView.BTN_START != 0)
@@ -209,6 +297,24 @@ internal class GamepadPadRenderer(
                 drawTrigger(c, l.rtRect, drawables.icRT, s.rightTrigger, view.rightTriggerEffect, view.analogTriggers, density)
             PadControl.MIC_MUTE -> drawMicMute(c, view, l, s, density)
         }
+    }
+
+    private fun drawTrackedStick(
+        c: Canvas,
+        view: GamepadTouchView,
+        baseStick: Circle,
+        tracker: com.tinkernorth.dish.hotpath.overlay.TetheredStickTracker,
+        fallbackDx: Float,
+        fallbackDy: Float,
+        label: String,
+        density: Float,
+    ) {
+        val floating = view.overPicture && tracker.active
+        val cx = if (floating) tracker.originX else baseStick.cx
+        val cy = if (floating) tracker.originY else baseStick.cy
+        val dx = if (floating) tracker.normDx else fallbackDx
+        val dy = if (floating) tracker.normDy else fallbackDy
+        drawStick(c, cx, cy, baseStick.radius, dx, dy, label, density)
     }
 
     private fun drawGhost(
@@ -407,15 +513,14 @@ internal class GamepadPadRenderer(
 
     private fun drawStick(
         c: Canvas,
-        stick: Circle,
+        cx: Float,
+        cy: Float,
+        radius: Float,
         dx: Float,
         dy: Float,
         label: String,
         density: Float,
     ) {
-        val cx = stick.cx
-        val cy = stick.cy
-        val radius = stick.radius
         c.drawCircle(cx, cy, radius, paintStickBg)
         paintStickRing.strokeWidth = STICK_RING_STROKE_DP * density
         c.drawCircle(cx, cy, radius, paintStickRing)
@@ -484,20 +589,8 @@ internal class GamepadPadRenderer(
         }
         if (view.trackpadMode != GamepadTouchView.TrackpadMode.TOUCH) return
         val touch = recognizer.trackpadState
-        if (touch.finger0Active) drawTrackpadFinger(c, tp, touch.finger0X, touch.finger0Y, density)
-        if (touch.finger1Active) drawTrackpadFinger(c, tp, touch.finger1X, touch.finger1Y, density)
-    }
-
-    private fun drawTrackpadFinger(
-        c: Canvas,
-        tp: Box,
-        x: Short,
-        y: Short,
-        density: Float,
-    ) {
-        val px = tp.left + ((x.toInt() + HALF_INT16).toFloat() / NORM_INT16_SPAN) * tp.width
-        val py = tp.top + ((y.toInt() + HALF_INT16).toFloat() / NORM_INT16_SPAN) * tp.height
-        c.drawCircle(px, py, TRACKPAD_FINGER_DOT_RADIUS_DP * density, paintStickThumbActive)
+        if (touch.finger0Active) drawTrackpadFinger(c, tp, touch.finger0X, touch.finger0Y, density, paintStickThumbActive)
+        if (touch.finger1Active) drawTrackpadFinger(c, tp, touch.finger1X, touch.finger1Y, density, paintStickThumbActive)
     }
 
     private fun drawPillButton(
@@ -511,20 +604,6 @@ internal class GamepadPadRenderer(
         drawPillIcon(c, rect, d)
     }
 
-    private fun drawPillIcon(
-        c: Canvas,
-        rect: Box,
-        d: Drawable?,
-    ) {
-        d ?: return
-        val iconSize = (min(rect.width, rect.height) * PILL_ICON_SIZE_FRACTION).toInt()
-        val half = iconSize / 2
-        val cx = rect.centerX.toInt()
-        val cy = rect.centerY.toInt()
-        d.setBounds(cx - half, cy - half, cx + half, cy + half)
-        d.draw(c)
-    }
-
     private fun drawTrigger(
         c: Canvas,
         rect: Box,
@@ -535,7 +614,7 @@ internal class GamepadPadRenderer(
         density: Float,
     ) {
         drawTriggerRail(c, rect, d, value, analogTriggers, density)
-        if (effect) drawTriggerEffectRing(c, rect, density)
+        if (effect) drawTriggerEffectRing(c, rect, density, paintTriggerEffect)
     }
 
     private fun drawTriggerRail(
@@ -566,40 +645,70 @@ internal class GamepadPadRenderer(
         paintTriggerDivider.strokeWidth = TRIGGER_ZONE_DIVIDER_STROKE_DP * density
         c.drawLine(rect.left + inset, boundaryY, rect.right - inset, boundaryY, paintTriggerDivider)
     }
+}
 
-    private fun drawTriggerEffectRing(
-        c: Canvas,
-        rect: Box,
-        density: Float,
-    ) {
-        val r = min(rect.width, rect.height) * PILL_CORNER_RADIUS_FRACTION
-        paintTriggerEffect.strokeWidth = TRIGGER_EFFECT_STROKE_DP * density
-        c.drawRoundBox(rect, r, paintTriggerEffect)
-    }
+private fun drawTrackpadFinger(
+    c: Canvas,
+    tp: Box,
+    x: Short,
+    y: Short,
+    density: Float,
+    paint: Paint,
+) {
+    val px = tp.left + ((x.toInt() + HALF_INT16).toFloat() / NORM_INT16_SPAN) * tp.width
+    val py = tp.top + ((y.toInt() + HALF_INT16).toFloat() / NORM_INT16_SPAN) * tp.height
+    c.drawCircle(px, py, TRACKPAD_FINGER_DOT_RADIUS_DP * density, paint)
+}
 
-    private fun drawPlayerLeds(
-        c: Canvas,
-        playerLedMask: Int,
-        l: GamepadLayout,
-        density: Float,
-    ) {
-        if (playerLedMask == 0) return
-        val tp = l.trackpadRect
-        val cy =
-            if (tp != null) {
-                tp.bottom + PLAYER_LED_GAP_DP * density
-            } else {
-                l.home.cy + l.home.radius + PLAYER_LED_GAP_DP * density
-            }
-        val cx = tp?.centerX ?: l.home.cx
-        val radius = PLAYER_LED_RADIUS_DP * density
-        val pitch = radius * 2f + PLAYER_LED_PITCH_DP * density
-        val count = PLAYER_LED_COUNT
-        val startX = cx - pitch * (count - 1) / 2f
-        for (i in 0 until count) {
-            val on = playerLedMask and (1 shl i) != 0
-            c.drawCircle(startX + pitch * i, cy, radius, if (on) paintLedOn else paintLedOff)
+private fun drawPillIcon(
+    c: Canvas,
+    rect: Box,
+    d: Drawable?,
+) {
+    d ?: return
+    val iconSize = (min(rect.width, rect.height) * PILL_ICON_SIZE_FRACTION).toInt()
+    val half = iconSize / 2
+    val cx = rect.centerX.toInt()
+    val cy = rect.centerY.toInt()
+    d.setBounds(cx - half, cy - half, cx + half, cy + half)
+    d.draw(c)
+}
+
+private fun drawTriggerEffectRing(
+    c: Canvas,
+    rect: Box,
+    density: Float,
+    paintTriggerEffect: Paint,
+) {
+    val r = min(rect.width, rect.height) * PILL_CORNER_RADIUS_FRACTION
+    paintTriggerEffect.strokeWidth = TRIGGER_EFFECT_STROKE_DP * density
+    c.drawRoundBox(rect, r, paintTriggerEffect)
+}
+
+private fun drawPlayerLeds(
+    c: Canvas,
+    playerLedMask: Int,
+    l: GamepadLayout,
+    density: Float,
+    paintLedOn: Paint,
+    paintLedOff: Paint,
+) {
+    if (playerLedMask == 0) return
+    val tp = l.trackpadRect
+    val cy =
+        if (tp != null) {
+            tp.bottom + PLAYER_LED_GAP_DP * density
+        } else {
+            l.home.cy + l.home.radius + PLAYER_LED_GAP_DP * density
         }
+    val cx = tp?.centerX ?: l.home.cx
+    val radius = PLAYER_LED_RADIUS_DP * density
+    val pitch = radius * 2f + PLAYER_LED_PITCH_DP * density
+    val count = PLAYER_LED_COUNT
+    val startX = cx - pitch * (count - 1) / 2f
+    for (i in 0 until count) {
+        val on = playerLedMask and (1 shl i) != 0
+        c.drawCircle(startX + pitch * i, cy, radius, if (on) paintLedOn else paintLedOff)
     }
 }
 
@@ -612,3 +721,11 @@ private fun Canvas.drawRoundBox(
 ) {
     drawRoundRect(box.left, box.top, box.right, box.bottom, radius, radius, paint)
 }
+
+private const val ARRANGE_MIN_OPACITY = 0.65f
+private const val FULL_ALPHA_BYTE = 255
+private const val MIN_OVERLAY_ALPHA_BYTE = 38
+private const val OVERLAY_ACTIVE_BOOST = 0.30f
+private const val OVERLAY_ACTIVE_MAX = 0.92f
+private const val OVERLAY_HALO_STROKE_DP = 1.5f
+private const val OVERLAY_RING_STROKE_DP = 1.0f

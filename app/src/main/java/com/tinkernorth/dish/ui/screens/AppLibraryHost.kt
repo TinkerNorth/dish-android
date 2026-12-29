@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -50,6 +51,7 @@ internal fun AppLibraryPlaceHost(
     sources: MainShellComposeSources,
     onIntent: (ShellIntent) -> Unit,
 ) {
+    BackHandler(enabled = true) { onIntent(ShellIntent.CloseAppLibrary) }
     val streamDeps = LocalMainShellStreamDeps.current ?: return
     val isMoonlight = connectionId.startsWith(MoonlightHost.ID_PREFIX)
     val panel by streamDeps.streamSettings.panelState.collectAsStateWithLifecycle()
@@ -66,7 +68,14 @@ internal fun AppLibraryPlaceHost(
 
     LaunchedEffect(connectionId, refreshToken) {
         isRefreshing = true
-        fetchedApps = fetchLibraryAppsForHost(connectionId, isMoonlight, sources, streamDeps)
+        val fetched = fetchLibraryAppsForHost(connectionId, isMoonlight, sources, streamDeps)
+        fetchedApps = fetched
+        if (fetched.isNotEmpty()) {
+            screenController?.rememberLibraryApps(connectionId, fetched)
+            streamDeps.appArtLoader.notifyHostReady(connectionId)
+        } else if (refreshToken > 0) {
+            streamDeps.appArtLoader.notifyHostReady(connectionId)
+        }
         isRefreshing = false
     }
 
@@ -194,8 +203,8 @@ private fun mergeLibraryApps(
     rememberedApps: Map<String, RememberedScreenApps>,
 ): List<ScreenApp> {
     val byId = LinkedHashMap<String, ScreenApp>()
+    rememberedApps[connectionId]?.apps?.map(RememberedScreenApp::toScreenApp)?.forEach { byId[it.id] = it }
     if (!isMoonlight) {
-        rememberedApps[connectionId]?.apps?.map(RememberedScreenApp::toScreenApp)?.forEach { byId[it.id] = it }
         pcScreens[connectionId]?.state?.apps?.forEach { byId[it.id] = it }
     }
     for (app in fetchedApps) {

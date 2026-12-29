@@ -10,15 +10,18 @@ import com.tinkernorth.dish.composer.didSoundFail
 import com.tinkernorth.dish.composer.screenWishFor
 import com.tinkernorth.dish.composer.takeOffThisDeviceWish
 import com.tinkernorth.dish.composer.viewerStepFor
+import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
+import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.PLACE_SELF
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenWriteDto
+import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.StreamSessionModePreference
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
@@ -55,6 +58,12 @@ enum class ScreenResult {
 
     // The viewer's socket could not be bound, or its stream could not be opened.
     NO_VIEWER,
+
+    // Protocol v8: host virtual display cap reached (409 VIRTUAL_DISPLAY_LIMIT_REACHED).
+    VIRTUAL_DISPLAY_LIMIT_REACHED,
+
+    // Protocol v8: host encoder / virtual display driver capacity exhausted (503).
+    ENCODER_CAPACITY_EXHAUSTED,
 }
 
 /**
@@ -81,6 +90,8 @@ internal class PcScreenSession(
     @Volatile private var transientLocalMuted: Boolean = false
 
     @Volatile private var userLocalMuted: Boolean = false
+
+    @Volatile private var activeV8Stream: ScreenStream? = null
 
     private val screen: PcScreen? get() = links.screens.screenOf(id)
 
@@ -174,6 +185,10 @@ internal class PcScreenSession(
             stage.held?.viewer?.setPicturePacing(resolved.effective.pacing.nativeCode)
             val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
             val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
+            if (screen?.state?.multiStream?.supported == true) {
+                val patch = buildStreamPatchRequest(resolved = resolved)
+                return@withLock putRightAfter(settleMutation(links.api.patchStream(id, open.id, patch)))
+            }
             val body =
                 ScreenWriteDto(
                     video = if (open.video != null) PLACE_SELF else null,
@@ -184,6 +199,81 @@ internal class PcScreenSession(
                 )
             putRightAfter(settle(links.api.write(id, body)))
         }
+
+    suspend fun switchStreamDisplay(displayId: String): ScreenResult =
+        turn.withLock {
+            val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
+            val patch = buildStreamPatchRequest(displayId = displayId)
+            putRightAfter(settleMutation(links.api.patchStream(id, open.id, patch)))
+        }
+
+    suspend fun createMultiStream(
+        app: String?,
+        displayTarget: DisplayTargetRequestDto,
+        requestedInputMode: InputControlMode?,
+        takeOver: Boolean,
+        audioRoute: StreamAudioRouteV8,
+    ): MultiStreamCreateOutcome =
+        turn.withLock {
+            val description = describeThisViewer() ?: return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
+            if (description.video.isEmpty()) {
+                releaseUnopened()
+                return@withLock MultiStreamCreateOutcome(ScreenResult.NO_DECODER)
+            }
+            val targetApp = app ?: screen?.state?.app?.id
+            val resolved = links.streamSettings?.resolve(hostId = id, appId = targetApp, liveSession = activeLiveOverride)
+            if (resolved != null) activePacing = resolved.effective.pacing
+            val req = buildStreamCreateRequest(app, displayTarget, requestedInputMode, takeOver, audioRoute, description, resolved)
+            val answer = links.api.createStream(id, req)
+            if (answer is ScreenAnswer.Ok) {
+                val v8Stream = answer.value.toScreenStream(description)
+                if (v8Stream == null) {
+                    releaseUnopened()
+                    return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
+                }
+                activeV8Stream = v8Stream
+                followTheStream(v8Stream)
+                val opened = openStream != null
+                if (!opened) {
+                    activeV8Stream = null
+                    releaseUnopened()
+                    return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
+                }
+                val fresh = links.api.read(id)
+                if (fresh is ScreenAnswer.Ok) adopt(fresh.value)
+                return@withLock MultiStreamCreateOutcome(ScreenResult.DONE)
+            }
+            releaseUnopened()
+            val result = screenResultForFailure(answer)
+            when (answer) {
+                is ScreenAnswer.VirtualDisplayLimitReached ->
+                    MultiStreamCreateOutcome(result, answer.maxVirtualDisplays, answer.fallbackDisplayId)
+                else -> MultiStreamCreateOutcome(result)
+            }
+        }
+
+    suspend fun leaveStream(stopApp: Boolean = false): ScreenResult =
+        turn.withLock {
+            val open = openStream
+            if (screen?.state?.multiStream?.supported == true && open != null) {
+                activeV8Stream = null
+                val answer = links.api.deleteStream(id, open.id, stopApp)
+                letGo()
+                return@withLock settleMutation(answer)
+            }
+            val state = screen?.state ?: return@withLock ScreenResult.DONE
+            putRightAfter(write(screenWishFor(state, ScreenAsk.StopThePicture, holdsViewer = open != null)))
+        }
+
+    suspend fun setStreamInputPolicy(
+        streamId: Long,
+        mode: InputControlMode,
+    ): ScreenResult = turn.withLock { settleMutation(links.api.setStreamInputPolicy(id, streamId, mode)) }
+
+    suspend fun removeViewerStream(streamId: Long): ScreenResult =
+        turn.withLock { settleMutation(links.api.deleteStream(id, streamId, stopApp = false)) }
+
+    suspend fun setRosterPanicMute(muted: Boolean): ScreenResult = turn.withLock { settleMutation(links.api.setRosterPanicMute(id, muted)) }
 
     private suspend fun write(
         wish: ScreenWish,
@@ -285,7 +375,21 @@ internal class PcScreenSession(
             ScreenAnswer.UnknownTarget -> rereadAfter(ScreenResult.UNKNOWN_TARGET)
             ScreenAnswer.NothingPlayable -> ScreenResult.NOTHING_PLAYABLE
             ScreenAnswer.Unreachable -> ScreenResult.UNREACHABLE
+            is ScreenAnswer.VirtualDisplayLimitReached -> ScreenResult.VIRTUAL_DISPLAY_LIMIT_REACHED
+            ScreenAnswer.EncoderCapacityExhausted -> ScreenResult.ENCODER_CAPACITY_EXHAUSTED
             is ScreenAnswer.Refused -> ScreenResult.REFUSED
+        }
+
+    private suspend fun settleMutation(answer: ScreenAnswer<Unit>): ScreenResult =
+        when (answer) {
+            is ScreenAnswer.Ok -> {
+                val fresh = links.api.read(id)
+                if (fresh is ScreenAnswer.Ok) adopt(fresh.value)
+                ScreenResult.DONE
+            }
+            ScreenAnswer.UnknownApp -> rereadAfter(ScreenResult.UNKNOWN_APP)
+            ScreenAnswer.UnknownTarget -> rereadAfter(ScreenResult.UNKNOWN_TARGET)
+            else -> screenResultForFailure(answer)
         }
 
     private suspend fun rereadAfter(result: ScreenResult): ScreenResult {
@@ -294,7 +398,9 @@ internal class PcScreenSession(
         return result
     }
 
-    private fun adopt(state: ScreenState) {
+    private fun adopt(rawState: ScreenState) {
+        val (state, keptV8) = reconcileV8ScreenState(rawState, activeV8Stream)
+        activeV8Stream = keptV8
         lastEpoch = state.epoch
         val now = access
         if (now != null && now.grant.granted) links.native.setScreenEpoch(now.handle, true, state.epoch)
@@ -503,6 +609,7 @@ internal class PcScreenSession(
     }
 
     private fun letGo() {
+        activeV8Stream = null
         activeLiveOverride = StreamSettingsOverride.EMPTY
         transientLocalMuted = false
         userLocalMuted = false

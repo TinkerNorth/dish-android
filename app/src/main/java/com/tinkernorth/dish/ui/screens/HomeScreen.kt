@@ -108,6 +108,10 @@ sealed interface HomeIntent {
         val connectionId: String,
         val actionId: String,
     ) : HomeIntent
+
+    data class OpenPlayDestination(
+        val connectionId: String,
+    ) : HomeIntent
 }
 
 @Stable
@@ -133,6 +137,7 @@ internal fun HomeScreen(
         TvHomeScreen(
             ui = ui,
             listState = listState,
+            cards = cards,
             onIntent = onIntent,
             modifier = modifier,
         )

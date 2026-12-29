@@ -24,7 +24,9 @@ import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.SettingsIntent
+import com.tinkernorth.dish.ui.screens.SettingsNavigationCallbacks
 import com.tinkernorth.dish.ui.screens.SettingsScreen
+import com.tinkernorth.dish.ui.screens.dispatchSettingsIntent
 import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
@@ -40,6 +42,8 @@ class SettingsActivity : BaseGamepadHostActivity() {
     private lateinit var notificationsAsk: NotificationsAsk
     private val viewModel: DishSettingsViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
+
+    private val settingsCallbacks by lazy { SettingsActivityNavigationCallbacks(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,47 +63,55 @@ class SettingsActivity : BaseGamepadHostActivity() {
     }
 
     private fun handleIntent(intent: SettingsIntent) {
-        if (handlePreferenceIntent(intent)) return
-        handleNavigationIntent(intent)
+        dispatchSettingsIntent(
+            intent = intent,
+            viewModel = viewModel,
+            callbacks = settingsCallbacks,
+        )
     }
 
-    private fun handlePreferenceIntent(intent: SettingsIntent): Boolean {
-        when (intent) {
-            is SettingsIntent.SetDeviceName -> viewModel.setDeviceName(intent.name)
-            SettingsIntent.ResetDeviceName -> viewModel.resetDeviceName()
-            is SettingsIntent.SetThemeMode -> viewModel.setThemeMode(intent.mode)
-            is SettingsIntent.SetGlobalMotion -> viewModel.setGlobalMotion(intent.enabled)
-            is SettingsIntent.SetGlobalRumble -> viewModel.setGlobalRumble(intent.enabled)
-            is SettingsIntent.SetGlobalTouchpad -> viewModel.setGlobalTouchpad(intent.enabled)
-            is SettingsIntent.SetGlobalLightBar -> viewModel.setGlobalLightBar(intent.mode)
-            is SettingsIntent.SetDimTimeout -> viewModel.setDimTimeout(intent.timeout)
-            is SettingsIntent.SetLeaveBehavior -> viewModel.setLeaveBehavior(intent.behavior)
-            is SettingsIntent.SetUsbDefaultPath -> viewModel.setUsbDefaultPath(intent.path)
-            is SettingsIntent.SetUsbAutoClaim -> viewModel.setUsbAutoClaim(intent.autoClaim)
-            else -> return false
-        }
-        return true
+    internal fun openUpdateDownloadFromActivity() {
+        viewModel.checkOrDownloadUrl()?.let(::openExternalUrl)
     }
 
-    private fun handleNavigationIntent(intent: SettingsIntent) {
-        when (intent) {
-            is SettingsIntent.SetAppUpdateChecks -> viewModel.setAppUpdateChecks(intent.enabled)
-            SettingsIntent.CheckOrDownloadAppUpdate -> viewModel.checkOrDownloadUrl()?.let(::openExternalUrl)
-            is SettingsIntent.SetControllerDbChecks -> viewModel.setControllerDbChecks(intent.enabled)
-            SettingsIntent.CheckControllerDbNow -> viewModel.checkControllerDbNow()
-            SettingsIntent.OpenSetupWizard -> nav.toSetupInput()
-            SettingsIntent.OpenHelp -> nav.toHelp()
-            SettingsIntent.RequestAddQuickSettingsTile -> requestAddDishQuickSettingsTile(this)
-            SettingsIntent.TurnOnNotifications -> notificationsAsk.turnOn()
-            SettingsIntent.OpenDiagnostics -> nav.toDiagnostics()
-            is SettingsIntent.SetCrashReporting -> viewModel.setCrashReporting(intent.enabled)
-            SettingsIntent.OpenPrivacyPolicy ->
-                openExternalUrl(getString(R.string.url_privacy_policy), getString(R.string.menu_privacy_policy))
-            SettingsIntent.OpenLicenses -> nav.toLicenses()
-            SettingsIntent.OpenSupportDish -> nav.toDonate()
-            else -> Unit
-        }
-    }
+    internal fun openSetupWizardFromActivity() = nav.toSetupInput()
+
+    internal fun openHelpFromActivity() = nav.toHelp()
+
+    internal fun requestQsTileFromActivity() = requestAddDishQuickSettingsTile(this)
+
+    internal fun turnOnNotificationsFromActivity() = notificationsAsk.turnOn()
+
+    internal fun openDiagnosticsFromActivity() = nav.toDiagnostics()
+
+    internal fun openPrivacyPolicyFromActivity() =
+        openExternalUrl(getString(R.string.url_privacy_policy), getString(R.string.menu_privacy_policy))
+
+    internal fun openLicensesFromActivity() = nav.toLicenses()
+
+    internal fun openSupportDishFromActivity() = nav.toDonate()
+}
+
+private class SettingsActivityNavigationCallbacks(
+    private val activity: SettingsActivity,
+) : SettingsNavigationCallbacks {
+    override fun openUpdateDownload() = activity.openUpdateDownloadFromActivity()
+
+    override fun openSetupWizard() = activity.openSetupWizardFromActivity()
+
+    override fun openHelp() = activity.openHelpFromActivity()
+
+    override fun requestAddQuickSettingsTile() = activity.requestQsTileFromActivity()
+
+    override fun turnOnNotifications() = activity.turnOnNotificationsFromActivity()
+
+    override fun openDiagnostics() = activity.openDiagnosticsFromActivity()
+
+    override fun openPrivacyPolicy() = activity.openPrivacyPolicyFromActivity()
+
+    override fun openLicenses() = activity.openLicensesFromActivity()
+
+    override fun openSupportDish() = activity.openSupportDishFromActivity()
 }
 
 @Composable
