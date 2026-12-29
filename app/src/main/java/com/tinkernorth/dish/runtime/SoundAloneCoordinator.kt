@@ -299,15 +299,15 @@ class SoundAloneCoordinator
         ) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             when (next) {
-                SoundAloneState.Hidden -> nm.cancel(SOUND_NOTIFICATION_ID)
-                is SoundAloneState.Paused -> nm.notify(SOUND_NOTIFICATION_ID, soundNotification(context, next, token))
+                SoundAloneState.Hidden -> nm.cancelSound()
+                is SoundAloneState.Paused -> nm.postSound(soundNotification(context, next, token))
                 is SoundAloneState.Playing -> Unit
             }
         }
 
         private fun cancelSoundNotification() {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            nm.cancel(SOUND_NOTIFICATION_ID)
+            nm.cancelSound()
         }
 
         private companion object {

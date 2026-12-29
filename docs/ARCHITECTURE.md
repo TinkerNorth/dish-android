@@ -1558,7 +1558,9 @@ setup through `BaseInputOverlayActivity`.
   `runtime/ScreenSoundFocus.kt`, `runtime/StreamingService.kt`): runs in
   `StreamingService` under `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK` with its
   own channel (`dish.sound`), separate notification (`SOUND_NOTIFICATION_ID`,
-  never altering the controllers' notification), platform `MediaSession`
+  never altering the controllers' notification; the bare id is the service's
+  own, which Android posts and cancels late, so what Dish posts itself carries
+  `POSTED_SOUND_TAG` too), platform `MediaSession`
   (`PC sound` / `Dish`), audio focus handling (transient local mute,
   permanent/noisy stop with `audio: "none"`), and `Leaving Dish`
   independence.
