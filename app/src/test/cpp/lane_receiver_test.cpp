@@ -320,6 +320,7 @@ TEST_F(Receiver, SaysHowManyPicturesWereShownInTheLastSecond) {
 TEST_F(Receiver, TakesNoDatagramTwiceAndNoneThatWasTouched) {
     const Bytes good = lane.sealDown(5, screen_sender::end(1));
     Bytes touched = good;
+    ASSERT_FALSE(touched.empty());
     touched.back() ^= 1;
     receiver->onDatagram(touched.data(), touched.size(), 10);
     EXPECT_FALSE(counters.ended.load());

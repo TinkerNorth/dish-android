@@ -21,6 +21,9 @@ import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.isSatelliteBackendUnavailable
+import com.tinkernorth.dish.core.net.HostProtocolKind
+import com.tinkernorth.dish.core.net.UniversalHostProber
+import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
@@ -31,6 +34,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
 import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
+import com.tinkernorth.dish.source.connection.UniversalHostProbeService
 import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -38,6 +42,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
 import com.tinkernorth.dish.source.connection.nextDistinctPairingPin
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
+import com.tinkernorth.dish.source.store.RememberedMacStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.connectionErrorWords
@@ -72,18 +77,39 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.util.Locale
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 
 @Singleton
 class ConnectionsHostSources
-    @Inject
-    constructor(
+    internal constructor(
         val satellite: SatelliteConnectionManager,
         val moonlight: MoonlightConnectionManager,
         val store: ConnectionStore,
         val hostFeatures: SatelliteHostFeaturesStore,
         val hostTelemetry: HostTelemetryStore,
-    )
+        val rememberedMacs: RememberedMacStore? = null,
+        val hostProber: UniversalHostProbeService? = null,
+    ) {
+        @Inject
+        constructor(
+            satellite: SatelliteConnectionManager,
+            moonlight: MoonlightConnectionManager,
+            store: ConnectionStore,
+            hostFeatures: SatelliteHostFeaturesStore,
+            hostTelemetry: HostTelemetryStore,
+            rememberedMacs: Provider<RememberedMacStore>,
+            hostProber: Provider<UniversalHostProbeService>,
+        ) : this(
+            satellite = satellite,
+            moonlight = moonlight,
+            store = store,
+            hostFeatures = hostFeatures,
+            hostTelemetry = hostTelemetry,
+            rememberedMacs = rememberedMacs.get(),
+            hostProber = hostProber.get(),
+        )
+    }
 
 @HiltViewModel
 class ConnectionsViewModel
@@ -220,6 +246,8 @@ class ConnectionsViewModel
                 liveSlice = liveSlice,
             )
         }
+
+        fun rememberedMacFor(connectionId: String): String? = hosts.rememberedMacs?.macFor(connectionId)
 
         internal fun buildUiFlow(computeDispatcher: CoroutineDispatcher = effectiveComputeDispatcher): Flow<ConnectionsUiState> =
             combine(
@@ -391,12 +419,20 @@ class ConnectionsViewModel
             features: Map<String, HostFeatureSet>,
             ctxSlice: CardContextSlice,
         ): ConnectionsUiState {
+            val preferred =
+                hosts.rememberedMacs
+                    ?.state
+                    ?.value
+                    ?.preferredProtocolByHostId
+                    .orEmpty()
+            val (dedupSatDiscovered, dedupMlDiscovered) =
+                deduplicateDiscoveredPeers(slice.discovered, ml.discovered, conns, ml.pairedIds, preferred)
             val base =
                 ConnectionsUiState(
                     satelliteRows =
                         satelliteRows(
                             conns = conns,
-                            discovered = slice.discovered,
+                            discovered = dedupSatDiscovered,
                             features = features,
                             context =
                                 SatelliteRowsContext(
@@ -412,7 +448,7 @@ class ConnectionsViewModel
                     moonlightRows =
                         moonlightRows(
                             conns = conns,
-                            discovered = ml.discovered,
+                            discovered = dedupMlDiscovered,
                             pairedIds = ml.pairedIds,
                             verifiedIds = ml.verifiedIds,
                             padNames = ctxSlice.padNames,
@@ -468,7 +504,20 @@ class ConnectionsViewModel
         internal suspend fun submitManualSatellite(
             address: ParsedSatelliteAddress,
             onPairingRequired: (DiscoveredServer) -> Unit = ::openSatellitePairing,
+            onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
         ): CustomConnectionSubmitResult {
+            val isDefaultPorts =
+                address.httpsPort == UniversalHostProber.DEFAULT_SATELLITE_PORT &&
+                    address.udpPort == DEFAULT_SATELLITE_UDP_PORT
+            if (isDefaultPorts) {
+                val probed = hosts.hostProber?.probe(address.host)
+                if (probed != null && probed.protocol != HostProtocolKind.SATELLITE) {
+                    return submitManualMoonlight(
+                        ParsedHostPort(probed.host, probed.port, isIpv6 = isIpv6Literal(probed.host)),
+                        onPairMoonlight,
+                    )
+                }
+            }
             val server =
                 DiscoveredServer(
                     name = address.host,

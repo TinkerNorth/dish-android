@@ -116,6 +116,10 @@ void PictureThread::applyConfig() noexcept {
         decoder_->setFrameRate(static_cast<int32_t>(cfg.targetFps));
         targetFrameNs_ =
             NS_PER_SECOND / static_cast<int64_t>(std::max<uint32_t>(cfg.targetFps, MIN_ADPF_FPS));
+        adpf_.updateTargetWorkDuration(targetFrameNs_);
+        if (running_ && window_ != nullptr) {
+            decoder_->applyWindowFrameRate(window_);
+        }
     }
     bool needsReconfigure = false;
     if (cfg.hasHdrStaticInfo) {

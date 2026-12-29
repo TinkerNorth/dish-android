@@ -343,7 +343,7 @@
         <service
             android:name=".composer.MoonlightSessionService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|mediaPlayback" />
 
         <service
             android:name=".ui.system.DishStreamTileService"

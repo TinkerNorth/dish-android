@@ -60,6 +60,9 @@ class PlatformWaitingCodec final : public WaitingCodec {
         return codec_.setHdrStaticInfo(data, len);
     }
     void setFrameRate(const int32_t fps) noexcept override { codec_.setFrameRate(fps); }
+    void applyWindowFrameRate(ANativeWindow* window) noexcept override {
+        codec_.applyWindowFrameRate(window);
+    }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return codec_.decode(input, frame);
     }

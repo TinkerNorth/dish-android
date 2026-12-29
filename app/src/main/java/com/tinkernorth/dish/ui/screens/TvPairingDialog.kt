@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -118,6 +119,7 @@ internal fun TvPairingCardDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        BackHandler(enabled = true, onBack = onDismiss)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.padding(horizontal = TV_SAFE_HORIZONTAL, vertical = TV_SAFE_VERTICAL),
@@ -203,45 +205,71 @@ private fun TvPairingCardSurface(
                 ).padding(DishSpace.s12),
     ) {
         PairingModalHeader(pcName = ui.pcName)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s12),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        drawLine(
-                            color = dividerColor,
-                            start = Offset(size.width / 2f, 0f),
-                            end = Offset(size.width / 2f, size.height),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                    },
-        ) {
-            TvPairingPathAColumn(
-                ui = ui,
-                pinState = pinState,
-                onPinStateChange = onPinStateChange,
-                onSubmitPin = onSubmitPin,
-                onMoveFocusPastEnd = { focusPlan.movePastPinCells(tryAgainVisible) },
-                cellRequesters = focusPlan.cellRequesters,
-                modifier = Modifier.weight(1f),
-            )
-            TvPairingPathBColumn(
-                pcName = ui.pcName,
-                clientPin = ui.clientPin,
-                remainingSec = remainingSec,
-                tryAgainVisible = tryAgainVisible,
-                tryAgainRequester = focusPlan.tryAgainRequester,
-                onUpToCells = focusPlan.moveUpFromTryAgain::handle,
-                onRetryApproval = onRetryApproval,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        TvPairingPathsRow(
+            ui = ui,
+            pinState = pinState,
+            onPinStateChange = onPinStateChange,
+            remainingSec = remainingSec,
+            tryAgainVisible = tryAgainVisible,
+            focusPlan = focusPlan,
+            dividerColor = dividerColor,
+            onSubmitPin = onSubmitPin,
+            onRetryApproval = onRetryApproval,
+        )
         TvPairingCardFooter(
             deviceName = ui.deviceName,
             cancelRequester = focusPlan.cancelRequester,
             onUpFromCancel = focusPlan.moveUpFromCancel::handle,
             onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+private fun TvPairingPathsRow(
+    ui: PairingSheetUi,
+    pinState: TvPinPickerState,
+    onPinStateChange: (TvPinPickerState) -> Unit,
+    remainingSec: Int,
+    tryAgainVisible: Boolean,
+    focusPlan: TvPairingFocusPlan,
+    dividerColor: Color,
+    onSubmitPin: (String) -> Unit,
+    onRetryApproval: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s12),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawLine(
+                        color = dividerColor,
+                        start = Offset(size.width / 2f, 0f),
+                        end = Offset(size.width / 2f, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                },
+    ) {
+        TvPairingPathAColumn(
+            ui = ui,
+            pinState = pinState,
+            onPinStateChange = onPinStateChange,
+            onSubmitPin = onSubmitPin,
+            onMoveFocusPastEnd = { focusPlan.movePastPinCells(tryAgainVisible) },
+            cellRequesters = focusPlan.cellRequesters,
+            modifier = Modifier.weight(1f),
+        )
+        TvPairingPathBColumn(
+            pcName = ui.pcName,
+            clientPin = ui.clientPin,
+            hostAddress = ui.hostAddress,
+            remainingSec = remainingSec,
+            tryAgainVisible = tryAgainVisible,
+            tryAgainRequester = focusPlan.tryAgainRequester,
+            onUpToCells = focusPlan.moveUpFromTryAgain::handle,
+            onRetryApproval = onRetryApproval,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -283,6 +311,7 @@ private fun TvPairingPathAColumn(
 private fun TvPairingPathBColumn(
     pcName: String,
     clientPin: String,
+    hostAddress: String?,
     remainingSec: Int,
     tryAgainVisible: Boolean,
     tryAgainRequester: FocusRequester,
@@ -292,7 +321,7 @@ private fun TvPairingPathBColumn(
 ) {
     val colors = DishTheme.colors
     val spokenCode = remember(clientPin) { clientPin.toCharArray().joinToString(separator = ", ") }
-    val qrUri = remember(pcName, clientPin) { buildTvCompanionPairUri(pcName, clientPin) }
+    val qrUri = remember(pcName, clientPin, hostAddress) { buildTvCompanionPairUri(pcName, clientPin, hostAddress) }
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = modifier) {
         DishEyebrow(text = stringResource(id = R.string.pair_sheet_confirm_on_pc_eyebrow))
         Row(
@@ -381,10 +410,17 @@ private fun TvPairingCompanionQrRow(pairUri: String) {
 internal fun buildTvCompanionPairUri(
     pcName: String,
     clientPin: String,
+    host: String? = null,
 ): String {
-    val encodedPc = URLEncoder.encode(pcName, Charsets.UTF_8.name())
+    val encodedName = URLEncoder.encode(pcName, Charsets.UTF_8.name())
     val encodedPin = URLEncoder.encode(clientPin, Charsets.UTF_8.name())
-    return "dish://pair-relay?pc=$encodedPc&pin=$encodedPin"
+    val hostPart =
+        host
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+            ?.let { "&host=${URLEncoder.encode(it, Charsets.UTF_8.name())}" }
+            .orEmpty()
+    return "dish://pair-relay?v=1$hostPart&name=$encodedName&pin=$encodedPin&protocol=satellite"
 }
 
 @Composable

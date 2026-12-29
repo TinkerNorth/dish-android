@@ -3,9 +3,11 @@
 package com.tinkernorth.dish.ui.common
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.navigation.ActivityNavigator
 import androidx.navigation.NavGraph
 import androidx.navigation.NavGraphNavigator
@@ -292,7 +294,23 @@ class DishNavigator(
             },
         )
     }
+
+    /** Opens Android TV's native Bluetooth accessory pairing wizard, falling back to Bluetooth settings. */
+    fun openTvBluetoothAccessoryPairing() {
+        val tvAccessoryIntent = Intent(ACTION_TV_ADD_ACCESSORY)
+        try {
+            activity.startActivity(tvAccessoryIntent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                // Device lacks both TV accessory pairing and Bluetooth settings activities.
+            }
+        }
+    }
 }
+
+private const val ACTION_TV_ADD_ACCESSORY = "com.google.android.tv.action.ADD_ACCESSORY"
 
 // A launch that resets the back stack, which a nav-graph destination cannot express.
 internal enum class StackReset(

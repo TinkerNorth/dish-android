@@ -113,7 +113,7 @@ data class DishGamepadColors(
     val padGlow: Color,
 )
 
-/** Touchpad, live-session pill, microphone chip and artwork legibility component colour roles. */
+/** Touchpad, live-session pill, microphone chip, artwork legibility and touch cursor reticle component colour roles. */
 @Immutable
 data class DishComponentColors(
     val touchpadOutline: Color,
@@ -123,6 +123,20 @@ data class DishComponentColors(
     val micChipLive: Color,
     val artScrim: Color,
     val artOnScrim: Color,
+    val touchCursorReticle: Color,
+)
+
+/** Telemetry HUD, Play Command Overlay scrims, summon handle, top artwork scrim and pad arrange scrim roles (D-105, D-107, D-108). */
+@Immutable
+data class DishPlayOverlayColors(
+    val telemetryHudScrim: Color,
+    val telemetryHudBorder: Color,
+    val telemetryHudText: Color,
+    val telemetryHudMuted: Color,
+    val playOverlayScrim: Color,
+    val playSummonHandle: Color,
+    val artTopScrim: Color,
+    val padArrangeScrim: Color,
 )
 
 /** Every Dish colour role, resolved for one theme. Read these, never palette steps. */
@@ -135,6 +149,7 @@ data class DishColors(
     val chrome: DishChromeColors,
     val gamepad: DishGamepadColors,
     val components: DishComponentColors,
+    val playOverlay: DishPlayOverlayColors,
 ) {
     val background: Color get() = surfaces.background
     val surface: Color get() = surfaces.surface
@@ -184,6 +199,15 @@ data class DishColors(
     val micChipLive: Color get() = components.micChipLive
     val artScrim: Color get() = components.artScrim
     val artOnScrim: Color get() = components.artOnScrim
+    val touchCursorReticle: Color get() = components.touchCursorReticle
+    val telemetryHudScrim: Color get() = playOverlay.telemetryHudScrim
+    val telemetryHudBorder: Color get() = playOverlay.telemetryHudBorder
+    val telemetryHudText: Color get() = playOverlay.telemetryHudText
+    val telemetryHudMuted: Color get() = playOverlay.telemetryHudMuted
+    val playOverlayScrim: Color get() = playOverlay.playOverlayScrim
+    val playSummonHandle: Color get() = playOverlay.playSummonHandle
+    val artTopScrim: Color get() = playOverlay.artTopScrim
+    val padArrangeScrim: Color get() = playOverlay.padArrangeScrim
 }
 
 val DishDarkColors =
@@ -203,7 +227,7 @@ val DishDarkColors =
             DishContentColors(
                 onSurface = Color(0xFFE6ECFF),
                 muted = Color(0xFF93A0C8),
-                mutedStrong = Color(0xFF7E8CB4),
+                mutedStrong = Color(0xFFA4AFD3),
                 disabled = Color(0xFF6C7799),
                 disabledFill = Color(0x1FE6ECFF),
             ),
@@ -256,6 +280,18 @@ val DishDarkColors =
                 micChipLive = Color(0xFFFF6B5C),
                 artScrim = Color(0xCC060818),
                 artOnScrim = Color(0xFFE6ECFF),
+                touchCursorReticle = Color(0xFF4FE3FF),
+            ),
+        playOverlay =
+            DishPlayOverlayColors(
+                telemetryHudScrim = Color(0xEB060818),
+                telemetryHudBorder = Color(0xFF6C7799),
+                telemetryHudText = Color(0xFFE6ECFF),
+                telemetryHudMuted = Color(0xFF93A0C8),
+                playOverlayScrim = Color(0xAD000000),
+                playSummonHandle = Color(0x47FFFFFF),
+                artTopScrim = Color(0xA6060818),
+                padArrangeScrim = Color(0x2E000000),
             ),
     )
 
@@ -329,6 +365,18 @@ val DishLightColors =
                 micChipLive = Color(0xFF9C271B),
                 artScrim = Color(0xCC060818),
                 artOnScrim = Color(0xFFE6ECFF),
+                touchCursorReticle = Color(0xFF4FE3FF),
+            ),
+        playOverlay =
+            DishPlayOverlayColors(
+                telemetryHudScrim = Color(0xEB060818),
+                telemetryHudBorder = Color(0xFF6C7799),
+                telemetryHudText = Color(0xFFE6ECFF),
+                telemetryHudMuted = Color(0xFF93A0C8),
+                playOverlayScrim = Color(0xAD000000),
+                playSummonHandle = Color(0x47FFFFFF),
+                artTopScrim = Color(0xA6060818),
+                padArrangeScrim = Color(0x2E000000),
             ),
     )
 
@@ -393,6 +441,36 @@ private val LightScheme: ColorScheme =
         onError = DishLightColors.onPrimary,
         scrim = DishLightColors.scrim,
     )
+
+/** Theme-invariant translucent mobile gamepad and mouse overlay colours over live video (D-107). */
+object DishPadOverlayColors {
+    val fill = Color(0x52060818)
+    val stroke = Color(0xC7E6ECFF)
+    val halo = Color(0x80000000)
+    val activeFill = Color(0x664FE3FF)
+}
+
+/** A deterministic dark-cinema fallback art gradient stop pair (D-104, D-108). */
+@Immutable
+data class DishFallbackStop(
+    val start: Color,
+    val end: Color,
+)
+
+/** 8 deterministic dark-cinema fallback art stops indexed by unsigned 64-bit FNV-1a(asciiLower(appId)) & 7. */
+object DishFallbackPalette {
+    val stops: List<DishFallbackStop> =
+        listOf(
+            DishFallbackStop(start = Color(0xFF141B3A), end = Color(0xFF0A0E22)),
+            DishFallbackStop(start = Color(0xFF0F2933), end = Color(0xFF08161E)),
+            DishFallbackStop(start = Color(0xFF261738), end = Color(0xFF120B1F)),
+            DishFallbackStop(start = Color(0xFF162442), end = Color(0xFF0B1224)),
+            DishFallbackStop(start = Color(0xFF301E16), end = Color(0xFF170E0B)),
+            DishFallbackStop(start = Color(0xFF122B22), end = Color(0xFF091712)),
+            DishFallbackStop(start = Color(0xFF331622), end = Color(0xFF180A11)),
+            DishFallbackStop(start = Color(0xFF1E2538), end = Color(0xFF0F131F)),
+        )
+}
 
 /** Dish's ten type roles in sp. Material's slots below point at them; mono roles have no Material slot. */
 object DishType {
@@ -590,6 +668,13 @@ object DishLayout {
     val handheldDrawerWidth = 340.dp
     val desktopInspectorWidth = 340.dp
     val posterCardMinWidth = 156.dp
+    val tvHaloGutterAndroid = 16.dp
+    val tvHaloGutterApple = 24.dp
+    val tvPosterCardWidthAndroid = 140.dp
+    val tvLauncherCardWidthAndroid = 224.dp
+    val tvHeroCardMinWidth = 280.dp
+    val touchEdgeSafeInset = 24.dp
+    val touchExclusionMaxHeight = 200.dp
 }
 
 /** State-layer and disabled opacities. */
@@ -598,6 +683,9 @@ object DishOpacity {
     const val PRESSED = 0.12f
     const val DRAGGED = 0.16f
     const val DISABLED = 0.38f
+    const val TOUCH_OVERLAY_DEFAULT = 0.4f
+    const val TOUCH_OVERLAY_ACTIVE = 0.75f
+    const val TOUCH_PILL_IDLE = 0.24f
 }
 
 /** Motion durations, easings and press scale. */

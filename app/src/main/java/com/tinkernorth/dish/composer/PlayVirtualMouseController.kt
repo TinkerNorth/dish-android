@@ -81,6 +81,7 @@ class PlayVirtualMouseController {
     private var cursorX = MAX_NORM / 2f
     private var cursorY = MAX_NORM / 2f
     private var buttonsMask = 0
+    private var lastYDown = false
     private var mode: SessionMode = SessionMode.GAME
     private val frameScratch = VirtualMouseFrame()
 
@@ -91,7 +92,60 @@ class PlayVirtualMouseController {
 
     fun setSessionMode(next: SessionMode) {
         mode = next
-        if (next == SessionMode.GAME) buttonsMask = 0
+        if (next == SessionMode.GAME) {
+            buttonsMask = 0
+            lastYDown = false
+        }
+    }
+
+    /**
+     * Feeds a lock-free C++ `SlotTable` `DesktopPadSnapshot` (covering BOTH USB-Direct AND
+     * Framework controllers uniformly!) into the virtual mouse with zero heap allocations.
+     */
+    fun onNativeDesktopSnapshot(
+        wButtons: Int,
+        bLT: Int,
+        bRT: Int,
+        sLX: Int,
+        sLY: Int,
+        sRX: Int,
+        sRY: Int,
+        dtMs: Long = 16L,
+    ): VirtualMouseFrame? {
+        if (mode != SessionMode.DESKTOP) return null
+        val yDown = (wButtons and XUSB_Y) != 0
+        val toggleOsk = yDown && !lastYDown
+        lastYDown = yDown
+        val nextButtons = desktopButtonMask(wButtons, bLT, bRT)
+        val buttonsChanged = nextButtons != buttonsMask
+        buttonsMask = nextButtons
+
+        val scale = (dtMs.coerceIn(1L, 50L) / 16.0f)
+        val dx = curveAxis(sRX / AXIS_DIVISOR) * CURSOR_SPEED_PER_FRAME * scale
+        val dy = curveAxis(-sRY / AXIS_DIVISOR) * CURSOR_SPEED_PER_FRAME * scale
+        val scrollV = (curveAxis(sLY / AXIS_DIVISOR) * SCROLL_NOTCH_UNITS * scale).roundToInt()
+        val scrollH = (curveAxis(sLX / AXIS_DIVISOR) * SCROLL_NOTCH_UNITS * scale).roundToInt()
+        val relDx = (dx * REL_DELTA_SCALE).roundToInt()
+        val relDy = (dy * REL_DELTA_SCALE).roundToInt()
+        val hasMotion = relDx != 0 || relDy != 0 || scrollV != 0 || scrollH != 0
+        if (!buttonsChanged && !hasMotion && !toggleOsk) return null
+        cursorX = (cursorX + dx).coerceIn(0f, MAX_NORM.toFloat())
+        cursorY = (cursorY + dy).coerceIn(0f, MAX_NORM.toFloat())
+        return frameScratch.set(normX, normY, relDx, relDy, buttonsMask, scrollV, scrollH, toggleOsk)
+    }
+
+    private fun desktopButtonMask(
+        wButtons: Int,
+        bLT: Int,
+        bRT: Int,
+    ): Int {
+        var mask = 0
+        if ((wButtons and XUSB_A) != 0 || bRT > TRIGGER_CLICK_THRESHOLD) mask = mask or VMOUSE_BTN_LEFT
+        if ((wButtons and XUSB_B) != 0 || bLT > TRIGGER_CLICK_THRESHOLD) mask = mask or VMOUSE_BTN_RIGHT
+        if ((wButtons and XUSB_X) != 0) mask = mask or VMOUSE_BTN_MIDDLE
+        if ((wButtons and XUSB_LB) != 0) mask = mask or VMOUSE_BTN_X1
+        if ((wButtons and XUSB_RB) != 0) mask = mask or VMOUSE_BTN_X2
+        return mask
     }
 
     fun toggleSessionMode(): SessionMode {
@@ -161,5 +215,13 @@ class PlayVirtualMouseController {
         const val CURSOR_SPEED_PER_FRAME = 1_100f
         const val REL_DELTA_SCALE = 0.025f
         const val SCROLL_NOTCH_UNITS = 120f
+        const val AXIS_DIVISOR = 32_767f
+        const val TRIGGER_CLICK_THRESHOLD = 96
+        const val XUSB_LB = 0x0100
+        const val XUSB_RB = 0x0200
+        const val XUSB_A = 0x1000
+        const val XUSB_B = 0x2000
+        const val XUSB_X = 0x4000
+        const val XUSB_Y = 0x8000
     }
 }

@@ -145,14 +145,21 @@ internal fun BitrateKnobRow(
 ) {
     val auto = stringResource(id = R.string.dish_auto)
     var guideExpanded by rememberSaveable { mutableStateOf(false) }
+    val currentMbps = ui.effective.bitrateMbps
+    val isLegacySaved = currentMbps > STREAM_BITRATE_AUTO_MBPS && currentMbps !in STREAM_BITRATE_PRESETS_MBPS
+    val savedLabel = if (isLegacySaved) stringResource(id = R.string.stream_bitrate_saved_mbps, currentMbps) else null
     val options =
-        remember(auto) {
-            STREAM_BITRATE_PRESETS_MBPS
-                .map { mbps ->
-                    DishSegmentOption(mbps, if (mbps == STREAM_BITRATE_AUTO_MBPS) auto else "$mbps")
-                }.toDishSegmentOptions()
+        remember(auto, currentMbps, savedLabel) {
+            buildList {
+                for (mbps in STREAM_BITRATE_PRESETS_MBPS) {
+                    add(DishSegmentOption(mbps, if (mbps == STREAM_BITRATE_AUTO_MBPS) auto else "$mbps"))
+                }
+                if (savedLabel != null) {
+                    add(DishSegmentOption(currentMbps, savedLabel))
+                }
+            }.toDishSegmentOptions()
         }
-    val selectedPreset = nearestStreamBitratePreset(ui.effective.bitrateMbps)
+    val selectedPreset = if (isLegacySaved) currentMbps else nearestStreamBitratePreset(currentMbps)
     val explanation = bitrateExplanationText(ui)
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
         KnobLabelRow(stringResource(id = R.string.dish_quick_bitrate), StreamSettingKnob.BITRATE, ui, onOverrideChange)

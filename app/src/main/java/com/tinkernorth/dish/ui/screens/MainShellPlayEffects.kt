@@ -17,6 +17,7 @@ import com.tinkernorth.dish.repository.toScreenApp
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
+import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.kit.DishBindingCardUi
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
@@ -25,6 +26,7 @@ import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.main.holdsPairing
 import kotlinx.coroutines.flow.combine
 
 internal suspend fun reconcilePendingPlaysStream(
@@ -103,10 +105,11 @@ internal fun buildHomePlayCards(
     playSession: PlaySessionCoordinator?,
     isTelevision: Boolean = false,
 ): DishList<DishPlayCardUi> {
-    val rows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>()
-    if (rows.isEmpty()) return emptyDishList()
-    return rows
-        .mapNotNull { row ->
+    val satRows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>()
+    val moonRows = connUi.moonlightRows.filterIsInstance<MoonlightRow.Known>().filter { it.trust.holdsPairing() }
+    if (satRows.isEmpty() && moonRows.isEmpty()) return emptyDishList()
+    val satCards =
+        satRows.mapNotNull { row ->
             val id = row.summary.id
             val screen = pcScreens[id]
             val visible =
@@ -130,7 +133,17 @@ internal fun buildHomePlayCards(
                 pendingTilePlay = id in playSessionState.pendingPlays,
                 isTelevision = isTelevision,
             )
-        }.toDishList()
+        }
+    val moonCards =
+        moonRows.map { row ->
+            moonlightPlayCardUiFor(
+                context = context,
+                row = row,
+                rememberedApps = rememberedApps[row.summary.id]?.apps?.map(RememberedScreenApp::toScreenApp).orEmpty(),
+                isTelevision = isTelevision,
+            )
+        }
+    return (satCards + moonCards).toDishList()
 }
 
 internal fun MainShellController.isShowingPictureHere(connectionId: String): Boolean =

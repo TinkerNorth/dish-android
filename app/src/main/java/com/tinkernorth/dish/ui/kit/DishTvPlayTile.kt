@@ -159,12 +159,9 @@ private fun TvLaneAppTile(
 ) {
     val colors = DishTheme.colors
     val palette = tvTilePalette(colors, tile)
-    val artBitmap =
-        if (!tile.isAllApps && tile.hasArt && !tile.hostId.isNullOrBlank()) {
-            LocalDishTileArtProvider.current?.invoke(tile.hostId, tile.id, tile.artEtag)
-        } else {
-            null
-        }
+    val artBitmap = resolveTvLaneTileBitmap(tile)
+    val useFallbackArt = artBitmap == null && !tile.isAllApps && tile.isOpenName && tile.enabled
+    val hasVisualBackdrop = artBitmap != null || useFallbackArt
     val interactionSource = remember { MutableInteractionSource() }
     val ripple = remember(palette.text, tile.enabled) { if (tile.enabled) DishColorRipple(color = palette.text) else null }
     val selectedBar = if (tile.selected) Modifier.drawTvSelectedFootBar(palette.bar) else Modifier
@@ -195,25 +192,13 @@ private fun TvLaneAppTile(
                     if (!tile.enabled) disabled()
                 },
     ) {
-        if (artBitmap != null) {
-            DishPlayTileArtBackdrop(art = DishArtBitmap(artBitmap), scrimColor = colors.artScrim)
-        }
+        TvLaneAppTileBackdrop(tile = tile, art = artBitmap?.let(::DishArtBitmap), useFallbackArt = useFallbackArt)
         TvLaneAppTileContent(
             tile = tile,
             palette = palette,
-            hasArtBackdrop = artBitmap != null,
+            hasArtBackdrop = hasVisualBackdrop,
         )
-        if (tile.running) {
-            val dotColor = colors.success
-            Spacer(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = TV_TILE_DOT_INSET, end = TV_TILE_DOT_INSET)
-                        .size(TV_TILE_DOT_SIZE)
-                        .drawBehind { drawCircle(color = dotColor) },
-            )
-        }
+        if (tile.running) TvLaneRunningDot(modifier = Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -375,8 +360,6 @@ private val TV_TILE_PAD_H = 8.dp
 private val TV_TILE_PAD_TOP = 9.dp
 private val TV_TILE_GLYPH_SIZE = 40.dp
 private val TV_TILE_GLYPH_GAP = 8.dp
-private val TV_TILE_DOT_SIZE = 10.dp
-private val TV_TILE_DOT_INSET = 12.dp
 private val TV_TILE_CORNER_RADIUS = 12.dp
 private val TV_SELECTED_BAR_W = 40.dp
 private val TV_SELECTED_BAR_H = 4.dp

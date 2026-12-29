@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -149,6 +150,7 @@ private fun GameDetailTrailingDrawer(
     onResetOverride: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    BackHandler(enabled = true, onBack = onDismiss)
     val colors = DishTheme.colors
     val firstFocus = remember { FocusRequester() }
     val scrimInteraction = remember { MutableInteractionSource() }

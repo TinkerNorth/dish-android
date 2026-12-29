@@ -42,7 +42,8 @@ private fun StringBuilder.appendJsonEscaped(c: Char) {
 
 // PUT /api/connections: the declarative session upsert. `descriptorsJson` is the prebuilt
 // `[{...}, ...]` controllers array (ControllerDescriptor owns its shape). `screen` is named only
-// when it is asked for: a body that asks for nothing new is the one every satellite has always read.
+// when it is asked for, and `clientFormFactor`/`clientPlatform` are emitted only when provided:
+// a body that asks for nothing new is the one every satellite has always read.
 internal fun sessionPutBody(
     deviceId: String,
     deviceName: String,
@@ -50,12 +51,20 @@ internal fun sessionPutBody(
     descriptorsJson: String,
     requestMouseControl: Boolean,
     requestScreen: Boolean = false,
-): String =
-    """{"deviceId":"${jsonEscape(deviceId)}",""" +
+    clientFormFactor: String? = null,
+    clientPlatform: String? = null,
+): String {
+    val formFactorPart =
+        if (!clientFormFactor.isNullOrBlank()) ""","clientFormFactor":"${jsonEscape(clientFormFactor)}"""" else ""
+    val platformPart =
+        if (!clientPlatform.isNullOrBlank()) ""","clientPlatform":"${jsonEscape(clientPlatform)}"""" else ""
+    return """{"deviceId":"${jsonEscape(deviceId)}",""" +
         """"deviceName":"${jsonEscape(deviceName)}",""" +
         """"protocolVersion":$protocolVersion,""" +
         """"controllers":$descriptorsJson,""" +
-        """"hostFeatures":{"mouseControl":$requestMouseControl${if (requestScreen) SCREEN_REQUEST else ""}}}"""
+        """"hostFeatures":{"mouseControl":$requestMouseControl${if (requestScreen) SCREEN_REQUEST else ""}}""" +
+        """$formFactorPart$platformPart}"""
+}
 
 // POST /api/pair. `pin` drives Path A (the dish entered the satellite's PIN); `clientPin` drives
 // Path B (the dish shows its own PIN for the operator to accept). Both ride in the body; the

@@ -150,6 +150,13 @@ class DiscoveryGateway
                 http.pairStatus(ip, port, deviceId)
             }
 
+        fun setClientIdentity(
+            formFactor: String?,
+            platform: String?,
+        ) {
+            http.setClientIdentity(formFactor, platform)
+        }
+
         suspend fun putSession(
             ip: String,
             port: Int,

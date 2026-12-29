@@ -5,14 +5,10 @@ package com.tinkernorth.dish.ui.main
 
 import android.content.DialogInterface
 import android.content.res.ColorStateList
-import android.view.Menu
-import android.view.View
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isVisible
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.PlayPillMessageKind
 import com.tinkernorth.dish.composer.PlayPillStatus
 import com.tinkernorth.dish.composer.PlayPillTone
@@ -117,48 +113,3 @@ internal fun playBannerTextFor(
         PlayPillMessageKind.GAMEPAD_NOTICE ->
             activity.getString(R.string.dish_controllers_connect_through_dish_on_your_phone)
     }
-
-internal fun buildPlayControlsPopup(
-    activity: PlaySurfaceActivity,
-    anchor: View,
-    currentLayer: PlayLayer,
-    onMenuClick: PopupMenu.OnMenuItemClickListener,
-    onDismiss: PopupMenu.OnDismissListener,
-): PopupMenu {
-    val popup = PopupMenu(activity, anchor)
-    addControlLayerItem(popup.menu, MENU_LAYER_NONE, R.string.dish_no_controls, currentLayer == PlayLayer.NONE)
-    addControlLayerItem(popup.menu, MENU_LAYER_GAMEPAD, R.string.dish_gamepad, currentLayer == PlayLayer.GAMEPAD)
-    addControlLayerItem(popup.menu, MENU_LAYER_TOUCHPAD, R.string.dish_touchpad, currentLayer == PlayLayer.TOUCHPAD)
-    addControlLayerItem(popup.menu, MENU_LAYER_MOUSE, R.string.dish_mouse, currentLayer == PlayLayer.MOUSE)
-    popup.menu.setGroupCheckable(GROUP_CONTROLS, true, true)
-    popup.setOnMenuItemClickListener(onMenuClick)
-    popup.setOnDismissListener(onDismiss)
-    return popup
-}
-
-internal fun playLayerForMenuItem(itemId: Int): PlayLayer? =
-    when (itemId) {
-        MENU_LAYER_NONE -> PlayLayer.NONE
-        MENU_LAYER_GAMEPAD -> PlayLayer.GAMEPAD
-        MENU_LAYER_TOUCHPAD -> PlayLayer.TOUCHPAD
-        MENU_LAYER_MOUSE -> PlayLayer.MOUSE
-        else -> null
-    }
-
-private fun addControlLayerItem(
-    menu: Menu,
-    id: Int,
-    titleRes: Int,
-    checked: Boolean,
-) {
-    menu.add(GROUP_CONTROLS, id, Menu.NONE, titleRes).apply {
-        isCheckable = true
-        isChecked = checked
-    }
-}
-
-private const val GROUP_CONTROLS = 1
-private const val MENU_LAYER_NONE = 101
-private const val MENU_LAYER_GAMEPAD = 102
-private const val MENU_LAYER_TOUCHPAD = 103
-private const val MENU_LAYER_MOUSE = 104

@@ -106,10 +106,14 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
 
+    protected open fun installImmersiveInsets(root: View) {
+        installImmersiveFrame(root)
+    }
+
     protected fun installBaseScaffolding() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         installGamepadHost(rootView())
-        installImmersiveFrame(rootView())
+        installImmersiveInsets(rootView())
 
         connectionId = intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty()
 

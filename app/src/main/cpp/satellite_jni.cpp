@@ -1358,6 +1358,35 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_rel
     g_slotTable.resetAndPublish((int32_t)deviceId);
 }
 
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_setPlayInterceptFlags(
+    JNIEnv*, jobject, jboolean active, jboolean desktopMode, jboolean overlayOpen) {
+    const ScopedThreadRole role(ThreadRole::Other);
+    g_slotTable.setPlayInterceptFlags(active != JNI_FALSE, desktopMode != JNI_FALSE,
+                                      overlayOpen != JNI_FALSE);
+}
+
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_pollPlayChordAndTimers(
+    JNIEnv*, jobject, jlong nowNs) {
+    const ScopedThreadRole role(ThreadRole::UiInput);
+    return static_cast<jint>(g_slotTable.pollPlayChordAndTimers(static_cast<uint64_t>(nowNs)));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_readDesktopPadSnapshot(JNIEnv* env, jobject,
+                                                                             jintArray out7) {
+    if (out7 == nullptr || env->GetArrayLength(out7) < 7) return JNI_FALSE;
+    dish_slots::DesktopPadSnapshot snap{};
+    if (!g_slotTable.readDesktopPadSnapshot(snap)) return JNI_FALSE;
+    jint values[7] = {
+        static_cast<jint>(snap.wButtons), static_cast<jint>(snap.bLT),
+        static_cast<jint>(snap.bRT),      static_cast<jint>(snap.sLX),
+        static_cast<jint>(snap.sLY),      static_cast<jint>(snap.sRX),
+        static_cast<jint>(snap.sRY),
+    };
+    env->SetIntArrayRegion(out7, 0, 7, values);
+    return JNI_TRUE;
+}
+
 // A bridge method that is missing degrades to a silent bridge rather than a pending exception:
 // the miss is logged once here and cleared, so a person's app never crashes for it. A release
 // build cannot ship with one missing: scripts/check_jni_keeps.py fails it on its dex.

@@ -52,13 +52,15 @@ internal fun bitrateExplanationText(ui: StreamSettingsEditorUi): String {
     }
     val presetRes =
         when (mbps) {
+            5 -> R.string.stream_bitrate_explain_cap_5
             10 -> R.string.stream_bitrate_explain_cap_10
             20 -> R.string.stream_bitrate_explain_cap_20
             35 -> R.string.stream_bitrate_explain_cap_35
             50 -> R.string.stream_bitrate_explain_cap_50
             80 -> R.string.stream_bitrate_explain_cap_80
-            120 -> R.string.stream_bitrate_explain_cap_120
-            160 -> R.string.stream_bitrate_explain_cap_160
+            100 -> R.string.stream_bitrate_explain_cap_100
+            150 -> R.string.stream_bitrate_explain_cap_150
+            200 -> R.string.stream_bitrate_explain_cap_200
             250 -> R.string.stream_bitrate_explain_cap_250
             else -> null
         }

@@ -35,7 +35,11 @@ internal suspend fun MainShellController.submitManualSatellite(address: ParsedSa
             onPairingRequired = ::openPairing,
         )
     } else {
-        deps.connectionsViewModel.submitManualSatellite(address, onPairingRequired = ::openPairing)
+        deps.connectionsViewModel.submitManualSatellite(
+            address = address,
+            onPairingRequired = ::openPairing,
+            onPairMoonlight = hooks::pairMoonlight,
+        )
     }
 }
 

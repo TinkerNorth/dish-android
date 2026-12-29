@@ -43,7 +43,6 @@ internal fun handlePlayTvOverlayKey(
 internal fun handlePlayTvKey(
     event: KeyEvent,
     overlay: PlaySurfacePillController,
-    inputBridge: PlaySurfaceInputBridge,
     onLeave: () -> Unit,
     onPassThrough: () -> Boolean,
 ): Boolean {
@@ -58,7 +57,6 @@ internal fun handlePlayTvKey(
             if (firstDown) overlay.summonOverlay()
             true
         }
-        TvPlayKeyAction.FORWARD_GAMEPAD ->
-            if (inputBridge.handleDesktopVirtualMouseKey(event)) true else onPassThrough()
+        TvPlayKeyAction.FORWARD_GAMEPAD -> onPassThrough()
     }
 }

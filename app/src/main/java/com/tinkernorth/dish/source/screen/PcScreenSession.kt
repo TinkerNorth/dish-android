@@ -10,15 +10,18 @@ import com.tinkernorth.dish.composer.didSoundFail
 import com.tinkernorth.dish.composer.screenWishFor
 import com.tinkernorth.dish.composer.takeOffThisDeviceWish
 import com.tinkernorth.dish.composer.viewerStepFor
+import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
+import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.PLACE_SELF
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenWriteDto
+import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.StreamSessionModePreference
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
@@ -55,6 +58,12 @@ enum class ScreenResult {
 
     // The viewer's socket could not be bound, or its stream could not be opened.
     NO_VIEWER,
+
+    // Protocol v8: host virtual display cap reached (409 VIRTUAL_DISPLAY_LIMIT_REACHED).
+    VIRTUAL_DISPLAY_LIMIT_REACHED,
+
+    // Protocol v8: host encoder / virtual display driver capacity exhausted (503).
+    ENCODER_CAPACITY_EXHAUSTED,
 }
 
 /**
@@ -174,16 +183,80 @@ internal class PcScreenSession(
             stage.held?.viewer?.setPicturePacing(resolved.effective.pacing.nativeCode)
             val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
             val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
-            val body =
-                ScreenWriteDto(
-                    video = if (open.video != null) PLACE_SELF else null,
-                    keep = open.id,
-                    viewer = description,
-                    sessionMode = resolved.effective.sessionMode.wire,
-                    quickSettings = resolved.toWireQuickSettings(includeAutoResets = true),
-                )
-            putRightAfter(settle(links.api.write(id, body)))
+            val answer =
+                if (screen?.state?.multiStream?.supported == true) {
+                    val patch = buildStreamPatchRequest(viewer = description, resolved = resolved)
+                    links.api.patchStream(id, open.id, patch)
+                } else {
+                    val body =
+                        ScreenWriteDto(
+                            video = if (open.video != null) PLACE_SELF else null,
+                            keep = open.id,
+                            viewer = description,
+                            sessionMode = resolved.effective.sessionMode.wire,
+                            quickSettings = resolved.toWireQuickSettings(includeAutoResets = true),
+                        )
+                    links.api.write(id, body)
+                }
+            putRightAfter(settle(answer))
         }
+
+    suspend fun switchStreamDisplay(displayId: String): ScreenResult =
+        turn.withLock {
+            val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
+            val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
+            val patch = buildStreamPatchRequest(displayId = displayId, viewer = description)
+            putRightAfter(settle(links.api.patchStream(id, open.id, patch)))
+        }
+
+    suspend fun createMultiStream(
+        app: String?,
+        displayTarget: DisplayTargetRequestDto,
+        requestedInputMode: InputControlMode?,
+        takeOver: Boolean,
+        audioRoute: StreamAudioRouteV8,
+    ): MultiStreamCreateOutcome =
+        turn.withLock {
+            val description = describeThisViewer() ?: return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
+            if (description.video.isEmpty()) {
+                releaseUnopened()
+                return@withLock MultiStreamCreateOutcome(ScreenResult.NO_DECODER)
+            }
+            val targetApp = app ?: screen?.state?.app?.id
+            val resolved = links.streamSettings?.resolve(hostId = id, appId = targetApp, liveSession = activeLiveOverride)
+            if (resolved != null) activePacing = resolved.effective.pacing
+            val req = buildStreamCreateRequest(app, displayTarget, requestedInputMode, takeOver, audioRoute, description, resolved)
+            val answer = links.api.createStream(id, req)
+            val result = settle(answer)
+            if (openStream == null) releaseUnopened()
+            when (answer) {
+                is ScreenAnswer.VirtualDisplayLimitReached ->
+                    MultiStreamCreateOutcome(result, answer.maxVirtualDisplays, answer.fallbackDisplayId)
+                else -> MultiStreamCreateOutcome(result)
+            }
+        }
+
+    suspend fun leaveStream(stopApp: Boolean = false): ScreenResult =
+        turn.withLock {
+            val open = openStream
+            if (screen?.state?.multiStream?.supported == true && open != null) {
+                val res = settle(links.api.deleteStream(id, open.id, stopApp))
+                letGo()
+                return@withLock res
+            }
+            val state = screen?.state ?: return@withLock ScreenResult.DONE
+            putRightAfter(write(screenWishFor(state, ScreenAsk.StopThePicture, holdsViewer = open != null)))
+        }
+
+    suspend fun setStreamInputPolicy(
+        streamId: Long,
+        mode: InputControlMode,
+    ): ScreenResult = turn.withLock { settle(links.api.setStreamInputPolicy(id, streamId, mode)) }
+
+    suspend fun removeViewerStream(streamId: Long): ScreenResult =
+        turn.withLock { settle(links.api.deleteStream(id, streamId, stopApp = false)) }
+
+    suspend fun setRosterPanicMute(muted: Boolean): ScreenResult = turn.withLock { settle(links.api.setRosterPanicMute(id, muted)) }
 
     private suspend fun write(
         wish: ScreenWish,
@@ -285,6 +358,8 @@ internal class PcScreenSession(
             ScreenAnswer.UnknownTarget -> rereadAfter(ScreenResult.UNKNOWN_TARGET)
             ScreenAnswer.NothingPlayable -> ScreenResult.NOTHING_PLAYABLE
             ScreenAnswer.Unreachable -> ScreenResult.UNREACHABLE
+            is ScreenAnswer.VirtualDisplayLimitReached -> ScreenResult.VIRTUAL_DISPLAY_LIMIT_REACHED
+            ScreenAnswer.EncoderCapacityExhausted -> ScreenResult.ENCODER_CAPACITY_EXHAUSTED
             is ScreenAnswer.Refused -> ScreenResult.REFUSED
         }
 

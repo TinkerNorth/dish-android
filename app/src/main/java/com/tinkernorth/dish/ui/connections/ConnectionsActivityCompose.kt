@@ -22,9 +22,12 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.isTelevision
+import com.tinkernorth.dish.ui.common.AppArtLoader
+import com.tinkernorth.dish.ui.common.LocalAppArtLoader
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalDishTileArtProvider
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.screens.AddAddressPrefill
@@ -57,6 +60,7 @@ import com.tinkernorth.dish.ui.screens.partitionedPcCardsForPlatform
 import com.tinkernorth.dish.ui.screens.partitionedPcCardsFrom
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
 import com.tinkernorth.dish.ui.screens.pcDetailUiForPlatform
+import com.tinkernorth.dish.ui.screens.rememberHomeTileArtBitmap
 import com.tinkernorth.dish.ui.screens.resolveBoundNamesForConnection
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.screens.resolvePcCardMenuItems
@@ -174,6 +178,7 @@ internal fun ConnectionsActivityComposeBody(
     deviceNameStore: DeviceNameStore,
     themePreferenceStore: ThemePreferenceStore,
     actions: ConnectionsComposeActions,
+    appArtLoader: AppArtLoader? = null,
 ) {
     val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -184,6 +189,8 @@ internal fun ConnectionsActivityComposeBody(
         CompositionLocalProvider(
             LocalDishReduceMotion provides reduceMotion,
             LocalIsTelevision provides isTv,
+            LocalAppArtLoader provides appArtLoader,
+            LocalDishTileArtProvider provides if (appArtLoader != null) ::rememberHomeTileArtBitmap else null,
         ) {
             ConnectionsActivityScreenLeaf(
                 viewModel = viewModel,

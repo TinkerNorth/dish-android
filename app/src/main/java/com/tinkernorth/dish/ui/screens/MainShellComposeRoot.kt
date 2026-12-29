@@ -14,14 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
-import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemeMode
@@ -32,7 +30,6 @@ import com.tinkernorth.dish.source.system.resolveHandheldMode
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.ui.common.LocalAppArtLoader
 import com.tinkernorth.dish.ui.common.Posture
-import com.tinkernorth.dish.ui.common.rememberAppArtImage
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
@@ -108,28 +105,19 @@ internal fun MainShellComposeRoot(
             ShellOverlaysLeaf(sources = sources)
             DeepLinkHydrationLeaf(sources = sources)
             PlayPendingReconcilerLeaf(sources = sources)
+            if (streamDeps != null) {
+                ArtReadinessWatcherLeaf(sources = sources, streamDeps = streamDeps)
+            }
             PairingSheetLeaf(
                 controller = sources.controller,
                 connections = vms.connections,
                 deviceNameFlow = vms.settings.deviceName,
             )
+            MoonlightPairingOverlayLeaf(connections = vms.connections)
             BluetoothSheetLeaf(btPairing = vms.btPairing)
         }
     }
 }
-
-@Composable
-private fun rememberHomeTileArtBitmap(
-    hostId: String,
-    appId: String,
-    etag: String?,
-): ImageBitmap? =
-    rememberAppArtImage(
-        hostId = hostId,
-        appId = appId,
-        variant = ScreenRoute.ART_VARIANT_COVER,
-        expectedEtag = etag,
-    ).value
 
 @Composable
 private fun DeepLinkHydrationLeaf(sources: MainShellComposeSources) {
@@ -174,13 +162,18 @@ private fun ShellChromeAndContentLeaf(
     val updateChip = rememberUpdateChipUi(sources = sources, dismissed = chromeState.updateChipDismissed)
     val onIntent = sources.controller::handle
     val btUi = sources.viewModels.btPairing.ui
-    val hasOpenModal = remember(controller, btUi) { { controller.state.value.hasOpenModal || btUi.value.open } }
-    val modalOpenFlow =
-        remember(controller, btUi) {
-            combine(controller.state, btUi) { nav, bt -> nav.hasOpenModal || bt.open }.distinctUntilChanged()
+    val moonlightPin = sources.viewModels.connections.moonlightPin
+    val hasOpenModal =
+        remember(controller, btUi, moonlightPin) {
+            { controller.state.value.hasOpenModal || btUi.value.open || moonlightPin.value != null }
         }
-    val tvDetailOpen =
-        isTvShellDetailOpen(chromeState.place, chromeState.selectedConnectionId) || chromeState.selectedLibraryConnectionId != null
+    val modalOpenFlow =
+        remember(controller, btUi, moonlightPin) {
+            combine(controller.state, btUi, moonlightPin) { nav, bt, pin ->
+                nav.hasOpenModal || bt.open || pin != null
+            }.distinctUntilChanged()
+        }
+    val tvDetailOpen = isTvShellDetailOpen(chromeState)
 
     CompositionLocalProvider(
         LocalIsHandheld provides isHandheldActive,
@@ -288,5 +281,6 @@ internal fun pairingUiFor(
             submittingPin = it.submittingPin,
             wrongPinCount = it.wrongPinCount,
             errorMessage = it.errorMessage,
+            hostAddress = "${it.server.ip}:${it.server.httpPort}",
         )
     }

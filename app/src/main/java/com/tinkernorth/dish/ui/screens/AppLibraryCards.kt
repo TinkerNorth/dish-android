@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -35,16 +33,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.ScreenAppKind
-import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.ui.common.rememberAppArtImage
 import com.tinkernorth.dish.ui.kit.DishArtBitmap
-import com.tinkernorth.dish.ui.kit.DishIcon
+import com.tinkernorth.dish.ui.kit.DishArtFallbackCard
+import com.tinkernorth.dish.ui.kit.DishAspectFramedArt
 import com.tinkernorth.dish.ui.kit.DishStatusDot
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTone
@@ -53,7 +50,6 @@ import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.theme.DishShape
-import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -73,14 +69,12 @@ internal fun PinnedLauncherCard(
 ) {
     val colors = DishTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    val artVariant = if (item.hasHeroArt) ScreenRoute.ART_VARIANT_HERO else ScreenRoute.ART_VARIANT_COVER
-    val artEtag = if (item.hasHeroArt) item.heroEtag else item.coverEtag
     val artImage by rememberAppArtImage(
         hostId = hostId,
         appId = item.id,
-        variant = artVariant,
-        expectedEtag = artEtag,
-        enabled = item.hasHeroArt || item.hasCoverArt,
+        variant = item.preferredHeroVariant,
+        expectedEtag = item.preferredHeroEtag,
+        enabled = item.hasAnyPosterArt,
     )
     Box(
         modifier =
@@ -93,18 +87,16 @@ internal fun PinnedLauncherCard(
                 onFocused = onFocused,
             ),
     ) {
-        val loadedArt = artImage
-        if (loadedArt != null) {
-            LibraryArtScrimLayer(art = DishArtBitmap(loadedArt), scrimColor = colors.artScrim, stopMidpoint = null)
-        } else {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(bottom = DishSpace.s12)) {
-                val iconTint = if (item.running) colors.primary else colors.brandGlyph
-                DishIcon(iconRes = launcherIconResFor(item.kind), tint = iconTint, size = DishSize.glyphLg)
-            }
-        }
+        LibraryCardArtwork(
+            item = item,
+            art = artImage?.let(::DishArtBitmap),
+            containerIsWide = true,
+            isLauncher = true,
+            stopMidpoint = 0.5f,
+        )
         CardTopCornerPills(
             item = item,
-            onArt = loadedArt != null,
+            onArt = true,
             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(DishSpace.s3),
         )
         Row(
@@ -115,7 +107,7 @@ internal fun PinnedLauncherCard(
             DishText(
                 text = item.name,
                 style = DishType.buttonLabel,
-                color = if (loadedArt != null) colors.artOnScrim else colors.onSurface,
+                color = colors.artOnScrim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -144,9 +136,9 @@ internal fun GamePosterCard(
     val coverImage by rememberAppArtImage(
         hostId = hostId,
         appId = item.id,
-        variant = ScreenRoute.ART_VARIANT_COVER,
-        expectedEtag = item.coverEtag,
-        enabled = item.hasCoverArt,
+        variant = item.preferredPosterVariant,
+        expectedEtag = item.preferredPosterEtag,
+        enabled = item.hasAnyPosterArt,
     )
     Box(
         modifier =
@@ -160,15 +152,16 @@ internal fun GamePosterCard(
                     onFocused = onFocused,
                 ),
     ) {
-        val loadedBitmap = coverImage
-        if (loadedBitmap != null) {
-            LibraryArtScrimLayer(art = DishArtBitmap(loadedBitmap), scrimColor = colors.artScrim, stopMidpoint = 0.55f)
-        } else {
-            DeterministicFallbackBody(item = item, modifier = Modifier.fillMaxSize())
-        }
+        LibraryCardArtwork(
+            item = item,
+            art = coverImage?.let(::DishArtBitmap),
+            containerIsWide = false,
+            isLauncher = false,
+            stopMidpoint = 0.55f,
+        )
         CardTopCornerPills(
             item = item,
-            onArt = loadedBitmap != null,
+            onArt = true,
             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(DishSpace.s3),
         )
         Column(
@@ -177,7 +170,7 @@ internal fun GamePosterCard(
             DishText(
                 text = item.name,
                 style = DishType.buttonLabel,
-                color = if (loadedBitmap != null) colors.artOnScrim else colors.onSurface,
+                color = colors.artOnScrim,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -187,11 +180,40 @@ internal fun GamePosterCard(
                 DishText(
                     text = playtime,
                     style = DishType.caption,
-                    color = if (loadedBitmap != null) colors.artOnScrim.copy(alpha = 0.8f) else colors.muted,
+                    color = colors.artOnScrim.copy(alpha = 0.8f),
                     maxLines = 1,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.LibraryCardArtwork(
+    item: AppLibraryItemUi,
+    art: DishArtBitmap?,
+    containerIsWide: Boolean,
+    isLauncher: Boolean,
+    stopMidpoint: Float,
+) {
+    val colors = DishTheme.colors
+    if (art != null) {
+        DishAspectFramedArt(
+            art = art,
+            containerIsWide = containerIsWide,
+            scrimColor = colors.artScrim,
+            topScrimColor = colors.artTopScrim,
+            stopMidpoint = stopMidpoint,
+        )
+    } else {
+        DishArtFallbackCard(
+            appId = item.id,
+            title = item.name,
+            iconRes = launcherIconResFor(item.kind),
+            isLauncher = isLauncher,
+            isRunning = item.running,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -233,56 +255,6 @@ private fun Modifier.libraryCardContainer(
             onClick = onLaunch,
             onLongClick = onOpenSettings,
         )
-}
-
-@Composable
-private fun LibraryArtScrimLayer(
-    art: DishArtBitmap,
-    scrimColor: Color,
-    stopMidpoint: Float?,
-) {
-    Image(
-        bitmap = art.bitmap,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
-    )
-    val gradient =
-        if (stopMidpoint != null) {
-            Brush.verticalGradient(0.0f to Color.Transparent, stopMidpoint to Color.Transparent, 1.0f to scrimColor)
-        } else {
-            Brush.verticalGradient(colors = listOf(Color.Transparent, scrimColor))
-        }
-    Box(modifier = Modifier.fillMaxSize().background(gradient))
-}
-
-@Composable
-private fun DeterministicFallbackBody(
-    item: AppLibraryItemUi,
-    modifier: Modifier = Modifier,
-) {
-    val colors = DishTheme.colors
-    val monogram = remember(item.name) { deterministicMonogramFor(item.name) }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier.padding(bottom = DishSpace.s12),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .size(FALLBACK_MONOGRAM_SIZE)
-                    .clip(DishShape.card)
-                    .background(colors.surface),
-        ) {
-            DishText(
-                text = monogram,
-                style = DishType.numeric,
-                color = if (item.running) colors.primary else colors.brandGlyph,
-                maxLines = 1,
-            )
-        }
-    }
 }
 
 /** At most 2 compact corner pills per card (D-104): optional source badge + top-priority status badge. */
@@ -379,4 +351,3 @@ private fun handleCardSettingsKey(
 private const val POSTER_ASPECT_RATIO = 2f / 3f
 private const val LAUNCHER_ASPECT_RATIO = 16f / 9f
 private val POSTER_CORNER_RADIUS = 12.dp
-private val FALLBACK_MONOGRAM_SIZE = 60.dp

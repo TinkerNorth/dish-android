@@ -56,8 +56,19 @@ class SetupInputActivity : BaseGamepadHostActivity() {
             R.drawable.ic_phone,
             R.string.setup_input_onscreen_title,
             R.string.setup_input_onscreen_body,
-            badge = null,
+            badge = fastTrackBadgeRes(),
         ) { nav.toSetupConnection(INPUT_ONSCREEN, VIRTUAL_SLOT_ID) }
+    }
+
+    private fun fastTrackBadgeRes(): Int? {
+        val plan = resolveFastTrackPlan(pcSupportsPlay = true, detectedPadName = null)
+        return when (plan.primaryAction) {
+            FastTrackCompletionAction.START_PLAYING -> R.string.fast_track_start_playing
+            FastTrackCompletionAction.BIND_PAD_AND_START_PLAYING -> R.string.fast_track_bind_and_play
+            FastTrackCompletionAction.BIND_PAD_AND_FINISH,
+            FastTrackCompletionAction.ADD_A_CONTROLLER,
+            -> null
+        }
     }
 
     private fun bindChoice(

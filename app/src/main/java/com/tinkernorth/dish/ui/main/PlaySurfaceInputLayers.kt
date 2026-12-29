@@ -5,45 +5,49 @@ package com.tinkernorth.dish.ui.main
 
 import android.os.SystemClock
 import androidx.core.view.isVisible
-import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayLayer
-import com.tinkernorth.dish.core.input.hidToXusb
-import com.tinkernorth.dish.core.input.withMicMute
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.HybridMouseStyle
+import com.tinkernorth.dish.core.model.HybridPreset
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadArrangementKey
 import com.tinkernorth.dish.core.model.PadOrientation
+import com.tinkernorth.dish.core.model.PlayControlMode
+import com.tinkernorth.dish.core.model.PlayControlPreferences
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.padOrientationFor
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
+import com.tinkernorth.dish.hotpath.overlay.MOUSE_ENGINE_MODE_DIRECT
+import com.tinkernorth.dish.hotpath.overlay.MOUSE_ENGINE_MODE_NATIVE_TOUCH
+import com.tinkernorth.dish.hotpath.overlay.MOUSE_ENGINE_MODE_TRACKPAD
+import com.tinkernorth.dish.hotpath.overlay.PlayInputRouter
 import com.tinkernorth.dish.hotpath.overlay.ResendPacer
+import com.tinkernorth.dish.hotpath.overlay.ScreenMouseTouchEngine
 import com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer
 import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.inputrate.InputRateStore
 import com.tinkernorth.dish.source.store.LastPadSkinStore
 import com.tinkernorth.dish.source.store.MicMuteStore
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.PadArrangementStore
+import com.tinkernorth.dish.source.store.PlayControlModeStore
 import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedback
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.ui.common.GamepadTouchView
 import com.tinkernorth.dish.ui.common.PadFrame
-import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
-import com.tinkernorth.dish.ui.common.installAdaptiveOverlaySplit
 import com.tinkernorth.dish.ui.common.observeWhileStarted
-import com.tinkernorth.dish.ui.common.updateExtendedMouseButtonsLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-internal class PlaySurfaceLayerDeps(
-    val hub: ConnectionCoordinator,
-    val satellite: SatelliteConnectionManager,
+internal class PlaySurfacePadStores(
+    val controlModeStore: PlayControlModeStore,
     val inputRateStore: InputRateStore,
     val virtualFeedback: VirtualPadFeedbackStore,
     val micMute: MicMuteStore,
@@ -53,108 +57,129 @@ internal class PlaySurfaceLayerDeps(
     val pointerRefusedStore: PointerRefusedStore,
 )
 
+internal class PlaySurfaceLayerDeps(
+    val hub: ConnectionCoordinator,
+    val satellite: SatelliteConnectionManager,
+    val router: PlayInputRouter,
+    val moonlightSink: MoonlightPlayInputSink?,
+    val mouseEngine: ScreenMouseTouchEngine,
+    val stores: PlaySurfacePadStores,
+)
+
 /**
- * Owns the three zero-latency View touch layers (Gamepad, Touchpad, Mouse) hosted above the
- * [PlaySurfaceActivity] picture ground. Switching layers toggles visibility without touching or
- * recreating the underlying SurfaceView (D-91).
+ * Owns all 5 translucent superimposed Play control modes (`NONE | TRACKPAD | DIRECT_TOUCH |
+ * GAMEPAD | HYBRID`) over the live `SurfaceView` without recreating or flickering video (D-106).
+ * Routes BOTH Satellite AND Moonlight overlay input through [PlayInputRouter].
  */
 internal class PlaySurfaceInputLayers(
     private val activity: PlaySurfaceActivity,
     private val binding: ActivityPlaySurfaceBinding,
     private val connectionId: String,
     private val deps: PlaySurfaceLayerDeps,
-    private val onBackgroundTouch: () -> Unit,
+    private val mouseCanvasCallback: PlayMouseCanvasCallback,
 ) : GamepadTouchView.Listener {
-    @Volatile var activeLayer: PlayLayer = PlayLayer.NONE
+    @Volatile var activeMode: PlayControlMode = PlayControlMode.NONE
         private set
 
+    val activeLayer: PlayLayer get() = legacyLayerForMode(activeMode)
+
+    private val isMoonlight: Boolean = connectionId.startsWith(MoonlightConnection.ID_PREFIX)
     private val padOrientation = MutableStateFlow(PadOrientation.LANDSCAPE)
-    private val skin: GamepadSkin = deps.lastPadSkin.state.value
+    private var currentSkin: GamepadSkin = deps.stores.lastPadSkin.state.value
 
     @Volatile private var micMuted: Boolean = false
-
-    @Volatile private var cachedTouchpadSlotId: String = VIRTUAL_SLOT_ID
     private var micMuteDown: Boolean = false
-    private var touchpadClickHeld: Boolean = false
-    private var mouseLeftHeld: Boolean = false
-    private var mouseRightHeld: Boolean = false
-    private var mouseMiddleHeld: Boolean = false
-    private val releaseMiddleClickRunnable = Runnable(::releaseMiddleClick)
-
     private val uiReport = TouchpadReportBuffer()
     private val resendReport = TouchpadReportBuffer()
     private val gamepadLatch = GamepadReportLatch()
     private val gamepadTrackpadLatch = TouchpadReportLatch()
-    private val touchpadLatch = TouchpadReportLatch()
-    private val mouseLatch = MouseReportLatch()
-
-    // Resend-thread-only pacer.
     private val trackpadResendPacer = ResendPacer()
 
-    fun install(initialLayer: PlayLayer) {
+    fun install(initialMode: PlayControlMode) {
         wireGamepadLayer()
-        wireTouchpadLayer()
-        wireMouseLayer()
+        binding.playMouseTouchCanvas.attach(deps.mouseEngine, mouseCanvasCallback)
+        // Legacy opaque split layers stay permanently hidden on PlaySurface (standalone activities untouched).
+        binding.playTouchpadLayer.isVisible = false
+        binding.playMouseLayer.isVisible = false
         observeGamepadStores()
-        observePointerRefused()
-        setLayer(initialLayer)
+        observeControlPreferences()
+        setMode(initialMode)
+    }
+
+    fun setMode(mode: PlayControlMode) {
+        val wasPointer = isPointerMode(activeMode)
+        activeMode = mode
+        val showGamepad = mode == PlayControlMode.GAMEPAD || mode == PlayControlMode.HYBRID
+        val showMouseCanvas =
+            mode == PlayControlMode.TRACKPAD ||
+                mode == PlayControlMode.DIRECT_TOUCH ||
+                mode == PlayControlMode.HYBRID
+        binding.playGamepadLayer.isVisible = showGamepad
+        binding.playMouseTouchCanvas.isVisible = showMouseCanvas
+        if (showGamepad && isMoonlight) {
+            deps.moonlightSink?.ensureVirtualPadAcquired()
+        }
+        applyMouseEngineSubMode(mode, deps.stores.controlModeStore.state.value)
+        val isPointer = isPointerMode(mode)
+        if (wasPointer != isPointer) {
+            deps.stores.mouseSurfaceStore.setOpen(connectionId, isPointer)
+        }
     }
 
     fun setLayer(layer: PlayLayer) {
-        val wasMouse = activeLayer == PlayLayer.MOUSE
-        activeLayer = layer
-        binding.playGamepadLayer.isVisible = layer == PlayLayer.GAMEPAD
-        binding.playTouchpadLayer.isVisible = layer == PlayLayer.TOUCHPAD
-        binding.playMouseLayer.isVisible = layer == PlayLayer.MOUSE
-        val isMouse = layer == PlayLayer.MOUSE
-        if (wasMouse != isMouse) {
-            deps.mouseSurfaceStore.setOpen(connectionId, isMouse)
+        setMode(modeForLegacyLayer(layer))
+    }
+
+    fun setArranging(enabled: Boolean) {
+        binding.playGamepadLayer.arranging = enabled
+        if (enabled && activeMode != PlayControlMode.GAMEPAD && activeMode != PlayControlMode.HYBRID) {
+            setMode(PlayControlMode.GAMEPAD)
         }
     }
 
     fun onStart() {
-        if (activeLayer == PlayLayer.MOUSE) {
-            deps.mouseSurfaceStore.setOpen(connectionId, true)
+        if (isPointerMode(activeMode)) {
+            deps.stores.mouseSurfaceStore.setOpen(connectionId, true)
         }
     }
 
     fun onStop() {
-        binding.root.removeCallbacks(releaseMiddleClickRunnable)
-        mouseMiddleHeld = false
-        if (activeLayer == PlayLayer.MOUSE) {
-            deps.mouseSurfaceStore.setOpen(connectionId, false)
+        deps.mouseEngine.onCancel(SystemClock.elapsedRealtimeNanos() / NS_PER_US)
+        if (isPointerMode(activeMode)) {
+            deps.stores.mouseSurfaceStore.setOpen(connectionId, false)
         }
     }
 
     fun resendIfReady(resendDue: (Boolean) -> Boolean) {
-        val summary = deps.hub.summary(connectionId) ?: return
-        if (!summary.live.isLiveLink()) return
-        when (activeLayer) {
-            PlayLayer.GAMEPAD -> resendGamepad(resendDue)
-            PlayLayer.TOUCHPAD -> resendTouchpad(resendDue)
-            PlayLayer.MOUSE -> resendMouse(resendDue)
-            PlayLayer.NONE -> Unit
+        if (!isMoonlight) {
+            val summary = deps.hub.summary(connectionId) ?: return
+            if (!summary.live.isLiveLink()) return
+        }
+        if (activeMode == PlayControlMode.GAMEPAD || activeMode == PlayControlMode.HYBRID) {
+            resendGamepad(resendDue)
         }
     }
 
     override fun onGamepadStateChanged(state: GamepadTouchView.GamepadState) {
-        deps.inputRateStore.recordScreenSample()
+        deps.stores.inputRateStore.recordScreenSample()
         applyMicMuteEdge(state)
         gamepadLatch.record(state)
-        if (deps.hub
+        if (!isMoonlight &&
+            deps.hub
                 .summary(connectionId)
                 ?.live
                 ?.isLiveLink() != true
         ) {
             return
         }
-        sendSatelliteGamepad(state)
+        sendRoutedGamepad(state)
     }
 
     override fun onTrackpadStateChanged(state: TouchpadState) {
-        deps.inputRateStore.recordScreenSample()
+        deps.stores.inputRateStore.recordScreenSample()
         gamepadTrackpadLatch.record(state)
-        if (deps.hub
+        if (isMoonlight ||
+            deps.hub
                 .summary(connectionId)
                 ?.live
                 ?.isLiveLink() != true
@@ -167,76 +192,68 @@ internal class PlaySurfaceInputLayers(
     private fun wireGamepadLayer() {
         val pad = binding.playGamepadLayer
         pad.overPicture = true
-        pad.skin = skin
+        pad.skin = currentSkin
         pad.listener = this
-        pad.onBackgroundTouch = onBackgroundTouch
+        // Never summon Command Overlay on stray open-canvas taps over live video (D-106).
+        pad.onBackgroundTouch = null
         pad.onPadFrame = ::onPadFrameChanged
         pad.trackpadMode = GamepadTouchView.TrackpadMode.NONE
     }
 
-    private fun wireTouchpadLayer() {
-        binding.playBtnPadClick.onHeldChanged = ::onTouchpadClickHeld
-        binding.playTouchpadMovePad.overPicture = true
-        binding.playTouchpadMovePad.clickWhenTouched = false
-        binding.playTouchpadMovePad.label = activity.getString(R.string.touchpad_pad_move_label)
-        binding.playTouchpadMovePad.hint = activity.getString(R.string.touchpad_pad_move_hint)
-        binding.playTouchpadMovePad.listener = TouchpadLayerListener()
-        installAdaptiveOverlaySplit(
-            surfaceRoot = binding.playTouchpadLayer,
-            controlsId = R.id.playBtnPadClick,
-            padId = R.id.playTouchpadMovePad,
-        )
-    }
-
-    private fun wireMouseLayer() {
-        binding.playBtnMouseLeft.onHeldChanged = ::setMouseLeftHeld
-        binding.playBtnMouseRight.onHeldChanged = ::setMouseRightHeld
-        binding.playScrollStrip.onScroll = ::scrollMouseBy
-        binding.playScrollStrip.onMiddleTap = ::pulseMiddleClick
-        binding.playMouseMovePad.overPicture = true
-        binding.playMouseMovePad.clickWhenTouched = false
-        binding.playMouseMovePad.label = activity.getString(R.string.touchpad_pad_move_label)
-        binding.playMouseMovePad.hint = activity.getString(R.string.touchpad_pad_move_hint)
-        binding.playMouseMovePad.listener = MouseLayerListener()
-        installAdaptiveOverlaySplit(
-            surfaceRoot = binding.playMouseSurfaceRoot,
-            controlsId = R.id.playMouseButtons,
-            padId = R.id.playMouseMovePad,
-            onModeChanged = ::applyMouseButtonOrientation,
-        )
-    }
-
-    private fun applyMouseButtonOrientation(upright: Boolean) {
-        updateExtendedMouseButtonsLayout(
-            binding.playMouseButtons,
-            binding.playBtnMouseLeft,
-            binding.playScrollStrip,
-            binding.playBtnMouseRight,
-            upright,
-        )
-    }
-
     private fun observeGamepadStores() {
         val arrangements =
-            combine(deps.padArrangements.state, padOrientation) { all, orientation ->
-                all[PadArrangementKey(skin, orientation)] ?: PadArrangement()
-            }.distinctUntilChanged()
+            combine(deps.stores.padArrangements.state, deps.stores.lastPadSkin.state, padOrientation, ::resolveArrangement)
+                .distinctUntilChanged()
         activity.observeWhileStarted(arrangements) { binding.playGamepadLayer.arrangement = it }
-        activity.observeWhileStarted(deps.virtualFeedback.state, ::applyVirtualFeedback)
-        activity.observeWhileStarted(deps.micMute.state, ::applyMicMuteState)
+        activity.observeWhileStarted(deps.stores.virtualFeedback.state, ::applyVirtualFeedback)
+        activity.observeWhileStarted(deps.stores.micMute.state, ::applyMicMuteState)
         activity.observeWhileStarted(activity.capabilityComposer.state, ::applySlotCapabilities)
-        activity.observeWhileStarted(deps.hub.bindings, ::applyBindings)
     }
 
-    private fun applyBindings(bindings: Map<String, String>) {
-        cachedTouchpadSlotId =
-            bindings.entries
-                .firstOrNull { it.value == connectionId && it.key != VIRTUAL_SLOT_ID }
-                ?.key ?: VIRTUAL_SLOT_ID
+    private fun resolveArrangement(
+        all: Map<PadArrangementKey, PadArrangement>,
+        skin: GamepadSkin,
+        orientation: PadOrientation,
+    ): PadArrangement {
+        currentSkin = skin
+        binding.playGamepadLayer.skin = skin
+        return all[PadArrangementKey(skin, orientation)] ?: PadArrangement()
     }
 
-    private fun observePointerRefused() {
-        activity.observeWhileStarted(deps.pointerRefusedStore.state, ::applyPointerRefused)
+    private fun observeControlPreferences() {
+        activity.observeWhileStarted(deps.stores.controlModeStore.state, ::applyControlPreferences)
+    }
+
+    private fun applyControlPreferences(prefs: PlayControlPreferences) {
+        binding.playGamepadLayer.overlayOpacity = prefs.padOverlayOpacity
+        binding.playGamepadLayer.stickBehavior = prefs.stickBehavior
+        binding.playGamepadLayer.hapticsEnabled = prefs.padHapticsEnabled
+        binding.playGamepadLayer.hybridLeftOnly =
+            activeMode == PlayControlMode.HYBRID &&
+            prefs.hybridPreset == HybridPreset.LEFT_STICK_PLUS_MOUSE
+        applyMouseEngineSubMode(activeMode, prefs)
+    }
+
+    private fun applyMouseEngineSubMode(
+        mode: PlayControlMode,
+        prefs: PlayControlPreferences,
+    ) {
+        binding.playGamepadLayer.hybridLeftOnly =
+            mode == PlayControlMode.HYBRID &&
+            prefs.hybridPreset == HybridPreset.LEFT_STICK_PLUS_MOUSE
+        val engineMode =
+            when (mode) {
+                PlayControlMode.DIRECT_TOUCH ->
+                    if (prefs.nativeMultiTouchEnabled) MOUSE_ENGINE_MODE_NATIVE_TOUCH else MOUSE_ENGINE_MODE_DIRECT
+                PlayControlMode.HYBRID ->
+                    if (prefs.hybridMouseStyle == HybridMouseStyle.DIRECT_TOUCH) {
+                        MOUSE_ENGINE_MODE_DIRECT
+                    } else {
+                        MOUSE_ENGINE_MODE_TRACKPAD
+                    }
+                else -> MOUSE_ENGINE_MODE_TRACKPAD
+            }
+        deps.mouseEngine.setMode(engineMode)
     }
 
     private fun applyMicMuteState(muted: Map<String, Boolean>) {
@@ -249,12 +266,11 @@ internal class PlaySurfaceInputLayers(
         val cap = caps[VIRTUAL_SLOT_ID] ?: SlotCapabilities.NONE
         binding.playGamepadLayer.analogTriggers = cap.typeOk(Feature.ANALOG_TRIGGERS)
         binding.playGamepadLayer.trackpadMode =
-            if (cap.typeOk(Feature.TOUCHPAD)) GamepadTouchView.TrackpadMode.TOUCH else GamepadTouchView.TrackpadMode.NONE
-    }
-
-    private fun applyPointerRefused(refused: Set<Int>) {
-        val handle = deps.satellite.get(connectionId)?.handle ?: -1
-        binding.playMouseUipiBanner.isVisible = handle > 0 && handle in refused
+            if (!isMoonlight && cap.typeOk(Feature.TOUCHPAD)) {
+                GamepadTouchView.TrackpadMode.TOUCH
+            } else {
+                GamepadTouchView.TrackpadMode.NONE
+            }
     }
 
     private fun applyVirtualFeedback(fb: VirtualPadFeedback) {
@@ -269,72 +285,12 @@ internal class PlaySurfaceInputLayers(
         padOrientation.value = padOrientationFor(frame.width, frame.height, frame.density)
     }
 
-    private fun onTouchpadClickHeld(held: Boolean) {
-        touchpadClickHeld = held
-        reportTouchpad(touchpadLatch.latestClickFrame(buttonPressed = held, nowMs = SystemClock.uptimeMillis()))
-    }
-
-    private fun reportTouchpad(state: TouchpadState) {
-        deps.inputRateStore.recordScreenSample()
-        touchpadLatch.record(state)
-        if (deps.hub
-                .summary(connectionId)
-                ?.live
-                ?.isLiveLink() != true
-        ) {
-            return
-        }
-        sendSatelliteTouchpad(cachedTouchpadSlotId, state, uiReport)
-    }
-
-    private fun setMouseLeftHeld(held: Boolean) {
-        mouseLeftHeld = held
-        reportMouse(mouseLatch.latestFingersAt(SystemClock.uptimeMillis()))
-    }
-
-    private fun setMouseRightHeld(held: Boolean) {
-        mouseRightHeld = held
-        reportMouse(mouseLatch.latestFingersAt(SystemClock.uptimeMillis()))
-    }
-
-    private fun scrollMouseBy(notches: Int) {
-        reportMouse(mouseLatch.latestFingersAt(SystemClock.uptimeMillis()), scrollNotches = notches)
-    }
-
-    private fun pulseMiddleClick() {
-        mouseMiddleHeld = true
-        reportMouse(mouseLatch.latestFingersAt(SystemClock.uptimeMillis()))
-        binding.root.removeCallbacks(releaseMiddleClickRunnable)
-        binding.root.postDelayed(releaseMiddleClickRunnable, MIDDLE_CLICK_PULSE_MS)
-    }
-
-    private fun releaseMiddleClick() {
-        mouseMiddleHeld = false
-        reportMouse(mouseLatch.latestFingersAt(SystemClock.uptimeMillis()))
-    }
-
-    private fun reportMouse(
-        fingers: TouchpadState,
-        scrollNotches: Int = 0,
-    ) {
-        deps.inputRateStore.recordScreenSample()
-        mouseLatch.record(fingers, mouseLeftHeld, mouseRightHeld, mouseMiddleHeld)
-        if (deps.hub
-                .summary(connectionId)
-                ?.live
-                ?.isLiveLink() != true
-        ) {
-            return
-        }
-        sendSatellitePointer(uiReport, fingers, mouseLeftHeld, mouseRightHeld, mouseMiddleHeld, scrollNotches)
-    }
-
     private fun resendGamepad(resendDue: (Boolean) -> Boolean) {
         if (gamepadLatch.hasReported) {
             val changed = gamepadLatch.refreshResendSnapshot()
-            if (resendDue(changed)) sendSatelliteGamepad(gamepadLatch.resent)
+            if (resendDue(changed)) sendRoutedGamepad(gamepadLatch.resent)
         }
-        if (gamepadTrackpadLatch.hasReported) {
+        if (!isMoonlight && gamepadTrackpadLatch.hasReported) {
             val changed = gamepadTrackpadLatch.refreshResendSnapshot()
             if (trackpadResendPacer.resendDue(changed)) {
                 sendSatelliteTouchpad(VIRTUAL_SLOT_ID, gamepadTrackpadLatch.resent, resendReport)
@@ -342,46 +298,26 @@ internal class PlaySurfaceInputLayers(
         }
     }
 
-    private fun resendTouchpad(resendDue: (Boolean) -> Boolean) {
-        if (!touchpadLatch.hasReported) return
-        val changed = touchpadLatch.refreshResendSnapshot()
-        if (resendDue(changed)) sendSatelliteTouchpad(cachedTouchpadSlotId, touchpadLatch.resent, resendReport)
-    }
-
-    private fun resendMouse(resendDue: (Boolean) -> Boolean) {
-        if (!mouseLatch.hasReported) return
-        val changed = mouseLatch.refreshResendSnapshot()
-        if (!resendDue(changed)) return
-        sendSatellitePointer(
-            resendReport,
-            mouseLatch.resentFingers,
-            mouseLatch.resentLeftHeld,
-            mouseLatch.resentRightHeld,
-            mouseLatch.resentMiddleHeld,
-            scrollNotches = 0,
-        )
-    }
-
     private fun applyMicMuteEdge(state: GamepadTouchView.GamepadState) {
         val down = state.buttons and GamepadTouchView.BTN_MIC_MUTE != 0
         val edge = pressEdge(wasDown = micMuteDown, isDown = down)
         micMuteDown = down
         if (edge == PressEdge.DOWN) {
-            micMuted = deps.micMute.toggle(VIRTUAL_SLOT_ID)
+            micMuted = deps.stores.micMute.toggle(VIRTUAL_SLOT_ID)
         }
     }
 
-    private fun sendSatelliteGamepad(state: GamepadTouchView.GamepadState) {
-        val wButtons = withMicMute(hidToXusb(state.buttons, state.hatSwitch), micMuted)
-        deps.satellite.get(connectionId)?.sendReport(
-            VIRTUAL_SLOT_ID,
-            wButtons,
-            state.leftTrigger,
-            state.rightTrigger,
-            state.leftX.toInt(),
-            state.leftY.toInt(),
-            state.rightX.toInt(),
-            state.rightY.toInt(),
+    private fun sendRoutedGamepad(state: GamepadTouchView.GamepadState) {
+        deps.router.sendGamepadHid(
+            hidButtons = state.buttons,
+            hatSwitch = state.hatSwitch,
+            lt = state.leftTrigger,
+            rt = state.rightTrigger,
+            lx = state.leftX.toInt(),
+            ly = state.leftY.toInt(),
+            rx = state.rightX.toInt(),
+            ry = state.rightY.toInt(),
+            micMuted = micMuted,
         )
     }
 
@@ -393,32 +329,24 @@ internal class PlaySurfaceInputLayers(
         deps.satellite.get(connectionId)?.sendTouchpad(slotId, buffer.reportOf(state, buttonPressed = state.buttonPressed))
     }
 
-    private fun sendSatellitePointer(
-        buffer: TouchpadReportBuffer,
-        fingers: TouchpadState,
-        left: Boolean,
-        right: Boolean,
-        middle: Boolean,
-        scrollNotches: Int,
-    ) {
-        val scroll = wheelDeltaFor(scrollNotches).toShort()
-        val report =
-            buffer.reportOf(fingers, buttonPressed = left, rightPressed = right, middlePressed = middle, scrollDelta = scroll)
-        deps.satellite.get(connectionId)?.sendPointer(report)
-    }
-
-    private inner class TouchpadLayerListener : TouchpadSurfaceView.Listener {
-        override fun onTouchpadStateChanged(state: TouchpadState) {
-            state.buttonPressed = touchpadClickHeld
-            reportTouchpad(state)
-        }
-    }
-
-    private inner class MouseLayerListener : TouchpadSurfaceView.Listener {
-        override fun onTouchpadStateChanged(state: TouchpadState) = reportMouse(state)
-    }
+    private fun isPointerMode(mode: PlayControlMode): Boolean =
+        mode == PlayControlMode.TRACKPAD || mode == PlayControlMode.DIRECT_TOUCH || mode == PlayControlMode.HYBRID
 
     private companion object {
-        const val MIDDLE_CLICK_PULSE_MS = 70L
+        const val NS_PER_US = 1_000L
     }
 }
+
+internal fun modeForLegacyLayer(layer: PlayLayer): PlayControlMode =
+    when (layer) {
+        PlayLayer.NONE -> PlayControlMode.NONE
+        PlayLayer.GAMEPAD -> PlayControlMode.GAMEPAD
+        PlayLayer.TOUCHPAD, PlayLayer.MOUSE -> PlayControlMode.TRACKPAD
+    }
+
+internal fun legacyLayerForMode(mode: PlayControlMode): PlayLayer =
+    when (mode) {
+        PlayControlMode.NONE -> PlayLayer.NONE
+        PlayControlMode.GAMEPAD, PlayControlMode.HYBRID -> PlayLayer.GAMEPAD
+        PlayControlMode.TRACKPAD, PlayControlMode.DIRECT_TOUCH -> PlayLayer.MOUSE
+    }

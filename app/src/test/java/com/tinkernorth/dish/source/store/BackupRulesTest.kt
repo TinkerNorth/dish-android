@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.store
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -49,6 +50,21 @@ class BackupRulesTest {
         assertTrue(excludes(legacy, CONNECTION_STORE_FILE))
         assertTrue(excludes(section(rules, "cloud-backup"), CONNECTION_STORE_FILE))
         assertTrue(excludes(section(rules, "device-transfer"), CONNECTION_STORE_FILE))
+    }
+
+    @Test
+    fun `universalTv manifest does not force allowBackup false on phone and tablet installs`() {
+        val universalTvManifest =
+            xmlDir.parentFile
+                ?.parentFile
+                ?.parentFile
+                ?.resolve("universalTv/AndroidManifest.xml")
+                ?.readText()
+                .orEmpty()
+
+        assertTrue("expected universalTv/AndroidManifest.xml to exist", universalTvManifest.isNotEmpty())
+        assertFalse(universalTvManifest.contains("android:allowBackup=\"false\""))
+        assertFalse(universalTvManifest.contains("tools:replace=\"android:allowBackup\""))
     }
 
     private companion object {

@@ -82,6 +82,36 @@ struct UsbFrame {
 inline constexpr size_t STATE_WORDS =
     (sizeof(gamepad::DeviceState) + sizeof(uint64_t) - 1) / sizeof(uint64_t);
 
+// Play surface unified chord & Desktop Mode interception flags (D-106).
+inline constexpr uint32_t PLAY_INTERCEPT_ACTIVE = 1U << 0U;
+inline constexpr uint32_t PLAY_INTERCEPT_DESKTOP = 1U << 1U;
+inline constexpr uint32_t PLAY_INTERCEPT_OVERLAY_OPEN = 1U << 2U;
+
+inline constexpr uint32_t CHORD_EVENT_OVERLAY = 1U << 0U;
+inline constexpr uint32_t CHORD_EVENT_TOGGLE_MODE = 1U << 1U;
+
+inline constexpr uint64_t CHORD_SELECT_START_MS = 600ULL;
+inline constexpr uint64_t CHORD_START_ONLY_MS = 800ULL;
+inline constexpr uint64_t CHORD_START_TAP_PULSE_MS = 40ULL;
+
+struct DesktopPadSnapshot {
+    uint16_t wButtons = 0;
+    uint8_t bLT = 0;
+    uint8_t bRT = 0;
+    int16_t sLX = 0;
+    int16_t sLY = 0;
+    int16_t sRX = 0;
+    int16_t sRY = 0;
+};
+
+struct PlayInterceptControl {
+    alignas(64) std::atomic<uint32_t> flags{0};
+    std::atomic<uint32_t> pendingEvents{0};
+    alignas(64) std::atomic<uint32_t> desktopPadSeq{0};
+    std::atomic<uint64_t> desktopPadWord0{0};
+    std::atomic<uint64_t> desktopPadWord1{0};
+};
+
 // One pad's slot. Its plain fields belong to the pad's one reporting thread (its USB poller, or
 // the UI thread for a framework pad) while that thread is inside its bracket (epoch odd), and to a
 // cold writer while the generation is odd. Each side stores its own word, fences, then loads the
@@ -95,6 +125,7 @@ struct HotSlot {
     int32_t deviceId = 0;
     // The pad's state exists: prewarmed, configured or reported since its last forget.
     bool hasState = false;
+    bool chordFourBtnFired = false;
     SlotBinding binding;
     gamepad::DeviceState state;
 
@@ -160,15 +191,33 @@ class SlotTable {
     // deviceId bound to (sessionHandle, ctrlIdx) as SLOT_SATELLITE, or 0 if none.
     int32_t findSatelliteDevice(int sessionHandle, uint8_t ctrlIdx) const noexcept;
 
+    // Unified Play-surface chord interception & Desktop Mode gamepad suppression (USB + Framework).
+    void setPlayInterceptFlags(bool active, bool desktopMode, bool overlayOpen);
+    uint32_t pollPlayChordAndTimers(uint64_t nowNs);
+    bool readDesktopPadSnapshot(DesktopPadSnapshot& out) const noexcept;
+    void setClockNsForTest(uint64_t (*clockFn)() noexcept) noexcept { clockNs_ = clockFn; }
+
   private:
+    struct ChordOutcome {
+        uint16_t wireButtons = 0;
+        bool suppressGamepadWire = false;
+    };
+
     int find(int32_t deviceId) const;
     int findOrTake(int32_t deviceId);
     void letGo(size_t index, std::unique_lock<TrackedMutex>& lock);
     void freeSlot(size_t index);
     uint32_t nextBridgeConnection();
 
+    uint64_t nowMs() const noexcept;
+    ChordOutcome evaluatePlayIntercept(size_t index, HotSlot& slot);
+    void publishDesktopPad(const gamepad::DeviceState& s, uint16_t wireButtons) noexcept;
+    void flushExpiredStartPulse(size_t index);
+
     void publishIfChanged(HotSlot& slot);
-    bool takeUsbReport(HotSlot& slot, const gamepad::DeviceState& nu);
+    void publishInterceptedIfChanged(size_t index, HotSlot& slot);
+    bool takeUsbReport(size_t index, HotSlot& slot, const gamepad::DeviceState& nu,
+                       bool& suppressGamepadWire);
     void sendUsbFrame(HotSlot& slot, const UsbFrame& frame, bool withGamepad);
     void pushUsbFrame(HotSlot& slot, const UsbFrame& frame, bool withGamepad);
     void publishGamepadToBridge(const SlotBinding& binding, const gamepad::DeviceState& s);
@@ -194,6 +243,13 @@ class SlotTable {
     // bit 63 = active, bits 40..62 = handle, bits 32..39 = ctrlIdx, bits 0..31 = deviceId.
     std::array<std::atomic<uint64_t>, MAX_SLOTS> satRoutes_ = {};
     std::array<HotSlot, MAX_SLOTS> slots_;
+
+    // Lock-free per-slot chord hold timers & early-release Start tap pulse deadlines (TSan-safe:
+    // accessed concurrently by reporting threads and UI pollPlayChordAndTimers without locking).
+    std::array<std::atomic<uint64_t>, MAX_SLOTS> chordHoldWords_ = {};
+    std::array<std::atomic<uint64_t>, MAX_SLOTS> startPulseEndMs_ = {};
+    PlayInterceptControl intercept_{};
+    uint64_t (*clockNs_)() noexcept = nullptr;
 
     // Off costs one relaxed load per report, the same budget as the latency bench markers.
     std::atomic<bool> inspect_{false};

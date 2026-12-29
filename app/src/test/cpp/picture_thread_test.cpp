@@ -50,6 +50,7 @@ struct FakeDecoder {
     bool refusesToDecode = false;
     bool hdr10 = false;
     int32_t lastTargetFps = 60;
+    int windowFrameRateApplies = 0;
     std::vector<bool> startedWithHdr10;
     std::array<uint8_t, HDR_STATIC_INFO_BYTES> lastHdrStaticInfo{};
     bool hasHdrStaticInfo = false;
@@ -146,6 +147,10 @@ class FakePort : public PictureDecoder {
     void setFrameRate(const int32_t fps) noexcept override {
         const std::lock_guard<std::mutex> lock(fake_.mutex);
         fake_.lastTargetFps = fps;
+    }
+    void applyWindowFrameRate(ANativeWindow* /*window*/) noexcept override {
+        const std::lock_guard<std::mutex> lock(fake_.mutex);
+        ++fake_.windowFrameRateApplies;
     }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         const std::lock_guard<std::mutex> lock(fake_.mutex);
@@ -903,5 +908,24 @@ TEST(PictureThreadConfigAndFormat, LiveHdrOverrideRevertsToSdrAndPropagatesForma
     EXPECT_FALSE(fake.read<bool>([](const FakeDecoder& d) { return d.hdr10; }));
     EXPECT_FALSE(counters.hdr10Active.load());
     EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 120);
+
+    // Mid-session FPS change applies ANativeWindow_setFrameRate live WITHOUT restarting decoder (AND-P1-2).
+    const int beforeApplies = fake.read<int>([](const FakeDecoder& d) { return d.windowFrameRateApplies; });
+    PictureConfig fpsOnlyCfg{};
+    fpsOnlyCfg.pacing = PacingMode::LowestLatency;
+    fpsOnlyCfg.hdrOverride = HdrOverrideMode::ForceSdr;
+    fpsOnlyCfg.targetFps = 90;
+    config.publish(fpsOnlyCfg);
+    thread->wake();
+    const auto deadlineFps = std::chrono::steady_clock::now() + 2s;
+    while (fake.read<int>([](const FakeDecoder& d) { return d.windowFrameRateApplies; }) <=
+               beforeApplies &&
+           std::chrono::steady_clock::now() < deadlineFps) {
+        std::this_thread::sleep_for(2ms);
+    }
+    EXPECT_EQ(fake.startCount(), 4);
+    EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 90);
+    EXPECT_EQ(fake.read<int>([](const FakeDecoder& d) { return d.windowFrameRateApplies; }),
+              beforeApplies + 1);
     thread->stop();
 }

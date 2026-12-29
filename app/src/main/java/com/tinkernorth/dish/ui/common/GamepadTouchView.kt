@@ -5,13 +5,19 @@ package com.tinkernorth.dish.ui.common
 import android.content.Context
 import android.graphics.Canvas
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.tinkernorth.dish.core.model.DEFAULT_PAD_OVERLAY_OPACITY
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.MAX_PAD_OVERLAY_OPACITY
+import com.tinkernorth.dish.core.model.MIN_PAD_OVERLAY_OPACITY
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.StickBehavior
+import com.tinkernorth.dish.hotpath.overlay.TetheredStickTracker
 import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import kotlin.math.max
 
@@ -120,14 +126,56 @@ class GamepadTouchView
                 invalidate()
             }
 
-        // True when drawn as a transparent control layer over a PC's picture (D-91).
+        // True when drawn as a transparent control layer over a PC's picture (D-91, D-106).
         var overPicture: Boolean = false
             set(value) {
                 if (field == value) return
                 field = value
-                alpha = if (value) OVER_PICTURE_ALPHA else FULL_ALPHA
+                alpha = if (value) FULL_ALPHA else FULL_ALPHA
                 invalidate()
             }
+
+        var overlayOpacity: Float = DEFAULT_PAD_OVERLAY_OPACITY
+            set(value) {
+                val clamped = value.coerceIn(MIN_PAD_OVERLAY_OPACITY, MAX_PAD_OVERLAY_OPACITY)
+                if (field == clamped) return
+                field = clamped
+                invalidate()
+            }
+
+        var stickBehavior: StickBehavior = StickBehavior.FLOATING_TETHERED
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        var hapticsEnabled: Boolean = true
+
+        var hybridLeftOnly: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        internal val leftStickTracker = TetheredStickTracker()
+        internal val rightStickTracker = TetheredStickTracker()
+        private var floatingLeftPointerId = NO_POINTER
+        private var floatingRightPointerId = NO_POINTER
+        private val stickAxesScratch = ShortArray(2)
+        private var lastButtonsForHaptic = 0
+        private var lastHatForHaptic = HAT_NONE
+
+        fun isVisibleControlAt(
+            x: Float,
+            y: Float,
+        ): Boolean {
+            val l = layout ?: return false
+            val hit = l.visibleControlAt(x, y) ?: return false
+            if (hybridLeftOnly && isRightSideHybridControl(hit)) return false
+            return true
+        }
 
         // Invoked when overPicture is true and a touch lands outside any visible control.
         var onBackgroundTouch: (() -> Unit)? = null
@@ -295,7 +343,32 @@ class GamepadTouchView
             recognizer.trackpadTapSlopPx = TRACKPAD_TAP_SLOP_DP * density
             layout =
                 computeGamepadLayout(width, height, density, safeInsets, skin, trackpadMode != TrackpadMode.NONE, arrangement)
+            configureStickTrackers(layout)
             reportFrame()
+        }
+
+        private fun configureStickTrackers(l: GamepadLayout?) {
+            val activeLayout = l ?: return
+            val w = width.toFloat()
+            val h = height.toFloat()
+            leftStickTracker.configure(
+                homeX = activeLayout.leftStick.cx,
+                homeY = activeLayout.leftStick.cy,
+                radius = activeLayout.leftStick.radius,
+                zoneLeft = 0f,
+                zoneTop = h * 0.35f,
+                zoneRight = w * 0.45f,
+                zoneBottom = h,
+            )
+            rightStickTracker.configure(
+                homeX = activeLayout.rightStick.cx,
+                homeY = activeLayout.rightStick.cy,
+                radius = activeLayout.rightStick.radius,
+                zoneLeft = w * 0.55f,
+                zoneTop = h * 0.35f,
+                zoneRight = w,
+                zoneBottom = h,
+            )
         }
 
         private fun reportFrame() {
@@ -326,25 +399,157 @@ class GamepadTouchView
                 arrangeWith(event)
                 return true
             }
-            if (overPicture && event.actionMasked == MotionEvent.ACTION_DOWN && l.visibleControlAt(event.x, event.y) == null) {
+            if (isOverPicturePassthroughDown(event, l)) {
                 onBackgroundTouch?.invoke()
                 return false
             }
             requestUnbufferedOnFirstDown(event)
-            recognizer.onTouchEvent(event, l, onGamepadSampleApplied)
-            if (recognizer.consumeTrackpadDirty()) {
-                listener?.onTrackpadStateChanged(recognizer.trackpadState)
-            }
-            recognizer.takePendingTrackpadTap()?.let { tap ->
-                performClick()
-                pulseTrackpadClick(tap)
+            val consumedByFloating =
+                overPicture &&
+                    stickBehavior == StickBehavior.FLOATING_TETHERED &&
+                    handleFloatingStickTouch(event, l)
+            if (!consumedByFloating) {
+                recognizer.onTouchEvent(event, l, onGamepadSampleApplied)
+                if (recognizer.consumeTrackpadDirty()) {
+                    listener?.onTrackpadStateChanged(recognizer.trackpadState)
+                }
+                recognizer.takePendingTrackpadTap()?.let { tap ->
+                    performClick()
+                    pulseTrackpadClick(tap)
+                }
             }
             invalidate()
             return true
         }
 
+        private fun isOverPicturePassthroughDown(
+            event: MotionEvent,
+            l: GamepadLayout,
+        ): Boolean {
+            if (!overPicture || event.actionMasked != MotionEvent.ACTION_DOWN) return false
+            val hit = l.visibleControlAt(event.x, event.y)
+            return hit == null || (hybridLeftOnly && isRightSideHybridControl(hit))
+        }
+
+        private fun handleFloatingStickTouch(
+            event: MotionEvent,
+            l: GamepadLayout,
+        ): Boolean =
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> handleFloatingStickDown(event, l)
+                MotionEvent.ACTION_MOVE -> handleFloatingStickMove(event)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> handleFloatingStickUp(event)
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelFloatingSticks()
+                    false
+                }
+                else -> false
+            }
+
+        private fun handleFloatingStickDown(
+            event: MotionEvent,
+            l: GamepadLayout,
+        ): Boolean {
+            val idx = event.actionIndex
+            val px = event.getX(idx)
+            val py = event.getY(idx)
+            val hit = l.visibleControlAt(px, py)
+            return when {
+                hit == PadControl.LEFT_STICK && floatingLeftPointerId == NO_POINTER -> {
+                    floatingLeftPointerId = event.getPointerId(idx)
+                    leftStickTracker.onDown(px, py, floating = true, outAxes2 = stickAxesScratch)
+                    applyTrackerAxes(isLeft = true)
+                    true
+                }
+                !hybridLeftOnly && hit == PadControl.RIGHT_STICK && floatingRightPointerId == NO_POINTER -> {
+                    floatingRightPointerId = event.getPointerId(idx)
+                    rightStickTracker.onDown(px, py, floating = true, outAxes2 = stickAxesScratch)
+                    applyTrackerAxes(isLeft = false)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        private fun handleFloatingStickMove(event: MotionEvent): Boolean {
+            val leftMoved = moveFloatingStickPointer(event, floatingLeftPointerId, leftStickTracker, isLeft = true)
+            val rightMoved = moveFloatingStickPointer(event, floatingRightPointerId, rightStickTracker, isLeft = false)
+            return (leftMoved || rightMoved) && event.pointerCount == countFloatingPointers()
+        }
+
+        private fun moveFloatingStickPointer(
+            event: MotionEvent,
+            pointerId: Int,
+            tracker: TetheredStickTracker,
+            isLeft: Boolean,
+        ): Boolean {
+            if (pointerId == NO_POINTER) return false
+            val idx = event.findPointerIndex(pointerId)
+            if (idx < 0) return false
+            val haptic = tracker.onMove(event.getX(idx), event.getY(idx), floating = true, outAxes2 = stickAxesScratch)
+            if (haptic != 0 && hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            applyTrackerAxes(isLeft = isLeft)
+            return true
+        }
+
+        private fun handleFloatingStickUp(event: MotionEvent): Boolean {
+            val pid = event.getPointerId(event.actionIndex)
+            return when (pid) {
+                floatingLeftPointerId -> {
+                    floatingLeftPointerId = NO_POINTER
+                    leftStickTracker.onUpOrCancel(stickAxesScratch)
+                    applyTrackerAxes(isLeft = true)
+                    true
+                }
+                floatingRightPointerId -> {
+                    floatingRightPointerId = NO_POINTER
+                    rightStickTracker.onUpOrCancel(stickAxesScratch)
+                    applyTrackerAxes(isLeft = false)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        private fun cancelFloatingSticks() {
+            if (floatingLeftPointerId != NO_POINTER) {
+                floatingLeftPointerId = NO_POINTER
+                leftStickTracker.onUpOrCancel(stickAxesScratch)
+                applyTrackerAxes(isLeft = true)
+            }
+            if (floatingRightPointerId != NO_POINTER) {
+                floatingRightPointerId = NO_POINTER
+                rightStickTracker.onUpOrCancel(stickAxesScratch)
+                applyTrackerAxes(isLeft = false)
+            }
+        }
+
+        private fun countFloatingPointers(): Int =
+            (if (floatingLeftPointerId != NO_POINTER) 1 else 0) + (if (floatingRightPointerId != NO_POINTER) 1 else 0)
+
+        private fun applyTrackerAxes(isLeft: Boolean) {
+            if (isLeft) {
+                recognizer.state.leftX = stickAxesScratch[0]
+                recognizer.state.leftY = stickAxesScratch[1]
+            } else {
+                recognizer.state.rightX = stickAxesScratch[0]
+                recognizer.state.rightY = stickAxesScratch[1]
+            }
+            dispatchGamepadSample()
+        }
+
         private fun dispatchGamepadSample() {
-            listener?.onGamepadStateChanged(recognizer.state)
+            val s = recognizer.state
+            if (overPicture && hapticsEnabled) {
+                val newlyPressed = s.buttons and lastButtonsForHaptic.inv()
+                if (newlyPressed != 0) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                if (s.hatSwitch != lastHatForHaptic && s.hatSwitch != HAT_NONE) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
+            }
+            lastButtonsForHaptic = s.buttons
+            lastHatForHaptic = s.hatSwitch
+            listener?.onGamepadStateChanged(s)
         }
 
         // The arranger follows one finger: the first down, until it lifts.
@@ -424,4 +629,10 @@ class GamepadTouchView
 
 private const val MIC_PULSE_FRAME_MS = 33L
 private const val FULL_ALPHA = 1.0f
-private const val OVER_PICTURE_ALPHA = 0.82f
+
+internal fun isRightSideHybridControl(control: PadControl): Boolean =
+    control == PadControl.FACE_BUTTONS ||
+        control == PadControl.RIGHT_STICK ||
+        control == PadControl.R3 ||
+        control == PadControl.RB ||
+        control == PadControl.RT

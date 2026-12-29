@@ -257,15 +257,17 @@ class SoundAloneAndFocusTest {
             mockk<SatelliteConnectionManager>(relaxed = true) {
                 every { connections } returns MutableStateFlow<Map<String, SatelliteConnection>>(emptyMap())
             }
+        val moonlight = mockk<com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager>(relaxed = true)
         val btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true)
         val usb = mockk<UsbGamepadManager>(relaxed = true)
         val screenController = mockk<ScreenController>(relaxed = true)
         val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
 
-        StreamingStop(streaming, service, satellite, btRegistry, usb, screenController, soundAlone).stopEverything()
+        StreamingStop(streaming, service, satellite, moonlight, btRegistry, usb, screenController, soundAlone).stopEverything()
 
         verify(exactly = 1) { soundAlone.clearOnStopAll() }
         verify(exactly = 1) { screenController.stopAllImmediately() }
+        verify(exactly = 1) { moonlight.disconnectAll() }
     }
 
     @Test

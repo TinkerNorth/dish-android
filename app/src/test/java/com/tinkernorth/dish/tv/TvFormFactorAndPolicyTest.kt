@@ -192,6 +192,7 @@ class TvFormFactorAndPolicyTest {
         assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.CustomConnection()))
 
         assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.Setup))
+        assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.PairRelay(pin = "1234", host = "10.0.0.5:47989", pcName = "Desk")))
         assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.PlayGamepad("sat-1")))
         assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.PlayTouchpad("pad-1")))
         assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.PlayMouse("sat-1")))
@@ -404,7 +405,7 @@ class TvFormFactorAndPolicyTest {
     }
 
     @Test
-    fun `PlaySessionCoordinator on TV always calls playHere, never auto-binds controllers, and rejects sound alone`() =
+    fun `PlaySessionCoordinator on TV calls playHere, auto-binds physical controllers, and rejects sound alone`() =
         runTest {
             val screenStore = tvPcScreenStoreWithCastPicture()
             val screenController =
@@ -412,7 +413,11 @@ class TvFormFactorAndPolicyTest {
                     every { screens } returns screenStore
                     coEvery { playHere("pc-1", "desktop") } returns ScreenResult.DONE
                 }
-            val hub = mockk<ConnectionCoordinator>(relaxed = true)
+            val hub =
+                mockk<ConnectionCoordinator>(relaxed = true) {
+                    every { bindings } returns MutableStateFlow(emptyMap())
+                    every { satTypes } returns MutableStateFlow(emptyMap())
+                }
             val coordinator = PlaySessionCoordinator(screenController, hub, this, { 1000L }, isTelevision = true)
             val emitted = mutableListOf<PlayUiEvent>()
             val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { coordinator.events.collect(emitted::add) }
@@ -428,9 +433,16 @@ class TvFormFactorAndPolicyTest {
             )
             advanceUntilIdle()
 
+            // AND-P1-4: TV must confirm before taking over a stream currently showing on a Cast TV.
+            assertTrue(coordinator.state.value.pendingTakeoverPrompt != null)
+            coVerify(exactly = 0) { screenController.playHere(any(), any()) }
+
+            coordinator.confirmTvTakeover()
+            advanceUntilIdle()
+
             coVerify(exactly = 1) { screenController.playHere("pc-1", "desktop") }
             coVerify(exactly = 0) { screenController.play(any(), any()) }
-            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+            verify(exactly = 1) { hub.bind("pad-1", "pc-1", any()) }
             assertEquals(listOf(PlayUiEvent.OpenPlaySurface("pc-1")), emitted)
 
             coordinator.onSoundHereToggle("pc-1", currentlyOn = false)
@@ -440,7 +452,7 @@ class TvFormFactorAndPolicyTest {
             coEvery { screenController.playOnCast("pc-1", "tv-2") } returns ScreenResult.DONE
             coordinator.onShowOnCast("pc-1", "tv-2", PlayAutoBindContext("Den PC", listOf(pad), usedSlots = 0, maxSlots = 16))
             advanceUntilIdle()
-            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+            verify(exactly = 2) { hub.bind("pad-1", "pc-1", any()) }
             collector.cancel()
         }
 

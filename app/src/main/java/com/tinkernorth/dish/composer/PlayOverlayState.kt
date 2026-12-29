@@ -7,20 +7,33 @@ import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
-/** Ordered action items in the D-96 translucent video-player Command Overlay (amended by D-103). */
+/** Ordered action items in the D-96 translucent video-player Command Overlay (amended by D-103/D-106/v8). */
 enum class PlayOverlayAction {
     RESUME,
     LEAVE_STREAM,
     CLOSE_APP,
+    MOVE_SCREEN,
+    VIEWERS,
     TELEMETRY,
     SOUND,
     QUALITY,
     MODE,
     CONTROLS,
 }
+
+/**
+ * Protocol-neutral live stream snapshot so Moonlight streams render Compact + 14-field Full
+ * Telemetry HUD, Mute/Unmute, and confirmed Close-app identically to Satellite (`AND-P0-2`).
+ */
+data class PlayOverlayMediaSnapshot(
+    val video: StreamVideo?,
+    val runningApp: ScreenApp?,
+    val soundActive: Boolean,
+)
 
 /** Sound toggle presentation inside the D-96 Command Overlay. */
 enum class PlaySoundActionState {
@@ -55,8 +68,14 @@ fun playOverlayAutoHidePaused(
     screenReaderOn: Boolean,
 ): Boolean = pointerHovered || focusPinned || dialogOpen || screenReaderOn
 
+/** Protocol v8 multi-stream action visibility flags for [playOverlaySpecFor]. */
+data class PlayOverlayMultiStreamFlags(
+    val canMoveScreen: Boolean = false,
+    val showViewers: Boolean = false,
+)
+
 /**
- * Resolves the exact D-96 Command Overlay actions and initial TV D-pad focus (`Leave stream`,
+ * Resolves the exact D-96/D-106 Command Overlay actions and initial TV D-pad focus (`Leave stream`,
  * NEVER `Close app`). Desktop omits `Close app`; Google TV omits `Controls`.
  */
 fun playOverlaySpecFor(
@@ -67,19 +86,26 @@ fun playOverlaySpecFor(
     isTelevision: Boolean,
     telemetryMode: PlayTelemetryHudMode = if (telemetryEnabled) PlayTelemetryHudMode.FULL else PlayTelemetryHudMode.OFF,
     useAudioStreamPopup: Boolean = false,
+    mediaSnapshot: PlayOverlayMediaSnapshot? = null,
+    multiStream: PlayOverlayMultiStreamFlags = PlayOverlayMultiStreamFlags(),
 ): PlayOverlaySpec {
-    val closeableApp = closeableAppFor(screen)
+    val closeableApp =
+        closeableAppFor(screen)
+            ?: mediaSnapshot?.runningApp?.takeIf { it.kind != ScreenAppKind.DESKTOP && it.name.isNotBlank() }
     val soundState =
-        if (useAudioStreamPopup) {
-            PlaySoundActionState.AUDIO_STREAM
-        } else {
-            playSoundActionStateFor(screen, hostFeatures)
+        when {
+            useAudioStreamPopup -> PlaySoundActionState.AUDIO_STREAM
+            screen == null && mediaSnapshot != null ->
+                if (mediaSnapshot.soundActive) PlaySoundActionState.MUTE else PlaySoundActionState.UNMUTE
+            else -> playSoundActionStateFor(screen, hostFeatures)
         }
     val actions =
         buildList {
             add(PlayOverlayAction.RESUME)
             add(PlayOverlayAction.LEAVE_STREAM)
             if (closeableApp != null) add(PlayOverlayAction.CLOSE_APP)
+            if (multiStream.canMoveScreen) add(PlayOverlayAction.MOVE_SCREEN)
+            if (multiStream.showViewers) add(PlayOverlayAction.VIEWERS)
             add(PlayOverlayAction.TELEMETRY)
             add(PlayOverlayAction.SOUND)
             add(PlayOverlayAction.QUALITY)

@@ -142,6 +142,11 @@ class PhysicalGamepadRegistry
         private val _ignoredInputDevices = MutableStateFlow<Map<Int, IgnoredInputDevice>>(emptyMap())
         val ignoredInputDevices: StateFlow<Map<Int, IgnoredInputDevice>> = _ignoredInputDevices.asStateFlow()
 
+        private val _hasHardwareMouse = MutableStateFlow(false)
+        val hasHardwareMouse: StateFlow<Boolean> = _hasHardwareMouse.asStateFlow()
+
+        fun hasRealPhysicalGamepadNow(): Boolean = _devices.value.values.any { !it.isDisconnecting && !it.transitioning }
+
         @Volatile private var installed = false
 
         private val disconnectJobs = ConcurrentHashMap<Int, Job>()
@@ -178,12 +183,14 @@ class PhysicalGamepadRegistry
             val routed = pads.associate { (id, dev) -> id to makeRoutedDevice(id, dev, usbCounts) }
             _devices.update { existing -> mergeSyncedDevices(existing, routed, usbCounts) }
             _ignoredInputDevices.value = others.mapNotNull { (id, dev) -> ignoredOf(id, dev) }.associateBy { it.id }
+            _hasHardwareMouse.value = others.any { (_, dev) -> isDedicatedHardwareMouse(dev) }
         }
 
         override fun onInputDeviceAdded(deviceId: Int) {
             val dev = InputDevice.getDevice(deviceId) ?: return
             if (!isGamepad(dev)) {
                 noteIgnored(deviceId, dev)
+                if (isDedicatedHardwareMouse(dev)) _hasHardwareMouse.value = true
                 if (hasPointerSource(dev.sources)) refreshTouchpadSurfaces()
                 return
             }
@@ -500,12 +507,26 @@ class PhysicalGamepadRegistry
 
         override fun onInputDeviceRemoved(deviceId: Int) {
             forgetIgnored(deviceId)
+            refreshHardwareMouseFlag()
             val current = _devices.value[deviceId]
             if (current == null) {
                 if (_devices.value.values.any { it.touchpadDeviceId == deviceId }) refreshTouchpadSurfaces()
                 return
             }
             if (isModelTransitioning(current)) holdAsTransitioning(deviceId) else scheduleDisconnect(current)
+        }
+
+        private fun refreshHardwareMouseFlag() {
+            val ids = InputDevice.getDeviceIds() ?: return
+            var hasMouse = false
+            for (id in ids) {
+                val dev = InputDevice.getDevice(id)
+                if (dev != null && !isGamepad(dev) && isDedicatedHardwareMouse(dev)) {
+                    hasMouse = true
+                    break
+                }
+            }
+            _hasHardwareMouse.value = hasMouse
         }
 
         override fun onInputDeviceChanged(deviceId: Int) {
@@ -726,3 +747,14 @@ private fun dropExcessLingeringUsbFramework(
     }
     return if (suppressedIds.isEmpty()) enumerated else enumerated.filterKeys { it !in suppressedIds }
 }
+
+// Identifies real hardware mice (USB/Bluetooth) while excluding virtual devices and DS4/DualSense
+// controller touchpads (which expose SOURCE_TOUCHPAD / Sony VID 0x054C).
+private fun isDedicatedHardwareMouse(dev: InputDevice): Boolean {
+    val sources = dev.sources
+    val hasMouse = !dev.isVirtual && (sources and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+    val isTouchpad = (sources and InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD
+    return hasMouse && !isTouchpad && dev.vendorId != SONY_VID
+}
+
+private const val SONY_VID = 0x054C

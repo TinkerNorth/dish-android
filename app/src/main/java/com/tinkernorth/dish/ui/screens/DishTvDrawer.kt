@@ -61,13 +61,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishToastHost
+import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.LocalTvOpenDrawer
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
+import com.tinkernorth.dish.ui.kit.dishWindowMetricsFor
 import com.tinkernorth.dish.ui.kit.requestFocusQuietly
 import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
-import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -87,6 +90,9 @@ internal val TV_NAV_PLACES: List<DishPlace> =
 /** Total leading offset reserved by the collapsed TV drawer (`48 + 56 + 36 = 140 dp`). */
 internal val TV_DRAWER_CONTENT_START: Dp = 140.dp
 
+/** Content container start offset reserving [TV_HALO_GUTTER] (`16 dp`) inside the list for unclipped halos (`124 dp`). */
+internal val TV_DRAWER_CONTAINER_START: Dp = TV_DRAWER_CONTENT_START - TV_HALO_GUTTER
+
 internal val LocalTvShellDetailOpen = compositionLocalOf { false }
 internal val LocalTvShellHasOpenModal = compositionLocalOf<() -> Boolean> { { false } }
 internal val LocalTvShellModalOpenFlow = compositionLocalOf<Flow<Boolean>> { flowOf(false) }
@@ -97,6 +103,18 @@ internal fun isTvShellDetailOpen(
     place: DishPlace,
     selectedConnectionId: String?,
 ): Boolean = place == DishPlace.CONNECTIONS && selectedConnectionId != null
+
+internal fun isTvShellDetailOpen(chrome: ShellNavigationState): Boolean =
+    chrome.selectedLibraryConnectionId != null ||
+        (chrome.place == DishPlace.CONNECTIONS && chrome.selectedConnectionId != null) ||
+        (
+            chrome.place == DishPlace.CONTROLLERS &&
+                (
+                    chrome.selectedSlotId != null ||
+                        chrome.editingBindingSlotId != null ||
+                        chrome.showingRemapForSlotId != null
+                )
+        )
 
 internal enum class TvDrawerBackAction {
     OPEN_DRAWER,
@@ -246,27 +264,36 @@ private fun TvDrawerShellLayout(
     onSelectPlace: (DishPlace) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val activePlace = visualState.activePlace
-    val drawerExpanded = visualState.drawerExpanded
-    val drawerClosedToken = visualState.drawerClosedToken
+    val backdropState = remember { TvAmbientBackdropState() }
+    val baseMetrics = currentDishWindowMetrics()
+    val tvContentMetrics =
+        remember(baseMetrics) {
+            dishWindowMetricsFor(
+                width = (baseMetrics.width - TV_DRAWER_CONTENT_START).coerceAtLeast(320.dp),
+                height = baseMetrics.height,
+            )
+        }
     Box(modifier = Modifier.fillMaxSize()) {
+        TvShellAmbientBackdropLayer(target = backdropState.target)
         CompositionLocalProvider(
             LocalContentColor provides DishTheme.colors.onSurface,
-            LocalTvDrawerExpanded provides drawerExpanded,
-            LocalTvDrawerClosedToken provides drawerClosedToken,
+            LocalTvDrawerExpanded provides visualState.drawerExpanded,
+            LocalTvDrawerClosedToken provides visualState.drawerClosedToken,
             LocalTvOpenDrawer provides contentKeyHandler::openFromLeft,
+            LocalTvAmbientBackdropState provides backdropState,
+            LocalDishWindowMetrics provides tvContentMetrics,
         ) {
             Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .padding(start = TV_DRAWER_CONTENT_START)
+                        .padding(start = TV_DRAWER_CONTAINER_START)
                         .onKeyEvent(contentKeyHandler::handle),
             ) {
                 content()
             }
         }
-        if (drawerExpanded) {
+        if (visualState.drawerExpanded) {
             Box(
                 modifier =
                     Modifier
@@ -277,8 +304,8 @@ private fun TvDrawerShellLayout(
             )
         }
         TvDrawerColumn(
-            activePlace = activePlace,
-            expanded = drawerExpanded,
+            activePlace = visualState.activePlace,
+            expanded = visualState.drawerExpanded,
             requesters = drawerRequesters,
             onExpand = onOpenDrawer,
             onCloseToContent = onCloseDrawerToContent,
@@ -490,25 +517,3 @@ private val TV_DRAWER_ROW_PADDING_H = 16.dp
 private val TV_DRAWER_ICON_LABEL_GAP = 12.dp
 private val TV_DRAWER_ICON_SIZE = 24.dp
 private val TV_DRAWER_OPEN_END_PADDING = 24.dp
-
-/** Whether a `dish://` deep link opens a place or surface that exists on a TV (`D-97` amending `D-92`). */
-internal fun isDeepLinkAllowedOnTv(deepLink: DishDeepLink): Boolean =
-    when (deepLink) {
-        DishDeepLink.Home,
-        DishDeepLink.Controllers,
-        is DishDeepLink.ControllerDetail,
-        is DishDeepLink.BindingDetail,
-        DishDeepLink.Connections,
-        is DishDeepLink.PcDetail,
-        DishDeepLink.Settings,
-        DishDeepLink.Diagnostics,
-        DishDeepLink.Scan,
-        is DishDeepLink.CustomConnection,
-        -> true
-        DishDeepLink.Setup,
-        is DishDeepLink.PlayGamepad,
-        is DishDeepLink.PlayTouchpad,
-        is DishDeepLink.PlayMouse,
-        DishDeepLink.Dim,
-        -> false
-    }

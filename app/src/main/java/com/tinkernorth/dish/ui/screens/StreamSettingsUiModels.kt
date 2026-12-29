@@ -79,7 +79,7 @@ fun refreshPresetsForPanel(
 }
 
 internal val STREAM_BITRATE_PRESETS_MBPS: List<Int> =
-    listOf(STREAM_BITRATE_AUTO_MBPS, 10, 20, 35, 50, 80, 120, 160, 250)
+    listOf(STREAM_BITRATE_AUTO_MBPS, 5, 10, 20, 35, 50, 80, 100, 150, 200, 250)
 
 internal const val SATELLITE_AUTO_BITRATE_FLOOR_MBPS = 2
 internal const val SATELLITE_AUTO_BITRATE_CEILING_MBPS = 150

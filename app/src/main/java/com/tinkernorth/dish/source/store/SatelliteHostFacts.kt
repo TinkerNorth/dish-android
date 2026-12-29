@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.store
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
 import javax.inject.Inject
+import javax.inject.Provider
 
 /**
  * What the app knows about each satellite host, keyed by its id: the features it advertised,
@@ -12,8 +13,7 @@ import javax.inject.Inject
  * catalog, and the probe that refreshes the first two.
  */
 class SatelliteHostFacts
-    @Inject
-    constructor(
+    internal constructor(
         val features: SatelliteHostFeaturesStore,
         val runtime: SatelliteHostRuntimeStore,
         val motionBackend: SatelliteMotionBackendStatusStore,
@@ -22,7 +22,31 @@ class SatelliteHostFacts
         val deviceName: DeviceNameStore,
         val pointerRefused: PointerRefusedStore,
         val screen: SatelliteScreenFacts,
+        val rememberedMacs: RememberedMacStore?,
     ) {
+        @Inject
+        constructor(
+            features: SatelliteHostFeaturesStore,
+            runtime: SatelliteHostRuntimeStore,
+            motionBackend: SatelliteMotionBackendStatusStore,
+            catalog: SatelliteCatalogRepository,
+            capabilities: SatelliteCapabilitiesRepository,
+            deviceName: DeviceNameStore,
+            pointerRefused: PointerRefusedStore,
+            screen: SatelliteScreenFacts,
+            rememberedMacs: Provider<RememberedMacStore>,
+        ) : this(
+            features = features,
+            runtime = runtime,
+            motionBackend = motionBackend,
+            catalog = catalog,
+            capabilities = capabilities,
+            deviceName = deviceName,
+            pointerRefused = pointerRefused,
+            screen = screen,
+            rememberedMacs = rememberedMacs.get(),
+        )
+
         internal constructor(
             features: SatelliteHostFeaturesStore,
             runtime: SatelliteHostRuntimeStore,
@@ -39,6 +63,7 @@ class SatelliteHostFacts
             deviceName = DeviceNameStore(null, DeviceNameStore.DEFAULT_FALLBACK),
             pointerRefused = PointerRefusedStore(),
             screen = screen,
+            rememberedMacs = null,
         )
 
         fun migrateConnection(

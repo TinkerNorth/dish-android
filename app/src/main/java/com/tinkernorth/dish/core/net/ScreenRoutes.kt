@@ -58,6 +58,27 @@ sealed class ScreenRoute(
 
     data object HostSleep : ScreenRoute("POST", "/api/host/sleep", READ_TIMEOUT_MS)
 
+    data object StreamsCreate : ScreenRoute("POST", "$SCREEN_PATH/streams", WRITE_TIMEOUT_MS)
+
+    data class StreamPatch(
+        val streamId: Long,
+    ) : ScreenRoute("PATCH", "$SCREEN_PATH/streams/$streamId", WRITE_TIMEOUT_MS)
+
+    data class StreamDelete(
+        val streamId: Long,
+        val stopApp: Boolean = false,
+    ) : ScreenRoute("DELETE", "$SCREEN_PATH/streams/$streamId?stopApp=$stopApp", READ_TIMEOUT_MS)
+
+    data object Displays : ScreenRoute("GET", "$SCREEN_PATH/displays", READ_TIMEOUT_MS)
+
+    data class StreamInputPolicy(
+        val streamId: Long,
+    ) : ScreenRoute("POST", "$SCREEN_PATH/streams/$streamId/input-policy", READ_TIMEOUT_MS)
+
+    data object RosterPanicMute : ScreenRoute("POST", "$SCREEN_PATH/roster/panic-mute", READ_TIMEOUT_MS)
+
+    data object CastOverlay : ScreenRoute("POST", "$SCREEN_PATH/overlay", READ_TIMEOUT_MS)
+
     companion object {
         const val ART_VARIANT_COVER = "cover"
         const val ART_VARIANT_HERO = "hero"
@@ -84,6 +105,15 @@ sealed interface ScreenAnswer<out T> {
 
     data object Unreachable : ScreenAnswer<Nothing>
 
+    /** 409 VIRTUAL_DISPLAY_LIMIT_REACHED on Protocol v8 multi-stream create. */
+    data class VirtualDisplayLimitReached(
+        val maxVirtualDisplays: Int,
+        val fallbackDisplayId: String? = null,
+    ) : ScreenAnswer<Nothing>
+
+    /** 503 ENCODER_CAPACITY_EXHAUSTED or VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE on v8 hosts. */
+    data object EncoderCapacityExhausted : ScreenAnswer<Nothing>
+
     /** Anything else, by its status; a 200 whose body does not read is one too. */
     data class Refused(
         val status: Int,
@@ -91,30 +121,30 @@ sealed interface ScreenAnswer<out T> {
 }
 
 // Nulls are left out: each field on POST /api/screen is present only when the person changed it.
-private val writer =
+internal val screenRouteWriter =
     Json {
         encodeDefaults = true
         explicitNulls = false
     }
 
-internal fun screenWriteBody(write: ScreenWriteDto): String = writer.encodeToString(ScreenWriteDto.serializer(), write)
+internal fun screenWriteBody(write: ScreenWriteDto): String = screenRouteWriter.encodeToString(ScreenWriteDto.serializer(), write)
 
 internal fun screenStateAnswer(
     json: Json,
     reply: HttpReply,
-): ScreenAnswer<ScreenState> = answerOf(json, reply, ScreenStateDto.serializer(), ::screenStateOf)
+): ScreenAnswer<ScreenState> = screenAnswerOf(json, reply, ScreenStateDto.serializer(), ::screenStateOf)
 
 internal fun castTargetsAnswer(
     json: Json,
     reply: HttpReply,
-): ScreenAnswer<CastTargets> = answerOf(json, reply, CastTargetsDto.serializer(), ::castTargetsOf)
+): ScreenAnswer<CastTargets> = screenAnswerOf(json, reply, CastTargetsDto.serializer(), ::castTargetsOf)
 
 internal fun screenLibraryAnswer(
     json: Json,
     reply: HttpReply,
-): ScreenAnswer<ScreenLibrary> = answerOf(json, reply, ScreenLibraryDto.serializer(), ::screenLibraryOf)
+): ScreenAnswer<ScreenLibrary> = screenAnswerOf(json, reply, ScreenLibraryDto.serializer(), ::screenLibraryOf)
 
-private fun <D, T> answerOf(
+internal fun <D, T> screenAnswerOf(
     json: Json,
     reply: HttpReply,
     body: DeserializationStrategy<D>,
@@ -139,5 +169,13 @@ private fun refusalOf(
         status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownApp" -> ScreenAnswer.UnknownApp
         status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownTarget" -> ScreenAnswer.UnknownTarget
         status == HTTP_UNPROCESSABLE && body?.error == "nothingPlayable" -> ScreenAnswer.NothingPlayable
+        status == HttpURLConnection.HTTP_CONFLICT && body?.code == "VIRTUAL_DISPLAY_LIMIT_REACHED" ->
+            ScreenAnswer.VirtualDisplayLimitReached(
+                maxVirtualDisplays = body.maxVirtualDisplays ?: 0,
+                fallbackDisplayId = body.fallbackDisplayId?.takeIf(String::isNotBlank),
+            )
+        status == HttpURLConnection.HTTP_UNAVAILABLE &&
+            (body?.code == "ENCODER_CAPACITY_EXHAUSTED" || body?.code == "VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE") ->
+            ScreenAnswer.EncoderCapacityExhausted
         else -> ScreenAnswer.Refused(status)
     }

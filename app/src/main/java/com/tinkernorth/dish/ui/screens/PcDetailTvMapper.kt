@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.DishPlatformPolicy
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.connections.BtRowUi
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
@@ -26,8 +27,8 @@ internal fun partitionedPcCardsForPlatform(
     val paired = mutableListOf<DishPcCardUi>()
     val found = mutableListOf<DishPcCardUi>()
     collectSatellitePcCards(context, state.satelliteRows, selectedId, includeLiveTelemetry, isTelevision, paired, found)
+    collectMoonlightPcCards(context, state.moonlightRows, selectedId, includeLiveTelemetry, paired, found)
     if (!isTelevision) {
-        collectMoonlightPcCards(context, state.moonlightRows, selectedId, includeLiveTelemetry, paired, found)
         collectBluetoothPcCards(context, state, selectedId, paired, found)
     }
     return PartitionedPcCards(paired = paired, found = found)
@@ -121,9 +122,17 @@ internal fun pcDetailUiForPlatform(
     val moonKnown = state.moonlightRows.filterIsInstance<MoonlightRow.Known>().firstOrNull { it.summary.id == connectionId }
     val moonDisc = state.moonlightRows.filterIsInstance<MoonlightRow.Discovered>().firstOrNull { it.host.id == connectionId }
     val btSummary = state.bluetoothSummaries.firstOrNull { it.id == connectionId }
+    val policy = if (isTelevision) DishPlatformPolicy.Television else DishPlatformPolicy.Phone
     return when {
-        satKnown != null && isTelevision -> satelliteDetailUiForTv(context, satKnown, fingerprint)
-        satKnown != null -> satelliteDetailUi(context, satKnown, state.padNames, fingerprint, canPinShortcut)
+        satKnown != null ->
+            satelliteDetailUiForPlatform(
+                context = context,
+                row = satKnown,
+                padNames = state.padNames,
+                fingerprint = fingerprint,
+                canPinShortcut = policy.showsPinShortcut && canPinShortcut,
+                policy = policy,
+            )
         satDisc != null ->
             discoveredPcDetailUi(
                 satelliteDiscoveredCardUi(
@@ -132,9 +141,15 @@ internal fun pcDetailUiForPlatform(
                     awaitingApproval = satDisc.awaitingApproval,
                 ),
             )
-        !isTelevision && moonKnown != null -> moonlightDetailUi(context, moonKnown, state.padNames, canPinShortcut)
-        !isTelevision && moonDisc != null -> discoveredPcDetailUi(moonlightDiscoveredCardUi(context, moonDisc.host))
-        !isTelevision && btSummary != null -> {
+        moonKnown != null ->
+            moonlightDetailUi(
+                context = context,
+                row = moonKnown,
+                padNames = state.padNames,
+                canPinShortcut = policy.showsPinShortcut && canPinShortcut,
+            )
+        moonDisc != null -> discoveredPcDetailUi(moonlightDiscoveredCardUi(context, moonDisc.host))
+        policy.supportsBluetoothHosts && btSummary != null -> {
             val btUi = BtRowUi(btSummary, connectingLabel = null, secondaryIsForget = btSummary.id in state.rememberedBtIds)
             bluetoothDetailUi(context, btUi, state.padNames, canPinShortcut)
         }
@@ -146,38 +161,16 @@ internal fun satelliteDetailUiForTv(
     context: Context,
     row: SatelliteRow.Known,
     fingerprint: String?,
-): PcDetailUi {
-    val card = satelliteKnownCardUiForPlatform(context, row, isTelevision = true)
-    val online = row.summary.live == LinkState.Connected
-    val liveTelemetry = online || row.summary.live == LinkState.Unstable
-    val known = row.summary.live != LinkState.Found
-    return PcDetailUi(
-        id = row.summary.id,
-        name = card.name,
-        kindLabel = card.kindLabel,
-        address = card.address,
-        status = card.status,
-        sessionSummary = card.sessionFact.value,
-        pointerSummary = "",
-        ownSlots = 0,
-        otherSlots = 0,
-        maxSlots = 0,
-        showSlotMeter = false,
-        boundControllerNames = emptyList(),
-        boundControllers = emptyList(),
-        tofuFingerprint = fingerprint,
-        identityChanged = row.identityChanged,
-        canOpenMouse = false,
-        openMouseDisabledReason = null,
-        primaryAction = card.primaryAction,
-        canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting,
-        canForget = true,
+    padNames: Map<String, String> = emptyMap(),
+): PcDetailUi =
+    satelliteDetailUiForPlatform(
+        context = context,
+        row = row,
+        padNames = padNames,
+        fingerprint = fingerprint,
         canPinShortcut = false,
-        canBindController = false,
-        canEditAddress = known,
-        showLiveTelemetry = liveTelemetry,
+        policy = DishPlatformPolicy.Television,
     )
-}
 
 internal fun satelliteDetailUiForPhone(
     context: Context,
@@ -185,8 +178,25 @@ internal fun satelliteDetailUiForPhone(
     padNames: Map<String, String>,
     fingerprint: String?,
     canPinShortcut: Boolean,
+): PcDetailUi =
+    satelliteDetailUiForPlatform(
+        context = context,
+        row = row,
+        padNames = padNames,
+        fingerprint = fingerprint,
+        canPinShortcut = canPinShortcut,
+        policy = DishPlatformPolicy.Phone,
+    )
+
+internal fun satelliteDetailUiForPlatform(
+    context: Context,
+    row: SatelliteRow.Known,
+    padNames: Map<String, String>,
+    fingerprint: String?,
+    canPinShortcut: Boolean,
+    policy: DishPlatformPolicy,
 ): PcDetailUi {
-    val card = satelliteKnownCardUiForPlatform(context, row, isTelevision = false)
+    val card = satelliteKnownCardUiForPlatform(context, row, isTelevision = policy.isTelevision)
     val display = mapSatelliteKnownCard(row)
     val online = row.summary.live == LinkState.Connected
     val liveTelemetry = online || row.summary.live == LinkState.Unstable
@@ -195,16 +205,15 @@ internal fun satelliteDetailUiForPhone(
     val hasFreeSlot = row.maxSlots <= 0 || registered.size + row.otherSlots < row.maxSlots
     val controllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots)
     val mouseAction = display.action?.takeIf { it.kind == PcActionKind.OPEN_MOUSE }
-    val canMouse = online && row.mouseControlSupported && (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
-    val disabledReason = mouseAction?.takeIf { !it.enabled }?.disabledReasonRes?.let(context::getString)
-    val annotatedControllers =
-        if (registered.size == controllers.size) {
-            controllers
-        } else {
-            controllers.map { item ->
-                if (item.slotId in registered) item else item.copy(detail = context.getString(R.string.dish_waiting))
-            }
-        }
+    val canMouse =
+        !policy.isTelevision &&
+            online &&
+            row.mouseControlSupported &&
+            (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
+    val disabledReason =
+        if (policy.isTelevision) null else mouseAction?.takeIf { !it.enabled }?.disabledReasonRes?.let(context::getString)
+    val annotatedControllers = annotateWaitingControllers(context, controllers, registered)
+    val canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting
     return PcDetailUi(
         id = row.summary.id,
         name = card.name,
@@ -212,7 +221,7 @@ internal fun satelliteDetailUiForPhone(
         address = card.address,
         status = card.status,
         sessionSummary = card.sessionFact.value,
-        pointerSummary = card.pointerFact.value,
+        pointerSummary = if (policy.isTelevision) "" else card.pointerFact.value,
         ownSlots = registered.size,
         otherSlots = row.otherSlots,
         maxSlots = row.maxSlots,
@@ -224,11 +233,24 @@ internal fun satelliteDetailUiForPhone(
         canOpenMouse = canMouse,
         openMouseDisabledReason = disabledReason,
         primaryAction = card.primaryAction,
-        canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting,
+        canDisconnect = canDisconnect,
         canForget = true,
-        canPinShortcut = canPinShortcut,
+        canPinShortcut = policy.showsPinShortcut && canPinShortcut,
         canBindController = known && hasFreeSlot,
         canEditAddress = known,
         showLiveTelemetry = liveTelemetry,
     )
 }
+
+private fun annotateWaitingControllers(
+    context: Context,
+    controllers: List<PcBoundControllerUi>,
+    registered: List<String>,
+): List<PcBoundControllerUi> =
+    if (registered.size == controllers.size) {
+        controllers
+    } else {
+        controllers.map { item ->
+            if (item.slotId in registered) item else item.copy(detail = context.getString(R.string.dish_waiting))
+        }
+    }

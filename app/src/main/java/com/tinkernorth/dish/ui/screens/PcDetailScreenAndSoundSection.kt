@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,14 +32,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.net.ScreenRoute
+import com.tinkernorth.dish.ui.common.rememberAppArtImage
+import com.tinkernorth.dish.ui.kit.DishArtBitmap
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishChevronRight
 import com.tinkernorth.dish.ui.kit.DishEyebrow
-import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSpinner
-import com.tinkernorth.dish.ui.kit.DishStatusMark
-import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
@@ -48,7 +49,6 @@ import com.tinkernorth.dish.ui.kit.dishMinTouchTarget
 import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.drawSelectedLeadingBar
-import com.tinkernorth.dish.ui.kit.foreground
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -76,23 +76,12 @@ internal fun PcScreenAndSoundCard(
                 apps = ui.apps,
                 onPlay = { appId -> onIntent(PcDetailIntent.PlayApp(appId)) },
                 onRequestClose = { app -> pendingCloseApp = app },
+                onOpenAllApps = { onIntent(PcDetailIntent.OpenAppLibrary) },
             )
         }
 
         if (ui.allowed) {
-            Spacer(modifier = Modifier.height(DishSpace.s6))
-            ShowOnSubsection(
-                summary = ui.showOnSummary,
-                enabled = ui.actionsEnabled,
-                onOpenPicker = { onIntent(PcDetailIntent.OpenShowOnPicker) },
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s6))
-            SoundSubsection(ui = ui, onIntent = onIntent)
-            HostPipelineAndPictureSubsections(
-                hostPipelineSummary = ui.hostPipelineSummary,
-                softwareEncodingNote = ui.hostPipelineSoftwareEncodingNote,
-                pictureFigures = ui.pictureFigures,
-            )
+            PcScreenAllowedSubsections(ui = ui, onIntent = onIntent)
         }
     }
 
@@ -123,6 +112,50 @@ internal fun PcScreenAndSoundCard(
 }
 
 @Composable
+private fun PcScreenAllowedSubsections(
+    ui: PcScreenAndSoundUi,
+    onIntent: (PcDetailIntent) -> Unit,
+) {
+    Spacer(modifier = Modifier.height(DishSpace.s6))
+    ShowOnSubsection(
+        summary = ui.showOnSummary,
+        enabled = ui.actionsEnabled,
+        onOpenPicker = { onIntent(PcDetailIntent.OpenShowOnPicker) },
+    )
+    if (ui.showOnChoice == PcDetailShowOnChoice.CAST_TV) {
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        DishTonalButton(
+            text = stringResource(id = R.string.cast_play_on),
+            enabled = ui.actionsEnabled,
+            onClick = { onIntent(PcDetailIntent.OpenCastCompanion) },
+        )
+    }
+    if (ui.selfInputMode != null || (ui.isRosterAdmin && ui.activeRosterCount > 1)) {
+        Spacer(modifier = Modifier.height(DishSpace.s4))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            ui.selfInputMode?.let { mode -> InputPolicyPill(mode = mode) }
+            if (ui.isRosterAdmin && ui.activeRosterCount > 1) {
+                DishTextButton(
+                    text = stringResource(id = R.string.multistream_viewers_count, ui.activeRosterCount),
+                    onClick = { onIntent(PcDetailIntent.OpenStreamRoster) },
+                )
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(DishSpace.s6))
+    SoundSubsection(ui = ui, onIntent = onIntent)
+    HostPipelineAndPictureSubsections(
+        hostPipelineSummary = ui.hostPipelineSummary,
+        softwareEncodingNote = ui.hostPipelineSoftwareEncodingNote,
+        pictureFigures = ui.pictureFigures,
+    )
+}
+
+@Composable
 private fun ScreenStatusSubsection(ui: PcScreenAndSoundUi) {
     val colors = DishTheme.colors
     DishEyebrow(text = stringResource(id = R.string.dish_screen))
@@ -148,30 +181,23 @@ private fun ScreenStatusSubsection(ui: PcScreenAndSoundUi) {
 }
 
 @Composable
-private fun ScreenAllowedSubStatusRow(
-    status: DishStatusUi,
-    tailMuted: String?,
-) {
-    val colors = DishTheme.colors
-    val wordsColor = if (status.banded) colors.onSurface else status.tone.foreground(colors)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        DishStatusMark(mark = status.mark, tone = status.tone)
-        val combined = if (tailMuted != null) "${status.label} · $tailMuted" else status.label
-        DishText(text = combined, style = DishType.detail, color = wordsColor)
-    }
-}
-
-@Composable
 private fun AppsSubsection(
     apps: DishList<PcDetailAppRowUi>,
     onPlay: (String) -> Unit,
     onRequestClose: (PcDetailAppRowUi) -> Unit,
+    onOpenAllApps: () -> Unit,
 ) {
-    DishEyebrow(text = stringResource(id = R.string.dish_apps))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        DishEyebrow(text = stringResource(id = R.string.dish_apps))
+        DishTextButton(
+            text = stringResource(id = R.string.dish_all_apps),
+            onClick = onOpenAllApps,
+        )
+    }
     Spacer(modifier = Modifier.height(DishSpace.s3))
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
         apps.forEach { app ->
@@ -193,6 +219,14 @@ private fun PcDetailAppRow(
     val fill = if (app.selected) colors.primaryFill.compositeOver(colors.surfaceDim) else colors.surfaceDim
     val textColor = if (app.selected) colors.onPrimaryFill else colors.onSurface
     val glyphColor = if (app.selected) colors.onPrimaryFill else colors.brandGlyph
+    val artVariant = if (app.isLauncher) ScreenRoute.ART_VARIANT_HERO else ScreenRoute.ART_VARIANT_COVER
+    val artBitmap by rememberAppArtImage(
+        hostId = app.hostId,
+        appId = app.id,
+        variant = artVariant,
+        expectedEtag = app.artEtag,
+        enabled = app.hasArt && app.hostId.isNotBlank(),
+    )
     val selectedBar =
         when {
             !app.selected -> Modifier
@@ -213,21 +247,31 @@ private fun PcDetailAppRow(
                 .semantics { selected = app.selected }
                 .padding(start = DishSpace.s6, top = DishSpace.s3, end = DishSpace.s4, bottom = DishSpace.s3),
     ) {
-        DishIcon(iconRes = app.iconRes, tint = glyphColor, size = DishSize.glyphMd)
+        PcDetailAppThumbnail(app = app, art = artBitmap?.let(::DishArtBitmap), glyphColor = glyphColor)
         PcDetailAppLabelColumn(app = app, textColor = textColor, modifier = Modifier.weight(1f))
-        if (app.canClose && !app.closing) {
-            DishTextButton(
-                text = stringResource(id = R.string.dish_close),
-                contentColor = if (app.selected) colors.onPrimaryFill else colors.mutedStrong,
-                enabled = app.enabled,
-                onClick = onClose,
-            )
-        }
-        if (app.selected) {
-            SurfacePlayRowButton(label = stringResource(id = R.string.dish_play), enabled = app.enabled, onClick = onPlay)
-        } else {
-            DishTonalButton(text = stringResource(id = R.string.dish_play), enabled = app.enabled, onClick = onPlay)
-        }
+        PcDetailAppRowActions(app = app, onPlay = onPlay, onClose = onClose)
+    }
+}
+
+@Composable
+private fun PcDetailAppRowActions(
+    app: PcDetailAppRowUi,
+    onPlay: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = DishTheme.colors
+    if (app.canClose && !app.closing) {
+        DishTextButton(
+            text = stringResource(id = R.string.dish_close),
+            contentColor = if (app.selected) colors.onPrimaryFill else colors.mutedStrong,
+            enabled = app.enabled,
+            onClick = onClose,
+        )
+    }
+    if (app.selected) {
+        SurfacePlayRowButton(label = stringResource(id = R.string.dish_play), enabled = app.enabled, onClick = onPlay)
+    } else {
+        DishTonalButton(text = stringResource(id = R.string.dish_play), enabled = app.enabled, onClick = onPlay)
     }
 }
 

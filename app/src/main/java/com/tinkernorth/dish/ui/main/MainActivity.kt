@@ -101,7 +101,6 @@ import com.tinkernorth.dish.ui.connections.BluetoothHostPairingFlow
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
-import com.tinkernorth.dish.ui.connections.MoonlightPinDialogHost
 import com.tinkernorth.dish.ui.connections.postMoonlightEventNotification
 import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
 import com.tinkernorth.dish.ui.screens.DishPlace
@@ -225,7 +224,6 @@ class MainActivity :
     private lateinit var streamTile: StreamTileController
     private lateinit var notificationsAsk: NotificationsAsk
     private lateinit var shellController: MainShellController
-    private lateinit var moonlightPinHost: MoonlightPinDialogHost
     private lateinit var btPairingFlow: BluetoothHostPairingFlow
     private lateinit var foldAwareSession: FoldAwareSession
 
@@ -282,7 +280,6 @@ class MainActivity :
     private fun installDashboard(isRecreated: Boolean) {
         foldAwareSession = FoldAwareSession(this, this)
         notificationsAsk = notificationsAsks.register(this)
-        moonlightPinHost = MoonlightPinDialogHost(this, connectionsViewModel::cancelMoonlightPairing)
         btPairingFlow =
             BluetoothHostPairingFlow(
                 activity = this,
@@ -322,6 +319,8 @@ class MainActivity :
                 navViewModel = shellNavViewModel,
                 hooks = this,
                 playSession = playSession,
+                streamSettings = streamSettingsRepository,
+                viewerDeviceSource = viewerDeviceSource,
             )
         installComposeShell()
         observeActivityStreams()
@@ -417,9 +416,6 @@ class MainActivity :
             observeWhileStarted(backgroundPlayLedger.state, ::tellOfAStopInTheBackground)
             observeWhileStarted(awayMeter.state, ::tellOfTheTimeAway)
         }
-        if (policy.supportsMoonlight) {
-            observeWhileStarted(connectionsViewModel.moonlightPin, moonlightPinHost::render)
-        }
         observeWhileStarted(
             shellNavViewModel.state.map { it.place == DishPlace.CONNECTIONS }.distinctUntilChanged(),
             ::onConnectionsTabChanged,
@@ -475,9 +471,18 @@ class MainActivity :
                             initialPlayLayerFor(event.connectionId, hub.bindings.value)
                         },
                 )
-            is PlayUiEvent.AutoBoundControllers -> if (!tvFormFactor.isTelevision) showAutoBindUndoSnackbar(event.token)
+            is PlayUiEvent.AutoBoundControllers -> showAutoBindUndoSnackbar(event.token)
             PlayUiEvent.ShowSoundFailed -> showNoticeSnackbar(R.string.dish_couldn_t_play_the_sound)
             is PlayUiEvent.ShowSoundEnded -> if (!tvFormFactor.isTelevision) showNoticeSnackbar(soundEndedStringRes(event.message))
+            is PlayUiEvent.ShowNotice -> {
+                val message =
+                    if (!event.arg.isNullOrBlank()) {
+                        getString(event.messageRes, event.arg)
+                    } else {
+                        getString(event.messageRes)
+                    }
+                lifecycleScope.launch { snackbarHostState.showSnackbar(message) }
+            }
         }
     }
 
@@ -555,7 +560,6 @@ class MainActivity :
         splashHandler.removeCallbacks(releaseSplashHold)
         firstDrawObserver?.detach()
         firstDrawObserver = null
-        if (::moonlightPinHost.isInitialized) moonlightPinHost.dismiss()
         super.onDestroy()
     }
 

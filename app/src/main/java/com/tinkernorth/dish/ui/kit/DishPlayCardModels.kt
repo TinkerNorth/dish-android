@@ -21,7 +21,7 @@ data class DishArtBitmap(
  * shell so `ui/kit` stays strictly free of `repository/` and `source/` dependencies.
  */
 val LocalDishTileArtProvider =
-    compositionLocalOf<(@Composable (hostId: String, appId: String, etag: String?) -> ImageBitmap?)?> { null }
+    compositionLocalOf<(@Composable (hostId: String, appId: String, variant: String, etag: String?) -> ImageBitmap?)?> { null }
 
 @Immutable
 data class DishPlayTileUi(
@@ -38,6 +38,8 @@ data class DishPlayTileUi(
     val hostId: String? = null,
     val hasArt: Boolean = false,
     val artEtag: String? = null,
+    val hasHeroArt: Boolean = false,
+    val heroEtag: String? = null,
 )
 
 @Immutable
@@ -47,6 +49,12 @@ data class DishPlaySoundActionUi(
     val on: Boolean,
     val enabled: Boolean,
     val spokenDescription: String,
+)
+
+@Immutable
+data class DishPlayDestinationPillUi(
+    val label: String,
+    val isCasting: Boolean = false,
 )
 
 @Immutable
@@ -69,6 +77,7 @@ data class DishPlayCardUi(
     val fixAction: DishActionUi? = null,
     val fixSpokenDescription: String? = null,
     val noAppsLine: String? = null,
+    val destinationPill: DishPlayDestinationPillUi? = null,
 )
 
 internal fun playRowHeightPxForLines(

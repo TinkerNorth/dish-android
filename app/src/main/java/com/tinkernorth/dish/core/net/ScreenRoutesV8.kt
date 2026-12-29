@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.core.net
+
+import com.tinkernorth.dish.core.model.CastOverlayRequestDto
+import com.tinkernorth.dish.core.model.DisplaysCatalog
+import com.tinkernorth.dish.core.model.DisplaysCatalogDto
+import com.tinkernorth.dish.core.model.RosterPanicMuteRequestDto
+import com.tinkernorth.dish.core.model.StreamCreateRequestDto
+import com.tinkernorth.dish.core.model.StreamInputPolicyRequestDto
+import com.tinkernorth.dish.core.model.StreamPatchRequestDto
+import com.tinkernorth.dish.core.model.displaysCatalogOf
+import kotlinx.serialization.json.Json
+
+internal fun streamCreateBody(req: StreamCreateRequestDto): String =
+    screenRouteWriter.encodeToString(StreamCreateRequestDto.serializer(), req)
+
+internal fun streamPatchBody(req: StreamPatchRequestDto): String = screenRouteWriter.encodeToString(StreamPatchRequestDto.serializer(), req)
+
+internal fun streamInputPolicyBody(req: StreamInputPolicyRequestDto): String =
+    screenRouteWriter.encodeToString(StreamInputPolicyRequestDto.serializer(), req)
+
+internal fun rosterPanicMuteBody(req: RosterPanicMuteRequestDto): String =
+    screenRouteWriter.encodeToString(RosterPanicMuteRequestDto.serializer(), req)
+
+internal fun castOverlayBody(req: CastOverlayRequestDto): String = screenRouteWriter.encodeToString(CastOverlayRequestDto.serializer(), req)
+
+internal fun displaysCatalogAnswer(
+    json: Json,
+    reply: HttpReply,
+): ScreenAnswer<DisplaysCatalog> = screenAnswerOf(json, reply, DisplaysCatalogDto.serializer(), ::displaysCatalogOf)

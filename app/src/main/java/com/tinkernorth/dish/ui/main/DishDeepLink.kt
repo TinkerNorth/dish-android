@@ -62,6 +62,13 @@ sealed interface DishDeepLink {
         val connectionId: String? = null,
     ) : DishDeepLink
 
+    data class PairRelay(
+        val host: String?,
+        val pcName: String?,
+        val pin: String,
+        val protocol: String = "satellite",
+    ) : DishDeepLink
+
     data object Dim : DishDeepLink
 }
 
@@ -129,6 +136,7 @@ fun parseDishDeepLinkParts(
         "setup" -> if (pathSegments.isEmpty()) DishDeepLink.Setup else null
         "scan" -> if (pathSegments.isEmpty()) DishDeepLink.Scan else null
         "custom-connection" -> parseCustomConnectionPrefill(pathSegments, queryParams)
+        "pair-relay" -> parsePairRelayDeepLink(pathSegments, queryParams)
         "play" -> parsePlayDeepLink(pathSegments, queryParams)
         "dim" -> if (pathSegments.isEmpty()) DishDeepLink.Dim else null
         else -> null

@@ -155,6 +155,11 @@ data class ScreenStateDto(
     val stream: ScreenStreamDto? = null,
     val ended: EndedViewingDto? = null,
     val sessionMode: String? = null,
+    val multiStream: MultiStreamMetaDto? = null,
+    val capacity: StreamCapacityDto? = null,
+    val displays: List<DisplaySourceDto> = emptyList(),
+    val streams: List<ActiveStreamInfoDto> = emptyList(),
+    val roster: List<RosterMemberDto> = emptyList(),
 )
 
 @Serializable
@@ -180,18 +185,23 @@ data class CastTargetDto(
     val kind: String = "",
     val name: String = "",
     val model: String = "",
+    val capabilityTier: String? = null,
+    val nativeDish: NativeDishTvMatchDto? = null,
 )
 
 @Serializable
 data class CastTargetsDto(
     val searching: Boolean = false,
     val targets: List<CastTargetDto> = emptyList(),
+    val castBlocked: Boolean = false,
 )
 
 @Serializable
 data class ScreenErrorDto(
     val error: String = "",
     val code: String = "",
+    val maxVirtualDisplays: Int? = null,
+    val fallbackDisplayId: String? = null,
 )
 
 @Serializable
@@ -372,9 +382,7 @@ private fun screenAppArtOf(
             null
         }
     }
-    val cover =
-        artSlotFromJson(obj["cover"])
-            ?: if (legacyHasArt) ScreenAppArtSlot(available = true, etag = cleanEtag, aspect = "2:3") else null
+    val cover = artSlotFromJson(obj["cover"])
     val hero = artSlotFromJson(obj["hero"])
     val logo = artSlotFromJson(obj["logo"])
     val icon = artSlotFromJson(obj["icon"])
@@ -425,10 +433,28 @@ internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
         stream = dto.stream?.let(::screenStreamOf),
         ended = dto.ended?.let(::endedViewingOf),
         sessionMode = sessionModeOf(dto.sessionMode),
+        multiStream = dto.multiStream?.let(::multiStreamMetaOf),
+        capacity = dto.capacity?.let(::streamCapacityOf),
+        displays = dto.displays.filter { it.id.isNotEmpty() }.map(::displaySourceOf),
+        streams = dto.streams.filter { it.id > 0L }.map(::activeStreamInfoOf),
+        roster = dto.roster.filter { it.streamId > 0L }.map(::rosterMemberInfoOf),
     )
 
 internal fun screenLibraryOf(dto: ScreenLibraryDto): ScreenLibrary =
     ScreenLibrary(apps = dto.apps.filter { it.id.isNotEmpty() && !it.hidden }.map(::screenAppOf))
 
 internal fun castTargetsOf(dto: CastTargetsDto): CastTargets =
-    CastTargets(dto.searching, dto.targets.filter { it.id.isNotEmpty() }.map { CastTarget(it.id, it.name, it.model) })
+    CastTargets(
+        searching = dto.searching,
+        targets =
+            dto.targets.filter { it.id.isNotEmpty() }.map {
+                CastTarget(
+                    id = it.id,
+                    name = it.name,
+                    model = it.model,
+                    capabilityTier = castCapabilityTierOf(it.capabilityTier),
+                    nativeDish = nativeDishTvMatchOf(it.nativeDish),
+                )
+            },
+        castBlocked = dto.castBlocked,
+    )

@@ -16,8 +16,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -66,7 +73,7 @@ internal class NetworkAppArtTransport(
         etag: String?,
     ): AppArtFetchResult =
         if (hostId.startsWith(MoonlightHost.ID_PREFIX)) {
-            if (variant != ScreenRoute.ART_VARIANT_COVER) {
+            if (variant != ScreenRoute.ART_VARIANT_COVER && variant != ScreenRoute.ART_VARIANT_HERO) {
                 AppArtFetchResult(HttpURLConnection.HTTP_NOT_FOUND)
             } else {
                 val reply = moonlightManager.fetchAppAssetBytes(hostId, appId)
@@ -103,14 +110,52 @@ internal class AndroidBitmapArtDecoder : AppArtImageDecoder<Bitmap> {
     override fun byteCountOf(image: Bitmap): Int = image.allocationByteCount.coerceAtLeast(1)
 }
 
+internal interface AppArtMemoryCache<T : Any> {
+    fun read(key: String): T?
+
+    fun store(
+        key: String,
+        value: T,
+    )
+
+    fun clear()
+}
+
+internal class MapAppArtMemoryCache<T : Any>(
+    private val map: MutableMap<String, T>,
+) : AppArtMemoryCache<T> {
+    override fun read(key: String): T? = map[key]
+
+    override fun store(
+        key: String,
+        value: T,
+    ) {
+        map[key] = value
+    }
+
+    override fun clear() = map.clear()
+}
+
 internal class BitmapLruCache(
     maxBytes: Int,
     private val byteCountOf: (Bitmap) -> Int,
-) : LruCache<String, Bitmap>(maxBytes) {
+) : LruCache<String, Bitmap>(maxBytes),
+    AppArtMemoryCache<Bitmap> {
     override fun sizeOf(
         key: String,
         value: Bitmap,
     ): Int = byteCountOf(value)
+
+    override fun read(key: String): Bitmap? = get(key)
+
+    override fun store(
+        key: String,
+        value: Bitmap,
+    ) {
+        put(key, value)
+    }
+
+    override fun clear() = evictAll()
 }
 
 /**
@@ -124,12 +169,15 @@ internal class AppArtCacheEngine<T : Any>(
     private val transport: AppArtTransport,
     private val decoder: AppArtImageDecoder<T>,
     private val ioDispatcher: CoroutineDispatcher,
+    private val memoryCache: AppArtMemoryCache<T>,
     private val maxDiskBytes: Long = MAX_DISK_CACHE_BYTES,
-    private val memoryGet: (String) -> T?,
-    private val memoryPut: (String, T) -> Unit,
-    private val memoryClear: () -> Unit,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val backgroundScope: CoroutineScope? = null,
 ) {
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ByteArray?>>()
+    private val negativeCache = ConcurrentHashMap<String, Long>()
+    private val revalidating = ConcurrentHashMap.newKeySet<String>()
+    private val revalidateSemaphore = Semaphore(MAX_CONCURRENT_REVALIDATIONS)
     private val diskLock = Any()
 
     fun peekMemory(
@@ -139,7 +187,7 @@ internal class AppArtCacheEngine<T : Any>(
         expectedEtag: String? = null,
         maxWidthPx: Int = DEFAULT_COVER_WIDTH_PX,
         maxHeightPx: Int = DEFAULT_COVER_HEIGHT_PX,
-    ): T? = memoryGet(memoryKey(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx))
+    ): T? = memoryCache.read(memoryKey(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx))
 
     suspend fun load(
         hostId: String,
@@ -150,11 +198,11 @@ internal class AppArtCacheEngine<T : Any>(
         maxHeightPx: Int = DEFAULT_COVER_HEIGHT_PX,
     ): T? {
         val memKey = memoryKey(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx)
-        memoryGet(memKey)?.let { return it }
+        memoryCache.read(memKey)?.let { return it }
         return withContext(ioDispatcher) {
             val bytes = loadRawBytes(hostId, appId, variant, expectedEtag) ?: return@withContext null
             val decoded = decoder.decode(bytes, maxWidthPx, maxHeightPx) ?: return@withContext null
-            memoryPut(memKey, decoded)
+            memoryCache.store(memKey, decoded)
             decoded
         }
     }
@@ -167,7 +215,19 @@ internal class AppArtCacheEngine<T : Any>(
                 if (file.name.startsWith(prefix)) file.delete()
             }
         }
-        memoryClear()
+        clearNegativeCacheForHost(hostId)
+        memoryCache.clear()
+    }
+
+    /** Clears 404 negative cache entries for [hostId] (e.g. on reconnect or manual library refresh). */
+    fun clearNegativeCacheForHost(hostId: String) {
+        val prefix = hostPrefix(hostId)
+        for (key in negativeCache.keys) {
+            if (key.startsWith(prefix)) {
+                val ignored = negativeCache.remove(key)
+                if (ignored != null) Unit
+            }
+        }
     }
 
     internal suspend fun loadRawBytes(
@@ -178,8 +238,13 @@ internal class AppArtCacheEngine<T : Any>(
     ): ByteArray? {
         val diskKey = diskKey(hostId, appId, variant)
         val cached = readDiskEntry(diskKey)
-        if (cached != null && shouldServeDiskDirectly(cached.etag, expectedEtag)) {
+        val now = nowMs()
+        if (cached != null && shouldServeDiskDirectly(hostId, cached, expectedEtag, now)) {
+            maybeRevalidateMoonlightInBackground(hostId, appId, variant, diskKey, cached, now)
             return cached.bytes
+        }
+        if (cached == null && isNegativelyCached(diskKey, now)) {
+            return null
         }
         val requestKey = framedKey(diskKey, expectedEtag.orEmpty())
         val waiter = CompletableDeferred<ByteArray?>()
@@ -248,24 +313,78 @@ internal class AppArtCacheEngine<T : Any>(
         return when {
             reply.isNotModified && cached != null -> {
                 touchDiskEntry(diskKey)
+                val removed = negativeCache.remove(diskKey)
+                if (removed != null) Unit
                 cached.bytes
             }
             reply.isOk && reply.bytes.size <= MAX_ART_PAYLOAD_BYTES && hasSupportedImageHeader(reply.bytes) -> {
-                writeDiskEntry(diskKey, reply.bytes, reply.etag)
+                val resolvedEtag =
+                    reply.etag?.takeIf(String::isNotBlank)
+                        ?: if (hostId.startsWith(MoonlightHost.ID_PREFIX)) "ml-${sha256ShortBytes(reply.bytes)}" else null
+                writeDiskEntry(diskKey, reply.bytes, resolvedEtag)
+                val removed = negativeCache.remove(diskKey)
+                if (removed != null) Unit
                 reply.bytes
             }
-            else -> cached?.bytes
+            else -> {
+                if (reply.status == HttpURLConnection.HTTP_NOT_FOUND && cached == null) {
+                    negativeCache[diskKey] = nowMs()
+                }
+                cached?.bytes
+            }
         }
     }
 
+    private fun isNegativelyCached(
+        diskKey: String,
+        now: Long,
+    ): Boolean {
+        val recordedAt = negativeCache[diskKey] ?: return false
+        if (now - recordedAt < NEGATIVE_CACHE_TTL_MS) return true
+        val ignored = negativeCache.remove(diskKey, recordedAt)
+        return !ignored && false
+    }
+
     private fun shouldServeDiskDirectly(
-        cachedEtag: String?,
+        hostId: String,
+        cached: DiskEntry,
         expectedEtag: String?,
-    ): Boolean = !expectedEtag.isNullOrBlank() && cachedEtag == expectedEtag
+        now: Long,
+    ): Boolean {
+        if (!expectedEtag.isNullOrBlank()) return cached.etag == expectedEtag
+        return hostId.startsWith(MoonlightHost.ID_PREFIX) &&
+            (now - cached.lastModifiedMs) in 0L until MOONLIGHT_DISK_TTL_MS
+    }
+
+    private fun maybeRevalidateMoonlightInBackground(
+        hostId: String,
+        appId: String,
+        variant: String,
+        diskKey: String,
+        cached: DiskEntry,
+        now: Long,
+    ) {
+        val scope = backgroundScope ?: return
+        if (!hostId.startsWith(MoonlightHost.ID_PREFIX)) return
+        if (now - cached.lastModifiedMs < MOONLIGHT_REVALIDATE_AFTER_MS) return
+        if (!revalidating.add(diskKey)) return
+        scope.launch(ioDispatcher) {
+            try {
+                revalidateSemaphore.withPermit {
+                    val refreshed = fetchAndUpdateDisk(hostId, appId, variant, diskKey, cached)
+                    if (refreshed != null) Unit
+                }
+            } finally {
+                val ignored = revalidating.remove(diskKey)
+                if (ignored) Unit
+            }
+        }
+    }
 
     private data class DiskEntry(
         val bytes: ByteArray,
         val etag: String?,
+        val lastModifiedMs: Long,
     )
 
     private fun readDiskEntry(diskKey: String): DiskEntry? =
@@ -277,16 +396,19 @@ internal class AppArtCacheEngine<T : Any>(
                 dataFile.delete()
                 return@synchronized null
             }
+            val lastModifiedMs = dataFile.lastModified()
             val etagFile = File(cacheDir, "$diskKey.etag")
             val etag = runCatching { etagFile.takeIf(File::isFile)?.readText(Charsets.UTF_8)?.trim() }.getOrNull()
-            dataFile.setLastModified(System.currentTimeMillis())
-            DiskEntry(bytes, etag?.takeIf(String::isNotBlank))
+            DiskEntry(bytes, etag?.takeIf(String::isNotBlank), lastModifiedMs)
         }
 
     private fun touchDiskEntry(diskKey: String) {
         synchronized(diskLock) {
             val dataFile = File(cacheDir, "$diskKey.img")
-            if (dataFile.isFile) dataFile.setLastModified(System.currentTimeMillis())
+            if (dataFile.isFile) {
+                val ignored = dataFile.setLastModified(nowMs())
+                if (ignored) Unit
+            }
         }
     }
 
@@ -305,6 +427,8 @@ internal class AppArtCacheEngine<T : Any>(
                     target.writeBytes(bytes)
                     tmp.delete()
                 }
+                val touched = target.setLastModified(nowMs())
+                if (touched) Unit
                 val etagFile = File(cacheDir, "$diskKey.etag")
                 if (!etag.isNullOrBlank()) {
                     etagFile.writeText(etag, Charsets.UTF_8)
@@ -378,6 +502,7 @@ class AppArtRepository
         satelliteApi: SatelliteScreenApi,
         moonlightManager: MoonlightConnectionManager,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
+        scope: CoroutineScope,
     ) {
         private val decoder = AndroidBitmapArtDecoder()
         private val cache =
@@ -385,15 +510,15 @@ class AppArtRepository
                 maxBytes = computeMemoryCacheBytes(),
                 byteCountOf = decoder::byteCountOf,
             )
+        private val readinessByHost = ConcurrentHashMap<String, MutableStateFlow<Int>>()
         private val engine =
             AppArtCacheEngine(
                 cacheDir = File(context.cacheDir, ART_CACHE_DIR),
                 transport = NetworkAppArtTransport(satelliteApi, moonlightManager),
                 decoder = decoder,
                 ioDispatcher = ioDispatcher,
-                memoryGet = cache::get,
-                memoryPut = cache::put,
-                memoryClear = cache::evictAll,
+                memoryCache = cache,
+                backgroundScope = scope,
             )
 
         fun peekBitmap(
@@ -413,6 +538,14 @@ class AppArtRepository
             maxWidthPx: Int = DEFAULT_COVER_WIDTH_PX,
             maxHeightPx: Int = DEFAULT_COVER_HEIGHT_PX,
         ): Bitmap? = engine.load(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx)
+
+        fun readinessFlow(hostId: String): StateFlow<Int> = readinessByHost.computeIfAbsent(hostId) { MutableStateFlow(0) }.asStateFlow()
+
+        fun notifyHostReady(hostId: String) {
+            engine.clearNegativeCacheForHost(hostId)
+            val flow = readinessByHost.computeIfAbsent(hostId) { MutableStateFlow(0) }
+            flow.value = flow.value + 1
+        }
 
         fun evictHost(hostId: String) = engine.evictHost(hostId)
 
@@ -436,6 +569,10 @@ internal const val DEFAULT_HERO_WIDTH_PX = 1280
 internal const val DEFAULT_HERO_HEIGHT_PX = 720
 internal const val MAX_ART_PAYLOAD_BYTES = 4 * 1024 * 1024
 internal const val MAX_DISK_CACHE_BYTES = 64L * 1024L * 1024L
+internal const val MOONLIGHT_DISK_TTL_MS = 24L * 60L * 60L * 1000L
+internal const val MOONLIGHT_REVALIDATE_AFTER_MS = 6L * 60L * 60L * 1000L
+internal const val NEGATIVE_CACHE_TTL_MS = 60L * 1000L
+private const val MAX_CONCURRENT_REVALIDATIONS = 4
 
 internal fun hasSupportedImageHeader(bytes: ByteArray): Boolean =
     bytes.size >= 12 && (isPngHeader(bytes) || isJpegHeader(bytes) || isWebpHeader(bytes))
@@ -481,8 +618,10 @@ internal fun computeInSampleSize(
     return sample.coerceAtLeast(1)
 }
 
-private fun sha256Short(input: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+private fun sha256Short(input: String): String = sha256ShortBytes(input.toByteArray(Charsets.UTF_8))
+
+private fun sha256ShortBytes(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
     val chars = CharArray(16)
     val hex = "0123456789abcdef"
     for (i in 0 until 8) {

@@ -33,6 +33,7 @@ private val EVERY_CONNECTION_ERROR: List<ConnectionError> =
         ConnectionError.ApprovalTimedOut,
         ConnectionError.PairingFailed,
         ConnectionError.PairingRefused(REASON),
+        ConnectionError.PairingRateLimited(30),
         ConnectionError.SessionFailed,
         ConnectionError.SessionRefused(REASON),
         ConnectionError.ApplyFailed(SERVER, FAILURES),

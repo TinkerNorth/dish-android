@@ -7,13 +7,13 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -113,17 +113,30 @@ class MoonlightSessionService : Service() {
             .build()
     }
 
-    private fun startInForeground(notification: Notification): Boolean =
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+    private fun startInForeground(notification: Notification): Boolean {
+        val candidates = moonlightForegroundTypesFor(Build.VERSION.SDK_INT)
+        val started =
+            tryStartMoonlightForeground(candidates) { fgsType ->
+                declareMoonlightForeground(notification, fgsType)
             }
-            true
-        } catch (e: IllegalStateException) {
-            Log.w(TAG, "foreground start refused: ${e.message}")
+        if (!started) {
             stopSelf()
+        }
+        return started
+    }
+
+    private fun declareMoonlightForeground(
+        notification: Notification,
+        fgsType: Int,
+    ): Boolean =
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "foreground type ($fgsType) denied: ${e.message}")
+            false
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "foreground start refused ($fgsType): ${e.message}")
             false
         }
 
@@ -157,4 +170,26 @@ class MoonlightSessionService : Service() {
         // OS safety-net release; the service lifetime is the actual session keep-alive.
         private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
     }
+}
+
+/**
+ * Ordered foreground service types for [MoonlightSessionService] (AND-P0-4): prefers
+ * `CONNECTED_DEVICE`, falling back to `MEDIA_PLAYBACK` on Android 14+ when `BLUETOOTH_CONNECT`
+ * is denied rather than crashing with `SecurityException`.
+ */
+internal fun moonlightForegroundTypesFor(sdkInt: Int): List<Int> =
+    if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        listOf(FOREGROUND_TYPE_CONNECTED_DEVICE, FOREGROUND_TYPE_MEDIA_PLAYBACK)
+    } else {
+        listOf(FOREGROUND_TYPE_NONE)
+    }
+
+internal inline fun tryStartMoonlightForeground(
+    candidates: List<Int>,
+    declare: (Int) -> Boolean,
+): Boolean {
+    for (candidate in candidates) {
+        if (declare(candidate)) return true
+    }
+    return false
 }

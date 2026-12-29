@@ -47,6 +47,16 @@ class AdpfHintSession {
 #endif
     }
 
+    void updateTargetWorkDuration(const int64_t targetDurationNs) noexcept {
+#ifdef __ANDROID__
+        if (session_ == nullptr || targetDurationNs <= 0) return;
+        const Api& api = loadApi();
+        if (api.updateTarget != nullptr) api.updateTarget(session_, targetDurationNs);
+#else
+        static_cast<void>(targetDurationNs);
+#endif
+    }
+
     void close() noexcept {
 #ifdef __ANDROID__
         if (session_ == nullptr) return;
@@ -62,6 +72,7 @@ class AdpfHintSession {
         void* (*getManager)() = nullptr;
         void* (*createSession)(void*, const int32_t*, size_t, int64_t) = nullptr;
         int (*reportActual)(void*, int64_t) = nullptr;
+        int (*updateTarget)(void*, int64_t) = nullptr;
         void (*closeSession)(void*) = nullptr;
         bool available = false;
     };
@@ -76,6 +87,8 @@ class AdpfHintSession {
                 dlsym(lib, "APerformanceHint_createSession"));
             a.reportActual = reinterpret_cast<int (*)(void*, int64_t)>(
                 dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
+            a.updateTarget = reinterpret_cast<int (*)(void*, int64_t)>(
+                dlsym(lib, "APerformanceHint_updateTargetWorkDuration"));
             a.closeSession =
                 reinterpret_cast<void (*)(void*)>(dlsym(lib, "APerformanceHint_closeSession"));
             a.available = a.getManager != nullptr && a.createSession != nullptr &&
