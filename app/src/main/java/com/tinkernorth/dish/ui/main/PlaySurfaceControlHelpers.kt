@@ -8,11 +8,15 @@ import android.os.SystemClock
 import android.view.View
 import android.view.Window
 import android.view.inputmethod.InputMethodManager
+import com.tinkernorth.dish.composer.PlayAppCloseState
 import com.tinkernorth.dish.composer.PlayControlsChromeEffect
 import com.tinkernorth.dish.composer.PlayControlsChromeEvent
 import com.tinkernorth.dish.composer.PlayOverlayEffect
 import com.tinkernorth.dish.core.model.CastTargets
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.PlayControlMode
+import com.tinkernorth.dish.core.model.ScreenApp
+import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.PointerCaptureArbiter
@@ -183,6 +187,28 @@ internal fun stopPlayPictureForPipTile(
     rt.layers.onStop()
     hidePlayChromeForPipTile(rt.binding)
     rt.media.stopActiveStreamViewer()
+}
+
+internal fun canMoveScreenFromSurface(
+    isMoonlight: Boolean,
+    screen: PcScreen?,
+): Boolean = !isMoonlight && screen?.grant?.granted == true && screen.state?.video !is ScreenPlace.Cast
+
+internal fun reconcileCloseState(
+    currentState: PlayAppCloseState,
+    tracked: ScreenApp?,
+    screen: PcScreen?,
+): Pair<PlayAppCloseState, ScreenApp?> {
+    val activeAppId = screen?.state?.app?.id
+    val trackedRow = tracked?.let { t -> screen?.state?.apps?.firstOrNull { it.id == t.id } }
+    val currentRow = activeAppId?.let { id -> screen.state.apps.firstOrNull { it.id == id } }
+    return when {
+        currentState != PlayAppCloseState.IDLE && (activeAppId == null || (trackedRow != null && !trackedRow.running)) ->
+            PlayAppCloseState.IDLE to null
+        trackedRow?.isStillRunning == true || currentRow?.isStillRunning == true ->
+            PlayAppCloseState.STILL_RUNNING to (trackedRow ?: currentRow)
+        else -> currentState to tracked
+    }
 }
 
 private const val DOCK_PULSE_MS = 45L

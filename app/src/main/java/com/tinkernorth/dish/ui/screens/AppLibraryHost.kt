@@ -61,6 +61,5 @@ private fun handleAppLibraryHostEvent(
         is AppLibraryEvent.HostArtReady -> streamDeps?.appArtLoader?.notifyHostReady(event.connectionId)
         is AppLibraryEvent.PlaySatelliteApp ->
             onIntent(ShellIntent.PcDetail(event.connectionId, PcDetailIntent.PlayApp(event.appId)))
-        is AppLibraryEvent.OpenPlaySurface -> Unit
     }
 }

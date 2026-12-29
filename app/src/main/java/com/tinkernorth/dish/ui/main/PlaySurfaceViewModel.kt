@@ -31,7 +31,6 @@ import com.tinkernorth.dish.core.model.PlayControlMode
 import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.ViewerPhase
@@ -48,22 +47,22 @@ import com.tinkernorth.dish.source.store.PlayTelemetryPreferenceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import com.tinkernorth.dish.source.system.TvFormFactor
+import com.tinkernorth.dish.ui.main.overlay.PlaySessionMeta
 import com.tinkernorth.dish.ui.main.overlay.PlaySurfaceOverlayPanel
 import com.tinkernorth.dish.ui.main.overlay.PlayTelemetryHudSnapshot
 import com.tinkernorth.dish.ui.main.overlay.overlayPanelFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -164,15 +163,14 @@ class PlaySurfaceViewModel internal constructor(
             panel != PlaySurfaceOverlayPanel.None || (!isTelevision && chrome.hasVisibleChrome)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    private val sessionMetaFlow = MutableStateFlow(PlaySessionMeta())
+    internal val sessionMeta: StateFlow<PlaySessionMeta> = sessionMetaFlow.asStateFlow()
+
     private val uiStateFlow = MutableStateFlow(PlaySurfaceUiSnapshot())
     internal val ui: StateFlow<PlaySurfaceUiSnapshot> = uiStateFlow.asStateFlow()
 
-    private val eventsFlow =
-        MutableSharedFlow<PlaySurfaceVmEvent>(
-            extraBufferCapacity = EVENT_BUFFER,
-            onBufferOverflow = BufferOverflow.DROP_OLDEST,
-        )
-    internal val events: SharedFlow<PlaySurfaceVmEvent> = eventsFlow.asSharedFlow()
+    private val eventsChannel = Channel<PlaySurfaceVmEvent>(Channel.BUFFERED)
+    internal val events: Flow<PlaySurfaceVmEvent> = eventsChannel.receiveAsFlow()
 
     internal val liveSettings: PlayLiveSettingsSession =
         PlayLiveSettingsSession(
@@ -220,6 +218,7 @@ class PlaySurfaceViewModel internal constructor(
         telemetryTracker.reset(clockUptimeMs())
         liveSettings.attach(connectionId, isMoonlight)
         _controlsChrome.value = PlayControlsChromeModel(activeMode = initialMode)
+        sessionMetaFlow.value = PlaySessionMeta(connectionId = connectionId, isMoonlight = isMoonlight, pcName = pcName)
         uiStateFlow.value =
             PlaySurfaceUiSnapshot(
                 connectionId = connectionId,
@@ -234,7 +233,8 @@ class PlaySurfaceViewModel internal constructor(
     }
 
     internal fun updatePcName(name: String) {
-        if (name.isBlank() || name == uiStateFlow.value.pcName) return
+        if (name.isBlank() || name == sessionMetaFlow.value.pcName) return
+        sessionMetaFlow.update { it.copy(pcName = name) }
         uiStateFlow.update { it.copy(pcName = name) }
     }
 
@@ -290,6 +290,9 @@ class PlaySurfaceViewModel internal constructor(
         if (prevTop == PlayOverlayFrame.AudioStream && nextTop != PlayOverlayFrame.AudioStream) {
             liveSettings.clearTransientAudioDialogs()
         }
+        if (prevTop == PlayOverlayFrame.ControlsQuickPill && nextTop != PlayOverlayFrame.ControlsQuickPill) {
+            dispatchChrome(PlayControlsChromeEvent.SetPillExpanded(false))
+        }
         when (nextTop) {
             PlayOverlayFrame.VideoStream -> liveSettings.onVideoPanelOpened()
             PlayOverlayFrame.AudioStream -> liveSettings.onAudioPanelOpened()
@@ -309,13 +312,27 @@ class PlaySurfaceViewModel internal constructor(
         if (reduction.effects.isNotEmpty()) {
             emitEvent(PlaySurfaceVmEvent.ChromeEffects(reduction.effects))
         }
+        val closesQuickPill =
+            event is PlayControlsChromeEvent.SelectModeByUser ||
+                (event is PlayControlsChromeEvent.SetPillExpanded && !event.expanded)
+        if (closesQuickPill && _overlayNav.value.top == PlayOverlayFrame.ControlsQuickPill) {
+            dispatchOverlay(PlayOverlayEvent.DismissAll)
+        }
         return reduction.consumed
     }
 
     internal fun clearOverlayStackOnStop() {
         liveSettings.clearTransientAudioDialogs()
         _overlayNav.value = PlayOverlayStackState()
-        dispatchChrome(PlayControlsChromeEvent.OverlayOpenChanged(false))
+        _controlsChrome.update {
+            it.copy(
+                pillExpanded = false,
+                arranging = false,
+                imeVisible = false,
+                dragLocked = false,
+                overlayOpen = false,
+            )
+        }
     }
 
     internal fun cycleTelemetryMode(): PlayTelemetryHudMode {
@@ -466,33 +483,7 @@ class PlaySurfaceViewModel internal constructor(
     private fun emitLiveFormatReconfigure(resolved: ResolvedStreamSettings) = emitEvent(PlaySurfaceVmEvent.LiveFormatReconfigure(resolved))
 
     private fun emitEvent(event: PlaySurfaceVmEvent) {
-        val ok = eventsFlow.tryEmit(event)
-        if (ok) Unit
-    }
-
-    private companion object {
-        const val EVENT_BUFFER = 16
-    }
-}
-
-internal fun canMoveScreenFromSurface(
-    isMoonlight: Boolean,
-    screen: PcScreen?,
-): Boolean = !isMoonlight && screen?.grant?.granted == true && screen.state?.video !is ScreenPlace.Cast
-
-private fun reconcileCloseState(
-    currentState: PlayAppCloseState,
-    tracked: ScreenApp?,
-    screen: PcScreen?,
-): Pair<PlayAppCloseState, ScreenApp?> {
-    val activeAppId = screen?.state?.app?.id
-    val trackedRow = tracked?.let { t -> screen?.state?.apps?.firstOrNull { it.id == t.id } }
-    val currentRow = activeAppId?.let { id -> screen.state.apps.firstOrNull { it.id == id } }
-    return when {
-        currentState != PlayAppCloseState.IDLE && (activeAppId == null || (trackedRow != null && !trackedRow.running)) ->
-            PlayAppCloseState.IDLE to null
-        trackedRow?.isStillRunning == true || currentRow?.isStillRunning == true ->
-            PlayAppCloseState.STILL_RUNNING to (trackedRow ?: currentRow)
-        else -> currentState to tracked
+        val ok = eventsChannel.trySend(event)
+        if (ok.isSuccess) Unit
     }
 }

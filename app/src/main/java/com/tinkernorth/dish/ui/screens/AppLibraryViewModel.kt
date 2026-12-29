@@ -32,14 +32,13 @@ import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.MainShellStreamSources
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -62,15 +61,18 @@ internal sealed interface AppLibraryEvent {
         val connectionId: String,
     ) : AppLibraryEvent
 
-    data class OpenPlaySurface(
-        val connectionId: String,
-        val initialLayer: PlayLayer,
-    ) : AppLibraryEvent
-
     data class PlaySatelliteApp(
         val connectionId: String,
         val appId: String,
     ) : AppLibraryEvent
+}
+
+@Immutable
+internal sealed interface AppLibraryNavigationEvent {
+    data class OpenPlaySurface(
+        val connectionId: String,
+        val initialLayer: PlayLayer,
+    ) : AppLibraryNavigationEvent
 }
 
 @Immutable
@@ -122,9 +124,11 @@ class AppLibraryViewModel internal constructor(
     private val refreshingFlow = MutableStateFlow(false)
     private var fetchJob: Job? = null
 
-    private val eventsFlow =
-        MutableSharedFlow<AppLibraryEvent>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    internal val events: SharedFlow<AppLibraryEvent> = eventsFlow.asSharedFlow()
+    private val eventsChannel = Channel<AppLibraryEvent>(Channel.BUFFERED)
+    internal val events: Flow<AppLibraryEvent> = eventsChannel.receiveAsFlow()
+
+    private val navigationEventsChannel = Channel<AppLibraryNavigationEvent>(Channel.BUFFERED)
+    internal val navigationEvents: Flow<AppLibraryNavigationEvent> = navigationEventsChannel.receiveAsFlow()
 
     private val hostInputs =
         combine(activeHostFlow, fetchedAppsFlow, refreshingFlow, ::AppLibraryHostInputs)
@@ -178,7 +182,7 @@ class AppLibraryViewModel internal constructor(
         if (connectionId.isBlank()) return
         val isMoonlight = connectionId.startsWith(MoonlightHost.ID_PREFIX)
         if (!isMoonlight) {
-            eventsFlow.tryEmit(AppLibraryEvent.PlaySatelliteApp(connectionId, appId))
+            emitHostEvent(AppLibraryEvent.PlaySatelliteApp(connectionId, appId))
             return
         }
         val appName =
@@ -189,12 +193,22 @@ class AppLibraryViewModel internal constructor(
                     .firstOrNull { it.id == appId }
                     ?.name
                     .orEmpty()
+        launchHomeMoonlightApp(connectionId = connectionId, appId = appId, appName = appName)
+    }
+
+    fun launchHomeMoonlightApp(
+        connectionId: String,
+        appId: String,
+        appName: String,
+    ) {
+        if (connectionId.isBlank()) return
         val panel = gateway.streams.panelState.value
         val resolved = gateway.resolveSettings(hostId = connectionId, appId = appId, panel = panel)
         viewModelScope.launch {
             val layer = gateway.launchMoonlightApp(connectionId, appId, appName, resolved)
             if (layer != null) {
-                eventsFlow.tryEmit(AppLibraryEvent.OpenPlaySurface(connectionId, layer))
+                val sent = navigationEventsChannel.trySend(AppLibraryNavigationEvent.OpenPlaySurface(connectionId, layer))
+                if (sent.isSuccess) Unit
             }
         }
     }
@@ -275,9 +289,9 @@ class AppLibraryViewModel internal constructor(
                     fetchedAppsFlow.value = fetched
                     if (fetched.isNotEmpty()) {
                         gateway.rememberLibraryApps(connectionId, fetched)
-                        eventsFlow.tryEmit(AppLibraryEvent.HostArtReady(connectionId))
+                        emitHostEvent(AppLibraryEvent.HostArtReady(connectionId))
                     } else if (notifyEvenIfEmpty) {
-                        eventsFlow.tryEmit(AppLibraryEvent.HostArtReady(connectionId))
+                        emitHostEvent(AppLibraryEvent.HostArtReady(connectionId))
                     }
                 } finally {
                     if (activeHostFlow.value == connectionId) {
@@ -317,6 +331,11 @@ class AppLibraryViewModel internal constructor(
             panel = slice.panel,
             capabilities = capabilities,
         )
+    }
+
+    private fun emitHostEvent(event: AppLibraryEvent) {
+        val sent = eventsChannel.trySend(event)
+        if (sent.isSuccess) Unit
     }
 
     private companion object {

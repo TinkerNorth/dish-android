@@ -329,4 +329,34 @@ class PlayLaunchCoordinatorTest {
             h.endings.clear("pc-1")
             job.cancel()
         }
+
+    @Test
+    fun `events channel buffers OpenPlaySurface when launch completes with zero active collectors`() =
+        runTest {
+            val h = Harness(this)
+            h.screens.putScreen("pc-1", readyPcScreen(video = ScreenPlace.Nowhere))
+            h.screens.screenAfterPlayById["pc-1"] =
+                readyPcScreen(
+                    video = ScreenPlace.Here,
+                    viewing = Viewing(streamId = 1L, picture = StreamVideo(VideoCodec.H264, 1920, 1080, 60), sound = true),
+                )
+
+            // Launch while no collector is attached (simulating MainActivity mid-rotation).
+            h.coordinator.onTileOrAppPlay(
+                connectionId = "pc-1",
+                appId = "steam",
+                linkState = PlayCardLinkState.ONLINE,
+                origin = PendingPlayOrigin.Home,
+                bindContext = padContext(),
+            )
+            advanceUntilIdle()
+
+            // Subscribing afterwards must still deliver the buffered OpenPlaySurface event.
+            val events = mutableListOf<PlayDomainEvent>()
+            val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { h.coordinator.events.collect(events::add) }
+            advanceUntilIdle()
+
+            assertEquals(listOf(PlayDomainEvent.OpenPlaySurface("pc-1")), events)
+            job.cancel()
+        }
 }

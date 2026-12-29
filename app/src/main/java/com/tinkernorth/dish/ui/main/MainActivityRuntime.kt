@@ -30,7 +30,7 @@ import com.tinkernorth.dish.ui.common.NotificationsAsk
 import com.tinkernorth.dish.ui.common.StreamTileController
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingFlow
 import com.tinkernorth.dish.ui.kit.ShellModalRegistry
-import com.tinkernorth.dish.ui.screens.AppLibraryEvent
+import com.tinkernorth.dish.ui.screens.AppLibraryNavigationEvent
 import com.tinkernorth.dish.ui.screens.ContextShellPlatformBridge
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.MainShellActivityHooks
@@ -264,9 +264,10 @@ private fun observeMainActivityStreams(
         }
     }
     request.sessionViewModels.appLibrary?.let { appLibrary ->
-        collectWhileStarted(owner, appLibrary.events) { event ->
-            if (event is AppLibraryEvent.OpenPlaySurface) {
-                request.nav.toPlaySurface(connectionId = event.connectionId, initialLayer = event.initialLayer)
+        collectWhileStarted(owner, appLibrary.navigationEvents) { event ->
+            when (event) {
+                is AppLibraryNavigationEvent.OpenPlaySurface ->
+                    request.nav.toPlaySurface(connectionId = event.connectionId, initialLayer = event.initialLayer)
             }
         }
     }

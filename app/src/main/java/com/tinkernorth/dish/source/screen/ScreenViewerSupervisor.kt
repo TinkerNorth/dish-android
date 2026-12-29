@@ -303,6 +303,7 @@ internal class ScreenViewerSupervisor(
     fun detachViewerImmediately(): ScreenViewer? {
         val gone =
             synchronized(viewerControlLock) {
+                controlState.resetSessionState()
                 stage.detachForClose()?.also { it.setSound(false) }
             }
         publish { null }
@@ -317,17 +318,12 @@ internal class ScreenViewerSupervisor(
     }
 
     fun letGo() {
-        synchronized(viewerControlLock) {
-            controlState.updateAndGet {
-                it.copy(
-                    activeV8Stream = null,
-                    activeLiveOverride = StreamSettingsOverride.EMPTY,
-                    transientLocalMuted = false,
-                    userLocalMuted = false,
-                )
+        val gone =
+            synchronized(viewerControlLock) {
+                controlState.resetSessionState()
+                stage.detachForClose()
             }
-            stage.letGo()
-        }
+        if (gone != null) stage.finishClose(gone)
         publish { null }
     }
 
@@ -346,5 +342,16 @@ internal class ScreenViewerSupervisor(
 
     private fun publishEnded(ended: EndedViewing?) {
         links.screens.update(id, host.currentGrant()) { it.copy(ended = ended) }
+    }
+}
+
+private fun AtomicReference<ViewerControlState>.resetSessionState() {
+    updateAndGet {
+        it.copy(
+            activeV8Stream = null,
+            activeLiveOverride = StreamSettingsOverride.EMPTY,
+            transientLocalMuted = false,
+            userLocalMuted = false,
+        )
     }
 }

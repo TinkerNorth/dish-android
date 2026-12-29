@@ -12,13 +12,13 @@ import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.net.WakeOnLanPort
 import com.tinkernorth.dish.source.system.TvFormFactor
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -63,13 +63,8 @@ class PlayLaunchCoordinator internal constructor(
     val pendingMultiStreamJoin: StateFlow<MultiStreamJoinPrompt?> get() = multiStreamJoin.pendingJoin
     val pendingTakeoverPrompt: StateFlow<TvTakeoverPrompt?> get() = multiStreamJoin.pendingTakeover
 
-    private val _events =
-        MutableSharedFlow<PlayDomainEvent>(
-            replay = 0,
-            extraBufferCapacity = EVENT_BUFFER,
-            onBufferOverflow = BufferOverflow.DROP_OLDEST,
-        )
-    val events: Flow<PlayDomainEvent> = merge(_events, multiStreamJoin.events)
+    private val _events = Channel<PlayDomainEvent>(Channel.BUFFERED)
+    val events: Flow<PlayDomainEvent> = merge(_events.receiveAsFlow(), multiStreamJoin.events)
 
     fun notePlayCardsVisible(ids: Set<String>) {
         if (ids.isEmpty()) return
@@ -408,12 +403,8 @@ class PlayLaunchCoordinator internal constructor(
     }
 
     private fun emitEvent(event: PlayDomainEvent) {
-        val ok = _events.tryEmit(event)
-        if (ok) Unit
-    }
-
-    private companion object {
-        const val EVENT_BUFFER = 8
+        val ok = _events.trySend(event)
+        if (ok.isSuccess) Unit
     }
 }
 

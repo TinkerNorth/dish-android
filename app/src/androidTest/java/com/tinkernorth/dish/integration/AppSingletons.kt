@@ -148,7 +148,7 @@ object AppSingletons {
 
     fun setDiscoveredServersForTest(servers: List<DiscoveredServer>) {
         grab()
-        val flow = satellite.fieldValue("_discoveredServers")
+        val flow = satellite.fieldValue("discoveryController").fieldValue("_discoveredServers")
         flow.javaClass.getMethod("setValue", Any::class.java).invoke(flow, servers)
     }
 

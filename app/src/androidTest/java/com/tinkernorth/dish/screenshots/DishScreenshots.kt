@@ -205,7 +205,7 @@ class DishScreenshots {
 
     private fun freezeHeroUi(scenario: ActivityScenario<MainActivity>) {
         waitForScanToFinish()
-        pushFlow(satellite, "_discoveredServers", emptyList<DiscoveredServer>())
+        pushFlow(satellite.fieldValue("discoveryController"), "_discoveredServers", emptyList<DiscoveredServer>())
         settle(600)
         scenario.onActivity(::applyFrozenHeroState)
         settle(600)
@@ -271,7 +271,7 @@ class DishScreenshots {
                 .setData(Uri.parse("dish://connections"))
         ActivityScenario.launch<MainActivity>(intent).use {
             waitForScanToFinish()
-            pushFlow(satellite, "_discoveredServers", emptyList<DiscoveredServer>())
+            pushFlow(satellite.fieldValue("discoveryController"), "_discoveredServers", emptyList<DiscoveredServer>())
             settle(800)
             shoot("04_connections")
         }

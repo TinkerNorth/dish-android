@@ -16,13 +16,12 @@ import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.source.screen.MultiStreamCreateOutcome
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -47,13 +46,8 @@ class MultiStreamJoinCoordinator
         private val _pendingTakeover = MutableStateFlow<TvTakeoverPrompt?>(null)
         val pendingTakeover: StateFlow<TvTakeoverPrompt?> = _pendingTakeover.asStateFlow()
 
-        private val _events =
-            MutableSharedFlow<PlayDomainEvent>(
-                replay = 0,
-                extraBufferCapacity = EVENT_BUFFER,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST,
-            )
-        val events: SharedFlow<PlayDomainEvent> = _events.asSharedFlow()
+        private val _events = Channel<PlayDomainEvent>(Channel.BUFFERED)
+        val events: Flow<PlayDomainEvent> = _events.receiveAsFlow()
 
         fun showJoinPrompt(
             connectionId: String,
@@ -219,14 +213,14 @@ class MultiStreamJoinCoordinator
                     val ctx = prompt.bindContext
                     val token = applyPlayAutoBind(hub, prompt.connectionId, ctx.pcName, ctx.candidates, ctx.usedSlots, ctx.maxSlots)
                     if (token != null) Unit
-                    val emitted = _events.tryEmit(PlayDomainEvent.OpenPlaySurface(prompt.connectionId))
-                    if (emitted) Unit
+                    val emitted = _events.trySend(PlayDomainEvent.OpenPlaySurface(prompt.connectionId))
+                    if (emitted.isSuccess) Unit
                 }
                 is MultiStreamJoinSettlement.UpdatePrompt -> _pendingJoin.value = settlement.nextPrompt
                 is MultiStreamJoinSettlement.ShowNotice -> {
                     _pendingJoin.value = null
-                    val emitted = _events.tryEmit(PlayDomainEvent.ShowNotice(settlement.notice))
-                    if (emitted) Unit
+                    val emitted = _events.trySend(PlayDomainEvent.ShowNotice(settlement.notice))
+                    if (emitted.isSuccess) Unit
                 }
                 is MultiStreamJoinSettlement.Failed -> {
                     _pendingJoin.value = null
@@ -237,7 +231,6 @@ class MultiStreamJoinCoordinator
         }
 
         private companion object {
-            const val EVENT_BUFFER = 8
             const val DEFAULT_VIRTUAL_WIDTH = 1920
             const val DEFAULT_VIRTUAL_HEIGHT = 1080
             const val DEFAULT_VIRTUAL_REFRESH_HZ = 60

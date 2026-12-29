@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.lifecycle.SavedStateHandle
+import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.MoonlightHostFacts
@@ -18,6 +20,15 @@ import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.resolveStreamSettings
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
+import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
+import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.connections.ConnectionsUiState
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -201,7 +212,7 @@ class AppLibraryViewModelTest {
         }
 
     @Test
-    fun `launchApp routes Satellite via PlaySatelliteApp event and Moonlight via viewModelScope OpenPlaySurface`() =
+    fun `launchApp routes Satellite via PlaySatelliteApp event and Moonlight via navigationEvents Channel`() =
         runTest(dispatcher) {
             val gw = FakeAppLibraryGateway()
             gw.fetchedByHost["sat:1"] =
@@ -210,8 +221,10 @@ class AppLibraryViewModelTest {
                 listOf(ScreenApp(id = "42", kind = ScreenAppKind.OTHER, name = "Cyberpunk", running = false))
             val vm = AppLibraryViewModel(gw)
             val events = mutableListOf<AppLibraryEvent>()
+            val navEvents = mutableListOf<AppLibraryNavigationEvent>()
             val stateJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
             val eventJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect(events::add) }
+            val navJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.navigationEvents.collect(navEvents::add) }
 
             vm.openHost("sat:1")
             advanceUntilIdle()
@@ -224,7 +237,7 @@ class AppLibraryViewModelTest {
             vm.launchApp("42")
             advanceUntilIdle()
             assertEquals(listOf(Triple("moonlight:1", "42", "Cyberpunk")), gw.moonlightLaunches)
-            assertTrue(events.contains(AppLibraryEvent.OpenPlaySurface("moonlight:1", PlayLayer.GAMEPAD)))
+            assertTrue(navEvents.contains(AppLibraryNavigationEvent.OpenPlaySurface("moonlight:1", PlayLayer.GAMEPAD)))
 
             vm.closeApp("42", force = true)
             advanceUntilIdle()
@@ -232,6 +245,92 @@ class AppLibraryViewModelTest {
 
             stateJob.cancel()
             eventJob.cancel()
+            navJob.cancel()
+        }
+
+    @Test
+    fun `launchHomeMoonlightApp buffers OpenPlaySurface across zero-subscriber rotation gap`() =
+        runTest(dispatcher) {
+            val gw = FakeAppLibraryGateway()
+            val vm = AppLibraryViewModel(gw)
+
+            // Emit with zero collectors attached (simulating MainActivity mid-rotation).
+            vm.launchHomeMoonlightApp(connectionId = "moonlight:9", appId = "77", appName = "Elden Ring")
+            advanceUntilIdle()
+            assertEquals(listOf(Triple("moonlight:9", "77", "Elden Ring")), gw.moonlightLaunches)
+
+            // Recreated MainActivity subscribes after RTSP completed and still receives OpenPlaySurface.
+            val delivered = mutableListOf<AppLibraryNavigationEvent>()
+            val navJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.navigationEvents.collect(delivered::add) }
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(AppLibraryNavigationEvent.OpenPlaySurface("moonlight:9", PlayLayer.GAMEPAD)),
+                delivered,
+            )
+            navJob.cancel()
+        }
+
+    @Test
+    fun `ShellPlayCommandHandler routes Home Moonlight play tile through AppLibraryViewModel without touching DishNavigator`() =
+        runTest(dispatcher) {
+            val gw = FakeAppLibraryGateway()
+            val appLibrary = AppLibraryViewModel(gw)
+            val remembered =
+                MutableStateFlow(
+                    mapOf(
+                        "moonlight:9" to
+                            RememberedScreenApps(
+                                id = "moonlight:9",
+                                apps = listOf(RememberedScreenApp(id = "77", kindWire = "", name = "Elden Ring")),
+                            ),
+                    ),
+                )
+            val screenController =
+                mockk<ScreenController> {
+                    every { rememberedApps } returns remembered
+                }
+            val strictNav = mockk<DishNavigator>()
+            val handler =
+                ShellPlayCommandHandler(
+                    viewModels = mockk(),
+                    sessionVms =
+                        MainShellSessionViewModels(
+                            nav = MainShellNavigationViewModel(SavedStateHandle()),
+                            pairing = SatellitePairingViewModel(FakeSatellitePairingPort()),
+                            playSheets = null,
+                            appLibrary = appLibrary,
+                        ),
+                    hostServices =
+                        ShellHostServices(
+                            satellite = mockk<SatelliteConnectionManager>(),
+                            moonlight = mockk<MoonlightConnectionManager>(),
+                            btRegistry = mockk(),
+                            hub = mockk<ConnectionCoordinator>(),
+                            notifications = mockk(),
+                            nav = strictNav,
+                        ),
+                    screenServices = ShellScreenServices(screenController = screenController),
+                    hooks = mockk(),
+                    platform = FakeShellPlatformBridge(),
+                    router = mockk(),
+                    connectionPrimary = { _, _ -> },
+                    pairAgain = {},
+                )
+
+            // Triggers async Moonlight launch on AppLibraryViewModel's viewModelScope without touching strictNav.
+            handler.handlePlayTile("moonlight:9", "77", ConnectionsUiState.Empty)
+            advanceUntilIdle()
+
+            assertEquals(listOf(Triple("moonlight:9", "77", "Elden Ring")), gw.moonlightLaunches)
+            val delivered = mutableListOf<AppLibraryNavigationEvent>()
+            val navJob =
+                backgroundScope.launch(
+                    UnconfinedTestDispatcher(testScheduler),
+                ) { appLibrary.navigationEvents.collect(delivered::add) }
+            advanceUntilIdle()
+            assertEquals(listOf(AppLibraryNavigationEvent.OpenPlaySurface("moonlight:9", PlayLayer.GAMEPAD)), delivered)
+            navJob.cancel()
         }
 
     @Test

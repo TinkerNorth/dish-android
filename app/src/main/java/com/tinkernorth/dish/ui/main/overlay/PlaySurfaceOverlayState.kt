@@ -77,6 +77,13 @@ data class PlayTelemetryHudSnapshot(
 )
 
 @Immutable
+internal data class PlaySessionMeta(
+    val connectionId: String = "",
+    val isMoonlight: Boolean = false,
+    val pcName: String = "",
+)
+
+@Immutable
 internal data class AudioStreamControlsUi(
     val isMoonlight: Boolean = false,
     val hostSupportsSound: Boolean = true,

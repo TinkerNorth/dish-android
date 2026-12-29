@@ -121,7 +121,7 @@ private fun PlayVideoStreamPanelLeaf(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val uiSnap by viewModel.ui.collectAsStateWithLifecycle()
+    val meta by viewModel.sessionMeta.collectAsStateWithLifecycle()
     val ls by viewModel.liveSettings.state.collectAsStateWithLifecycle()
     val panel by viewModel.deps.streamSettings.panelState
         .collectAsStateWithLifecycle()
@@ -134,8 +134,8 @@ private fun PlayVideoStreamPanelLeaf(
     val appId = viewModel.liveSettings.currentAppId()
     val noticeText = ls.videoNoticeRes?.let { stringResource(it) }
     val editorUi =
-        remember(context, uiSnap.connectionId, appId, panel, global, perPc, perGame, ls.liveVideo, ls.liveAudio, noticeText) {
-            buildVideoEditorUi(context, viewModel, uiSnap.connectionId, appId, panel, ls.liveVideo, ls.liveAudio, noticeText)
+        remember(context, meta.connectionId, appId, panel, global, perPc, perGame, ls.liveVideo, ls.liveAudio, noticeText) {
+            buildVideoEditorUi(context, viewModel, meta.connectionId, appId, panel, ls.liveVideo, ls.liveAudio, noticeText)
         }
     PlayQuickSettingsOverlay(
         ui = editorUi,
@@ -157,8 +157,21 @@ private fun PlayAudioStreamPanelLeaf(
     callbacks: PlaySurfaceAudioPanelCallbacks,
     onDismiss: () -> Unit,
 ) {
+    val audioUi = rememberPlayAudioStreamUi(viewModel)
+    val overlayCallbacks = remember(callbacks, onDismiss) { toAudioOverlayCallbacks(callbacks, onDismiss) }
+    PlayAudioStreamOverlay(
+        ui = audioUi,
+        isTelevision = viewModel.isTelevision,
+        hasParent = hasParent,
+        callbacks = overlayCallbacks,
+        liveStateCard = { PlayAudioHealthLeaf(viewModel = viewModel) },
+    )
+}
+
+@Composable
+private fun rememberPlayAudioStreamUi(viewModel: PlaySurfaceViewModel): com.tinkernorth.dish.ui.main.PlayAudioStreamUi {
     val context = LocalContext.current
-    val uiSnap by viewModel.ui.collectAsStateWithLifecycle()
+    val meta by viewModel.sessionMeta.collectAsStateWithLifecycle()
     val screens by viewModel.deps.screenController.screens.state
         .collectAsStateWithLifecycle()
     val ls by viewModel.liveSettings.state.collectAsStateWithLifecycle()
@@ -173,54 +186,54 @@ private fun PlayAudioStreamPanelLeaf(
     val audioOutput by viewModel.deps.streamSettings.audioOutputState
         .collectAsStateWithLifecycle()
     val activeAudio = ls.stagedAudio ?: ls.liveAudio
-    val screen = if (uiSnap.isMoonlight) null else screens[uiSnap.connectionId]
+    val screen = if (meta.isMoonlight) null else screens[meta.connectionId]
+    val features = if (meta.isMoonlight) null else viewModel.deps.hostFeaturesStore.featuresFor(meta.connectionId)
     val appId = viewModel.liveSettings.currentAppId()
     val combined = mergeStreamDomainOverrides(ls.liveVideo, activeAudio)
     val resolved =
-        remember(uiSnap.connectionId, panel, global, perPc, perGame, combined, appId) {
-            viewModel.deps.streamSettings.resolve(uiSnap.connectionId, appId, combined, panel)
+        remember(meta.connectionId, panel, global, perPc, perGame, combined, appId) {
+            viewModel.deps.streamSettings.resolve(meta.connectionId, appId, combined, panel)
         }
     val noticeText = ls.audioNoticeRes?.let { stringResource(it) }
-    val audioUi =
-        buildAudioStreamUi(
-            context = context,
-            input =
-                AudioStreamBuildInput(
-                    connectionId = uiSnap.connectionId,
-                    isMoonlight = uiSnap.isMoonlight,
-                    isTelevision = viewModel.isTelevision,
-                    moonlightSessionChannels = viewModel.currentMoonlightChannels(),
-                    screen = screen,
-                    features = if (uiSnap.isMoonlight) null else viewModel.deps.hostFeaturesStore.featuresFor(uiSnap.connectionId),
-                    status = null,
-                    localMuted = ls.localMuted,
-                    audioOutput = audioOutput,
-                    prefs = AudioStreamPrefsInput(resolved.effective.audioChannels, resolved.effective.soundStrategy, activeAudio),
-                    uiState =
-                        AudioStreamTransientUiInput(
-                            routeOverride = ls.selectedRouteOverride,
-                            confirmRoute = ls.pendingRouteConfirm,
-                            hasStaged = ls.stagedAudio != null,
-                            appId = appId,
-                            notice = noticeText,
-                        ),
-                ),
-        )
-    val overlayCallbacks = remember(callbacks, onDismiss) { toAudioOverlayCallbacks(callbacks, onDismiss) }
-    PlayAudioStreamOverlay(
-        ui = audioUi,
-        isTelevision = viewModel.isTelevision,
-        hasParent = hasParent,
-        callbacks = overlayCallbacks,
-        liveStateCard = { PlayAudioHealthLeaf(viewModel = viewModel) },
-    )
+    val moonlightChannels = remember(meta.connectionId, meta.isMoonlight) { viewModel.currentMoonlightChannels() }
+    val prefsInput =
+        remember(resolved.effective.audioChannels, resolved.effective.soundStrategy, activeAudio) {
+            AudioStreamPrefsInput(resolved.effective.audioChannels, resolved.effective.soundStrategy, activeAudio)
+        }
+    val transientUi =
+        remember(ls.selectedRouteOverride, ls.pendingRouteConfirm, ls.stagedAudio != null, appId, noticeText) {
+            AudioStreamTransientUiInput(
+                routeOverride = ls.selectedRouteOverride,
+                confirmRoute = ls.pendingRouteConfirm,
+                hasStaged = ls.stagedAudio != null,
+                appId = appId,
+                notice = noticeText,
+            )
+        }
+    val buildInput =
+        remember(meta, viewModel.isTelevision, moonlightChannels, screen, features, ls.localMuted, audioOutput, prefsInput, transientUi) {
+            AudioStreamBuildInput(
+                connectionId = meta.connectionId,
+                isMoonlight = meta.isMoonlight,
+                isTelevision = viewModel.isTelevision,
+                moonlightSessionChannels = moonlightChannels,
+                screen = screen,
+                features = features,
+                status = null,
+                localMuted = ls.localMuted,
+                audioOutput = audioOutput,
+                prefs = prefsInput,
+                uiState = transientUi,
+            )
+        }
+    return remember(context, buildInput) { buildAudioStreamUi(context = context, input = buildInput) }
 }
 
 /** Isolated 2 Hz telemetry leaf keeping audio route/channel/strategy buttons at 0 Hz recomposition. */
 @Composable
 private fun PlayAudioHealthLeaf(viewModel: PlaySurfaceViewModel) {
     val context = LocalContext.current
-    val uiSnap by viewModel.ui.collectAsStateWithLifecycle()
+    val meta by viewModel.sessionMeta.collectAsStateWithLifecycle()
     val screens by viewModel.deps.screenController.screens.state
         .collectAsStateWithLifecycle()
     val ls by viewModel.liveSettings.state.collectAsStateWithLifecycle()
@@ -231,14 +244,14 @@ private fun PlayAudioHealthLeaf(viewModel: PlaySurfaceViewModel) {
             tick++
         }
     }
-    val screen = if (uiSnap.isMoonlight) null else screens[uiSnap.connectionId]
-    val features = if (uiSnap.isMoonlight) null else viewModel.deps.hostFeaturesStore.featuresFor(uiSnap.connectionId)
-    val status = remember(tick, screen, uiSnap.isMoonlight) { viewModel.currentViewerStatus() }
+    val screen = if (meta.isMoonlight) null else screens[meta.connectionId]
+    val features = if (meta.isMoonlight) null else viewModel.deps.hostFeaturesStore.featuresFor(meta.connectionId)
+    val status = remember(tick, screen, meta.isMoonlight) { viewModel.currentViewerStatus() }
     val health =
-        remember(context, uiSnap.isMoonlight, screen, features, status, ls.localMuted) {
+        remember(context, meta.isMoonlight, screen, features, status, ls.localMuted) {
             buildAudioHealthSnapshot(
                 context = context,
-                isMoonlight = uiSnap.isMoonlight,
+                isMoonlight = meta.isMoonlight,
                 moonlightSessionChannels = viewModel.currentMoonlightChannels(),
                 screen = screen,
                 features = features,
@@ -255,8 +268,8 @@ private fun PlayMoveScreenPanelLeaf(
     callbacks: PlaySurfaceMultiStreamPanelCallbacks,
     onDismiss: () -> Unit,
 ) {
-    val uiSnap by viewModel.ui.collectAsStateWithLifecycle()
-    val connectionId = uiSnap.connectionId
+    val meta by viewModel.sessionMeta.collectAsStateWithLifecycle()
+    val connectionId = meta.connectionId
     var targetsState by remember(connectionId) { mutableStateOf(CastTargetsPollState(searching = true)) }
     LaunchedEffect(connectionId) {
         targetsState = CastTargetsPollState(searching = true)
@@ -265,24 +278,26 @@ private fun PlayMoveScreenPanelLeaf(
         }
     }
     val ui =
-        PlayDestinationSheetUi(
-            pcName = uiSnap.pcName,
-            currentChoice = PcDetailShowOnChoice.THIS_PHONE,
-            searchingTvs = targetsState.searching,
-            castBlocked = targetsState.castBlocked,
-            targets =
-                targetsState.targets
-                    .map { t ->
-                        PlayDestinationCastUi(
-                            id = t.id,
-                            name = t.name,
-                            model = t.model,
-                            capabilityTier = t.capabilityTier,
-                            nativeDish = t.nativeDish,
-                            isSelected = false,
-                        )
-                    }.toDishList(),
-        )
+        remember(meta.pcName, targetsState) {
+            PlayDestinationSheetUi(
+                pcName = meta.pcName,
+                currentChoice = PcDetailShowOnChoice.THIS_PHONE,
+                searchingTvs = targetsState.searching,
+                castBlocked = targetsState.castBlocked,
+                targets =
+                    targetsState.targets
+                        .map { t ->
+                            PlayDestinationCastUi(
+                                id = t.id,
+                                name = t.name,
+                                model = t.model,
+                                capabilityTier = t.capabilityTier,
+                                nativeDish = t.nativeDish,
+                                isSelected = false,
+                            )
+                        }.toDishList(),
+            )
+        }
     CompositionLocalProvider(LocalIsTelevision provides viewModel.isTelevision) {
         PlayDestinationSheet(
             ui = ui,
@@ -300,32 +315,33 @@ private fun PlayViewersRosterPanelLeaf(
     callbacks: PlaySurfaceMultiStreamPanelCallbacks,
     onDismiss: () -> Unit,
 ) {
-    val uiSnap by viewModel.ui.collectAsStateWithLifecycle()
+    val meta by viewModel.sessionMeta.collectAsStateWithLifecycle()
     val screens by viewModel.deps.screenController.screens.state
         .collectAsStateWithLifecycle()
-    val state = screens[uiSnap.connectionId]?.state
+    val state = screens[meta.connectionId]?.state
     val multi = state?.multiStream
-    val members =
-        state
-            ?.roster
-            .orEmpty()
-            .map { m ->
-                StreamRosterMemberUi(
-                    streamId = m.streamId,
-                    deviceName = m.deviceName,
-                    displayName = m.displayName,
-                    videoSummary = m.videoSummary,
-                    inputMode = m.inputMode,
-                    isSelf = m.isSelf,
-                )
-            }.toDishList()
+    val roster = state?.roster
     val ui =
-        StreamRosterUi(
-            pcName = uiSnap.pcName,
-            isAdmin = multi?.isAdmin == true,
-            panicMuted = multi?.panicMuted == true,
-            members = members,
-        )
+        remember(meta.pcName, multi, roster) {
+            StreamRosterUi(
+                pcName = meta.pcName,
+                isAdmin = multi?.isAdmin == true,
+                panicMuted = multi?.panicMuted == true,
+                members =
+                    roster
+                        .orEmpty()
+                        .map { m ->
+                            StreamRosterMemberUi(
+                                streamId = m.streamId,
+                                deviceName = m.deviceName,
+                                displayName = m.displayName,
+                                videoSummary = m.videoSummary,
+                                inputMode = m.inputMode,
+                                isSelf = m.isSelf,
+                            )
+                        }.toDishList(),
+            )
+        }
     CompositionLocalProvider(LocalIsTelevision provides viewModel.isTelevision) {
         StreamRosterSheet(
             ui = ui,

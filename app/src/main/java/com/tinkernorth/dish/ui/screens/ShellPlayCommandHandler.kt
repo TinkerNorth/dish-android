@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Stable
-import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ALL_APPS_TILE_ID
 import com.tinkernorth.dish.composer.AutoBindCandidate
@@ -12,8 +11,6 @@ import com.tinkernorth.dish.composer.PcLiveActionKind
 import com.tinkernorth.dish.composer.PendingPlayOrigin
 import com.tinkernorth.dish.composer.PlayAutoBindContext
 import com.tinkernorth.dish.composer.PlayCardLinkState
-import com.tinkernorth.dish.composer.PlayLayer
-import com.tinkernorth.dish.composer.initialPlayLayerFor
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamHdrPreference
@@ -22,7 +19,6 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.main.SlotInputType
-import kotlinx.coroutines.launch
 
 @Stable
 internal class ShellPlayCommandHandler(
@@ -272,9 +268,8 @@ internal class ShellPlayCommandHandler(
         connectionId: String,
         appId: String,
     ) {
-        val settingsRepo = screenServices?.streamSettings
-        val viewerDevice = screenServices?.viewerDeviceSource
-        if (settingsRepo == null || viewerDevice == null) {
+        val appLibrary = sessionVms.appLibrary
+        if (appLibrary == null) {
             router.openAppLibrary(connectionId)
             return
         }
@@ -287,26 +282,7 @@ internal class ShellPlayCommandHandler(
                 ?.firstOrNull { it.id == appId }
                 ?.name
                 .orEmpty()
-        val resolved = settingsRepo.resolve(hostId = connectionId, appId = appId, panel = settingsRepo.panelState.value)
-        sessionVms.nav.viewModelScope.launch {
-            val ok =
-                hostServices.moonlight.playAppStream(
-                    hostId = connectionId,
-                    appId = appId,
-                    appName = rememberedName,
-                    resolved = resolved,
-                    device = viewerDevice,
-                )
-            if (ok) {
-                val layer =
-                    if (hostServices.isTelevision) {
-                        PlayLayer.NONE
-                    } else {
-                        initialPlayLayerFor(connectionId, hostServices.hub.bindings.value)
-                    }
-                hostServices.nav.toPlaySurface(connectionId = connectionId, initialLayer = layer)
-            }
-        }
+        appLibrary.launchHomeMoonlightApp(connectionId = connectionId, appId = appId, appName = rememberedName)
     }
 
     private fun togglePlaySoundHereFromMenu(connectionId: String) {
