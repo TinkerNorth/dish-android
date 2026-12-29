@@ -23,21 +23,18 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HostTelemetryStoreTest {
-    private val json = Json { ignoreUnknownKeys = true }
-
     @Test
-    fun `parseSatelliteRttMs extracts rounded p50 milliseconds and ignores missing or empty payloads`() {
-        assertNull(parseSatelliteRttMs(json, ""))
-        assertNull(parseSatelliteRttMs(json, """{"rtt_us":{"n":0}}"""))
-        assertEquals(4L, parseSatelliteRttMs(json, """{"rtt_us":{"n":10,"p50":4200.0,"p99":9000.0}}"""))
-        assertEquals(5L, parseSatelliteRttMs(json, """{"rtt_us":{"n":10,"p50":4600.0}}"""))
+    fun `satelliteRttMsFromStats extracts rounded p50 milliseconds and ignores empty samples`() {
+        assertNull(satelliteRttMsFromStats(DoubleArray(0)))
+        assertNull(satelliteRttMsFromStats(DoubleArray(10)))
+        assertEquals(4L, satelliteRttMsFromStats(doubleArrayOf(10.0, 0.0, 4200.0, 0.0, 9000.0, 0.0, 0.0, 0.0, 0.0, 0.0)))
+        assertEquals(5L, satelliteRttMsFromStats(doubleArrayOf(10.0, 0.0, 4600.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)))
     }
 
     private class Harness(
@@ -85,13 +82,17 @@ class HostTelemetryStoreTest {
                 every { connections } returns MutableStateFlow(mapOf("moonlight:uid:a" to moonConn))
             }
         val controllerRepo = mockk<ControllerRepository>(relaxed = true)
-        every { controllerRepo.sessionStatsJson(42) } returns """{"rtt_us":{"n":5,"p50":6400.0}}"""
+        every { controllerRepo.readSessionStats(42, any(), isNull()) } answers {
+            val out = secondArg<DoubleArray>()
+            out[0] = 5.0
+            out[2] = 6400.0
+            0
+        }
         val store =
             HostTelemetryStore(
                 satellite = satManager,
                 moonlight = moonManager,
                 controllerRepo = controllerRepo,
-                json = json,
                 scope = scope,
                 computeDispatcher = dispatcher,
                 pollIntervalMs = 1_000L,
@@ -139,7 +140,7 @@ class HostTelemetryStoreTest {
             // Zero subscribers -> zero polling work.
             advanceTimeBy(10_000L)
             runCurrent()
-            verify(exactly = 0) { h.controllerRepo.sessionStatsJson(any()) }
+            verify(exactly = 0) { h.controllerRepo.readSessionStats(any(), any(), any()) }
 
             val observedSat = mutableListOf<HostLiveTelemetry?>()
             val sub = backgroundScope.launch { h.store.telemetryFor("sat:1").collect(observedSat::add) }
@@ -160,7 +161,7 @@ class HostTelemetryStoreTest {
                 h.store.telemetry.value["sat:1"]
                     ?.rttMs,
             )
-            verify(exactly = 0) { h.controllerRepo.sessionStatsJson(any()) }
+            verify(exactly = 0) { h.controllerRepo.readSessionStats(any(), any(), any()) }
 
             // Going Live starts polling RTT for both Satellite and Moonlight.
             h.satState.value = SatelliteSessionState.Live
@@ -203,7 +204,7 @@ class HostTelemetryStoreTest {
             io.mockk.clearMocks(h.controllerRepo, answers = false)
             advanceTimeBy(10_000L)
             runCurrent()
-            verify(exactly = 0) { h.controllerRepo.sessionStatsJson(any()) }
+            verify(exactly = 0) { h.controllerRepo.readSessionStats(any(), any(), any()) }
         }
 
     @Test

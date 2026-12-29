@@ -20,7 +20,7 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `seal matches Wolf's captured packets across evolving seq`() {
-        val packet = MoonlightControlPacket(key)
+        val packet = MoonlightHotSealer(key)
         assertEquals(
             "01001a0000000000bf0eb6da10e47c702ec8644eb87d9cf7b6fac9ff75ca",
             bytesToHex(packet.sealWithSeq(0, hexToBytes("020302000000"))),
@@ -41,8 +41,8 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `auto-incrementing seal then open round-trips`() {
-        val sender = MoonlightControlPacket(key)
-        val receiver = MoonlightControlPacket(key)
+        val sender = MoonlightHotSealer(key)
+        val receiver = MoonlightHotSealer(key)
         val p0 = sender.seal("first".toByteArray())
         val p1 = sender.seal("second".toByteArray())
         assertEquals("first", String(receiver.open(p0)!!))
@@ -51,15 +51,15 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `open rejects a tampered packet`() {
-        val packet = MoonlightControlPacket(key)
+        val packet = MoonlightHotSealer(key)
         val sealed = packet.sealWithSeq(9, "payload".toByteArray())
         sealed[sealed.size - 2] = (sealed[sealed.size - 2].toInt() xor 0x01).toByte()
-        assertThrows(AEADBadTagException::class.java) { MoonlightControlPacket(key).open(sealed) }
+        assertThrows(AEADBadTagException::class.java) { MoonlightHotSealer(key).open(sealed) }
     }
 
     @Test
     fun `open returns null on a short or wrong-type frame`() {
-        val packet = MoonlightControlPacket(key)
+        val packet = MoonlightHotSealer(key)
         assertNull(packet.open(byteArrayOf(0x01, 0x00, 0x02)))
         // Right length but the packet type is not ENCRYPTED.
         val wrongType = byteArrayOf(0x02, 0x00, 0x1A, 0x00) + ByteArray(26)
@@ -68,7 +68,7 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `open returns null when the declared length cannot hold a tag`() {
-        val packet = MoonlightControlPacket(key)
+        val packet = MoonlightHotSealer(key)
         val lenTooSmallForSeqAndTag = 19
         val frame = ByteArray(HEADER_LEN + SEQ_LEN + GCM_TAG_LEN)
         frame[0] = PACKET_TYPE_ENCRYPTED.toByte()
@@ -78,7 +78,7 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `open returns null when the frame is shorter than its declared length`() {
-        val packet = MoonlightControlPacket(key)
+        val packet = MoonlightHotSealer(key)
         val sealed = packet.sealWithSeq(5, "payload".toByteArray())
         val declaresOneByteMoreThanPresent = sealed.copyOf()
         declaresOneByteMoreThanPresent[2] = (sealed.size - HEADER_LEN + 1).toByte()
@@ -87,7 +87,7 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `open reads only the declared length and ignores trailing bytes`() {
-        val packet = MoonlightControlPacket(key)
+        val packet = MoonlightHotSealer(key)
         val sealed = packet.sealWithSeq(5, "payload".toByteArray())
         val withTrailingGarbage = sealed + byteArrayOf(0x7F, 0x7F)
         assertEquals("payload", String(packet.open(withTrailingGarbage)!!))
@@ -95,7 +95,7 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `an empty plaintext seals to the header, seq and tag alone and opens again`() {
-        val packet = MoonlightControlPacket(key)
+        val packet = MoonlightHotSealer(key)
         val sealed = packet.sealWithSeq(3, ByteArray(0))
         assertEquals(HEADER_LEN + SEQ_LEN + GCM_TAG_LEN, sealed.size)
         assertEquals(0, packet.open(sealed)!!.size)
@@ -103,7 +103,7 @@ class MoonlightControlPacketTest {
 
     @Test
     fun `seal advances the seq by one per packet starting at zero`() {
-        val sender = MoonlightControlPacket(key)
+        val sender = MoonlightHotSealer(key)
         val first = sender.seal("a".toByteArray())
         val second = sender.seal("b".toByteArray())
         assertEquals(0, seqOf(first))

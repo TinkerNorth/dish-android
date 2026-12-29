@@ -69,6 +69,46 @@ class PopulateCmakeDepsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pop.safe_extract_tar_bytes(bad_tar, Path(tmp) / "out")
 
+    def test_rejects_absolute_paths_and_skips_trailing_slash_root_dir(self):
+        for bad_name in ("/etc/passwd", "/demo-1.0/a.txt"):
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError):
+                    pop.safe_extract_tar_bytes(make_tar_gz({bad_name: "nope"}), Path(tmp) / "out")
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            root = tarfile.TarInfo(name="demo-1.0/")
+            root.type = tarfile.DIRTYPE
+            root.mode = 0o555
+            tf.addfile(root)
+            raw = b"int ok;\n"
+            f = tarfile.TarInfo(name="demo-1.0/a.c")
+            f.size = len(raw)
+            tf.addfile(f, io.BytesIO(raw))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            pop.safe_extract_tar_bytes(buf.getvalue(), out)
+            self.assertEqual("int ok;\n", (out / "a.c").read_text(encoding="utf-8"))
+            (out / "writable_check").write_text("ok", encoding="utf-8")
+
+    def test_rejects_symlink_escape_and_preserves_dot_prefixed_files(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            link = tarfile.TarInfo(name="demo-1.0/badlink")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "../../etc/passwd"
+            tf.addfile(link)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                pop.safe_extract_tar_bytes(buf.getvalue(), Path(tmp) / "out")
+
+        dot_tar = make_tar_gz({"./demo-1.0/.hidden": "ok\n", "./demo-1.0/src/a.c": "int a;\n"})
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            pop.safe_extract_tar_bytes(dot_tar, out)
+            self.assertEqual("ok\n", (out / ".hidden").read_text(encoding="utf-8"))
+            self.assertEqual("int a;\n", (out / "src/a.c").read_text(encoding="utf-8"))
+
     def test_real_cmake_files_have_consistent_pins(self):
         deps = pop.unique_pinned_sources(["app/src/main/cpp/CMakeLists.txt", "app/src/test/cpp/CMakeLists.txt"])
         self.assertEqual({"googletest", "libsodium", "opus"}, set(deps))

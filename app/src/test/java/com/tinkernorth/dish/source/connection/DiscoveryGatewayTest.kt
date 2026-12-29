@@ -9,17 +9,23 @@ import com.tinkernorth.dish.ui.common.discoverySourceLabelRes
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class DiscoveryGatewayTest {
@@ -168,26 +174,21 @@ class DiscoveryGatewayTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun cancellingDiscoverServersInvokesNativeCancelAndReleasesDiscoveryMutex() =
+    fun cancellingDiscoverServersCancelsBroadcastAndReleasesDiscoveryMutex() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
-            val enteredLatch = CountDownLatch(1)
-            val cancelledLatch = CountDownLatch(1)
-            val resetCount = AtomicInteger(0)
-            val cancelCount = AtomicInteger(0)
+            val entered = CompletableDeferred<Unit>()
+            val cancelled = AtomicBoolean(false)
             val fakeBroadcast =
                 FakeSatelliteBroadcastDiscovery(
-                    enteredLatch = enteredLatch,
-                    cancelledLatch = cancelledLatch,
-                    resetCount = resetCount,
-                    cancelCount = cancelCount,
+                    entered = entered,
+                    cancelled = cancelled,
+                    hold = CompletableDeferred(),
                 )
-            val mdnsStarted = CompletableDeferred<Unit>()
             val mdnsHold = CompletableDeferred<Unit>()
             val mdns =
                 mockk<MdnsDiscovery>().also { mock ->
                     coEvery { mock.discover(any()) } coAnswers {
-                        mdnsStarted.complete(Unit)
                         mdnsHold.await()
                         emptyList()
                     }
@@ -196,51 +197,105 @@ class DiscoveryGatewayTest {
 
             val scanJob = launch { gateway.discoverServers(9879, 4000) }
             advanceUntilIdle()
-            assertTrue("Native broadcast discovery should have started", enteredLatch.await(1, TimeUnit.SECONDS))
+            assertTrue("Broadcast discovery should have started", entered.isCompleted)
 
             scanJob.cancel()
             advanceUntilIdle()
 
-            assertEquals(1, cancelCount.get())
+            assertTrue(cancelled.get())
             assertTrue(scanJob.isCancelled)
 
-            // Verify discoveryMutex was released and subsequent scan resets cancellation cleanly.
+            // Verify discoveryMutex was released and subsequent scan succeeds cleanly.
             val nextBroadcast =
                 FakeSatelliteBroadcastDiscovery(
-                    resetCount = resetCount,
-                    payload = """[{"name":"Den","udpPort":9876,"pairPort":9443,"httpPort":9443,"machineId":"m1","ip":"10.0.0.8"}]""",
+                    result = listOf(DiscoveredServer(name = "Den", ip = "10.0.0.8", machineId = "m1")),
                 )
             coEvery { mdns.discover(any()) } returns emptyList()
             val cleanGateway = DiscoveryGateway(mdns, mockk(relaxed = true), dispatcher, nextBroadcast)
             val servers = cleanGateway.discoverServers(9879, 4000)
             assertEquals(1, servers.size)
             assertEquals("Den", servers.single().name)
-            assertFalse(resetCount.get() == 0)
+        }
+
+    @Test
+    fun decodeSatelliteBeaconUsesRealSenderIpAndIgnoresSpoofedIpOrBracesInName() {
+        val raw =
+            """{"service":"satellite","name":"Living } Room","ip":"1.2.3.4","udpPort":9876,""" +
+                """"pairPort":9443,"httpPort":9443,"machineId":"mid-42"}"""
+        val decoded = decodeSatelliteBeacon(raw, senderIp = "192.168.1.50")
+        assertEquals("Living } Room", decoded?.name)
+        assertEquals("192.168.1.50", decoded?.ip)
+        assertEquals("mid-42", decoded?.machineId)
+        assertNull(decodeSatelliteBeacon("""{"service":"other","name":"PC"}""", "192.168.1.50"))
+        assertNull(decodeSatelliteBeacon("""{malformed""", "192.168.1.50"))
+    }
+
+    @Test
+    fun udpBroadcastDiscoveryIsolatesMalformedPacketsFromValidSatelliteBeacons() =
+        runBlocking(Dispatchers.IO) {
+            val boundPort = AtomicInteger(0)
+            val boundLatch = CountDownLatch(1)
+            val discovery =
+                UdpSatelliteBroadcastDiscovery { port ->
+                    boundPort.set(port)
+                    boundLatch.countDown()
+                }
+            var found: List<DiscoveredServer> = emptyList()
+            val scanJob = launch { found = discovery.discover(port = 0, timeoutMs = 400) }
+            assertTrue("UDP discovery socket should bind", boundLatch.await(2, TimeUnit.SECONDS))
+
+            DatagramSocket().use { tx ->
+                val loop = InetAddress.getByName("127.0.0.1")
+                val port = boundPort.get()
+                val garbage = """{"service":"satellite","name":"broken""".toByteArray()
+                val valid = """{"service":"satellite","name":"Desk } PC","ip":"9.9.9.9","machineId":"m1"}""".toByteArray()
+                tx.send(DatagramPacket(garbage, garbage.size, loop, port))
+                tx.send(DatagramPacket(valid, valid.size, loop, port))
+                tx.send(DatagramPacket(valid, valid.size, loop, port))
+            }
+            scanJob.join()
+
+            assertEquals(1, found.size)
+            assertEquals("Desk } PC", found.single().name)
+            assertEquals("127.0.0.1", found.single().ip)
+        }
+
+    @Test
+    fun udpBroadcastDiscoveryReturnsEmptyOnInvalidPortAndCancelsPromptlyWhileBlocked() =
+        runBlocking(Dispatchers.IO) {
+            val boundLatch = CountDownLatch(1)
+            val discovery = UdpSatelliteBroadcastDiscovery { boundLatch.countDown() }
+            assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = -1, timeoutMs = 100))
+            assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = 70_000, timeoutMs = 100))
+            assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = 0, timeoutMs = 0))
+
+            val startNs = System.nanoTime()
+            val scanJob = launch { discovery.discover(port = 0, timeoutMs = 5_000) }
+            assertTrue("UDP discovery socket should bind", boundLatch.await(2, TimeUnit.SECONDS))
+            scanJob.cancel()
+            scanJob.join()
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            assertTrue(scanJob.isCancelled)
+            assertTrue("Cancellation should close socket promptly, took ${elapsedMs}ms", elapsedMs < 1_000L)
         }
 
     private class FakeSatelliteBroadcastDiscovery(
-        private val enteredLatch: CountDownLatch? = null,
-        private val cancelledLatch: CountDownLatch? = null,
-        private val resetCount: AtomicInteger = AtomicInteger(0),
-        private val cancelCount: AtomicInteger = AtomicInteger(0),
-        private val payload: String = "[]",
+        private val entered: CompletableDeferred<Unit>? = null,
+        private val cancelled: AtomicBoolean = AtomicBoolean(false),
+        private val hold: CompletableDeferred<Unit>? = null,
+        private val result: List<DiscoveredServer> = emptyList(),
     ) : SatelliteBroadcastDiscovery {
-        override fun resetCancellation() {
-            resetCount.incrementAndGet()
-        }
-
-        override fun cancel() {
-            cancelCount.incrementAndGet()
-            cancelledLatch?.countDown()
-        }
-
-        override fun discover(
+        override suspend fun discover(
             port: Int,
             timeoutMs: Int,
-        ): String {
-            enteredLatch?.countDown()
-            cancelledLatch?.await(2, TimeUnit.SECONDS)
-            return payload
+        ): List<DiscoveredServer> {
+            entered?.complete(Unit)
+            try {
+                hold?.await()
+            } finally {
+                if (hold != null) cancelled.set(true)
+            }
+            return result
         }
     }
 }

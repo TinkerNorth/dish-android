@@ -178,9 +178,8 @@ class SlotTable {
     // Copies every slot's state into its mirror once, inspector or not: what a support report
     // reads as each pad's last state.
     void refreshMirrors();
-    // formatDeviceStateJson of the device's state as the inspector last saw it; 0 for an unknown
-    // device.
-    size_t formatDeviceState(int32_t deviceId, char* buf, size_t cap);
+    // Packs the device's state as the inspector last saw it; false for an unknown device.
+    bool readDeviceState(int32_t deviceId, int32_t out[gamepad::kDeviceStateFields]);
     uint64_t frameworkEventCount(int32_t deviceId);
 
     // The id a bridge report's connection number names, from its bind until the slot is bound

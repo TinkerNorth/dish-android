@@ -22,6 +22,9 @@ class Aes128Context {
   public:
     Aes128Context() noexcept = default;
     explicit Aes128Context(const uint8_t key[AES128_KEY_BYTES]) noexcept { init(key); }
+    ~Aes128Context() noexcept { wipe(); }
+    Aes128Context(const Aes128Context&) = delete;
+    Aes128Context& operator=(const Aes128Context&) = delete;
 
     void init(const uint8_t key[AES128_KEY_BYTES]) noexcept;
     void wipe() noexcept;

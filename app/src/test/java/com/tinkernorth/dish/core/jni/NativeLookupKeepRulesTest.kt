@@ -88,15 +88,15 @@ class NativeLookupKeepRulesTest {
     }
 
     private companion object {
-        const val FEWEST_LOOKUPS = 20
+        const val FEWEST_LOOKUPS = 14
         val RAW_LOOKUPS = listOf("GetStaticMethodID", "GetMethodID", "GetFieldID", "GetStaticFieldID", "FindClass", "RegisterNatives")
 
-        // resolveStaticMethod's one GetStaticMethodID, and readClaimField's and readClaimFlag's GetFieldID.
+        // resolveStaticMethod's one GetStaticMethodID.
         val EXPECTED_RAW_LOOKUPS =
             mapOf(
                 "GetStaticMethodID" to 1,
                 "GetMethodID" to 0,
-                "GetFieldID" to 2,
+                "GetFieldID" to 0,
                 "GetStaticFieldID" to 0,
                 "FindClass" to 0,
                 "RegisterNatives" to 0,
@@ -104,25 +104,16 @@ class NativeLookupKeepRulesTest {
     }
 }
 
-private const val CLAIM_CLASS = "com.tinkernorth.dish.core.jni.UsbInterfaceClaim"
-private const val INT_FIELD = "I"
-private const val BOOLEAN_FIELD = "Z"
-
 private val INSTALL_EXPORT = Regex("""Java_(com_tinkernorth_dish(?:_[a-z0-9]+)*)_([A-Z][A-Za-z0-9]*)_nativeInstall\b""")
 private val STATIC_METHOD = Regex("""resolveStaticMethod\(\s*env,\s*\w+,\s*"(\w+)",\s*"(\w+)",\s*"([^"]+)"\s*\)""")
-private val CLAIM_INT = Regex("""readClaimField\(\s*env,\s*cls,\s*claim,\s*"(\w+)"""")
-private val CLAIM_FLAG = Regex("""readClaimFlag\(\s*env,\s*cls,\s*claim,\s*"(\w+)"""")
 
 internal fun nativeLookupsOf(text: String): List<NativeLookup> {
     val classes = INSTALL_EXPORT.findAll(text).associate(::bridgeClassOf)
-    val methods =
-        STATIC_METHOD
-            .findAll(text)
-            .map { it.destructured }
-            .map { (owner, name, signature) -> NativeLookup(classes.getValue(owner), name, signature) }
-    val ints = CLAIM_INT.findAll(text).map { NativeLookup(CLAIM_CLASS, it.groupValues[1], INT_FIELD) }
-    val flags = CLAIM_FLAG.findAll(text).map { NativeLookup(CLAIM_CLASS, it.groupValues[1], BOOLEAN_FIELD) }
-    return (methods + ints + flags).toList()
+    return STATIC_METHOD
+        .findAll(text)
+        .map { it.destructured }
+        .map { (owner, name, signature) -> NativeLookup(classes.getValue(owner), name, signature) }
+        .toList()
 }
 
 // "Java_com_tinkernorth_dish_hotpath_input_FeedbackBridge_nativeInstall" installs hotpath.input.FeedbackBridge.

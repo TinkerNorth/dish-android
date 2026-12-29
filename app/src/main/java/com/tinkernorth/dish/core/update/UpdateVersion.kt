@@ -2,11 +2,10 @@
 
 package com.tinkernorth.dish.core.update
 
-// The updater's one version grammar and ordering: strict MAJOR.MINOR.PATCH
-// parsed to an int triple and compared as a tuple. No prefix, no prerelease
-// tag, no build metadata: the release permalink never points at those, and a
-// looser grammar is how "0.10.0-rc1" ends up ordered before "0.9.0". The same
-// rules as dish-windows' UpdateVersion, so one manifest reads alike everywhere.
+// The app's shared version grammar and ordering: MAJOR.MINOR.PATCH parsed to an int triple and
+// compared as a tuple. The updater uses strict `^\d+\.\d+\.\d+$` (no prefix, prerelease, or
+// metadata), while capability/diagnostics checks also accept `MAJOR.MINOR` or `-prerelease`
+// suffixes via [parseSemVerPrefix].
 data class UpdateVersion(
     val major: Int,
     val minor: Int,
@@ -35,6 +34,20 @@ internal fun parseUpdateVersion(text: String): UpdateVersion? {
     val minor = b.toIntOrNull()
     val patch = c.toIntOrNull()
     return if (major == null || minor == null || patch == null) null else UpdateVersion(major, minor, patch)
+}
+
+// Lenient numeric prefix (1..3 dot-separated non-negative integers, ignoring any `-prerelease`
+// suffix, missing minor/patch padded with 0). Used when comparing remote Satellite server versions.
+fun parseSemVerPrefix(text: String?): UpdateVersion? {
+    val core = text?.substringBefore('-')?.takeIf(String::isNotEmpty) ?: return null
+    val parts = core.split('.').map { it.toIntOrNull() }
+    val valid = parts.isNotEmpty() && parts.size <= 3 && parts.all { it != null && it >= 0 }
+    if (!valid) return null
+    return UpdateVersion(
+        major = parts[0] ?: return null,
+        minor = parts.getOrNull(1) ?: 0,
+        patch = parts.getOrNull(2) ?: 0,
+    )
 }
 
 internal fun updateVersionOfBuild(versionName: String): UpdateVersion? =

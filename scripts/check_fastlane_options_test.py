@@ -45,6 +45,17 @@ class UsedOptionsTest(unittest.TestCase):
     def test_a_workflow_that_never_runs_supply_uses_none(self):
         self.assertEqual([], options.used_options("jobs:\n  a:\n    steps:\n      - run: tool --flag\n"))
 
+    def test_handles_alternate_indentation_and_ignores_comments(self):
+        alt = (
+            "jobs:\n"
+            "  deploy:\n"
+            "    steps:\n"
+            "    # fastlane supply --commented_out_flag\n"
+            "    - name: Upload\n"
+            "      run: bundle exec fastlane supply --track beta\n"
+        )
+        self.assertEqual(["track"], options.used_options(alt))
+
     def test_the_release_uploads_the_bundle_its_mapping_and_the_listing_to_a_track(self):
         used = options.used_options(workflow("release.yml"))
 

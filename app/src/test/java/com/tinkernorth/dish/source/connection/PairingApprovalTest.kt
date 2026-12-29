@@ -11,10 +11,14 @@ class PairingApprovalTest {
     @Test
     fun `generated pin is four digits`() {
         repeat(50) {
-            val pin = generatePin(Random(it))
+            val pin = generatePin(Random(it)::nextInt)
             assertEquals(4, pin.length)
             assertTrue(pin.all { c -> c in '0'..'9' })
         }
+        assertEquals("0007", generatePin { 7 })
+        val livePins = (1..32).map { generatePin() }
+        assertTrue(livePins.all { it.length == 4 && it.all { c -> c in '0'..'9' } })
+        assertTrue(livePins.toSet().size > 1)
     }
 
     @Test

@@ -675,9 +675,9 @@ TEST(TouchpadState, EqualityCoversEveryField) {
     EXPECT_TRUE(a != b);
 }
 
-// ── formatDeviceStateJson: the inspector snapshot layout ──
+// ── packDeviceState: the inspector snapshot layout ──
 
-TEST(DeviceStateJson, SerializesEveryFieldInTheDocumentedLayout) {
+TEST(PackDeviceState, PacksEveryFieldInTheDocumentedLayout) {
     DeviceState s{};
     s.wButtons = 0x1010; // A + START
     s.bLT = 12;
@@ -707,66 +707,30 @@ TEST(DeviceStateJson, SerializesEveryFieldInTheDocumentedLayout) {
     s.touchRightDown = true;
     s.touchScrollV = -kWheelNotch;
 
-    char buf[kDeviceStateJsonCap];
-    size_t n = formatDeviceStateJson(s, buf, sizeof(buf));
-    ASSERT_GT(n, 0u);
-    EXPECT_STREQ(
-        "{\"buttons\":4112,\"lt\":12,\"rt\":255,\"lx\":-32768,\"ly\":32767,\"rx\":-1,\"ry\":1,"
-        "\"motionValid\":true,\"gx\":10,\"gy\":-20,\"gz\":30,\"ax\":-40,\"ay\":50,\"az\":-60,"
-        "\"touchValid\":true,\"f0Active\":true,\"f0Id\":7,\"f0X\":-100,\"f0Y\":200,"
-        "\"f1Active\":false,\"f1Id\":8,\"f1X\":0,\"f1Y\":0,\"click\":true,"
-        "\"extButtons\":18,\"rightClick\":true,\"wheel\":-120}",
-        buf);
+    int32_t out[kDeviceStateFields]{};
+    packDeviceState(s, out);
+    const int32_t expected[kDeviceStateFields] = {
+        4112, 12,  255, -32768, 32767, -1, 1, 1, 10, -20, 30, -40, 50, -60,
+        1,    1,   7,   -100,   200,   0,  8, 0, 0,  1,   18, 1,   -120,
+    };
+    for (size_t i = 0; i < kDeviceStateFields; ++i) EXPECT_EQ(out[i], expected[i]) << "index " << i;
 }
 
-TEST(DeviceStateJson, TheExtendedButtonsWordCarriesOnlyTheBitsTheWireCarries) {
+TEST(PackDeviceState, TheExtendedButtonsWordCarriesOnlyTheBitsTheWireCarries) {
     constexpr uint32_t kABitNoProtocolDefines = 0x80000000u;
     DeviceState s{};
     s.extButtons = dish_wire::EXT_BUTTON_MISC1 | kABitNoProtocolDefines;
-    char buf[kDeviceStateJsonCap];
-    ASSERT_GT(formatDeviceStateJson(s, buf, sizeof(buf)), 0u);
-    EXPECT_NE(nullptr, strstr(buf, "\"extButtons\":16,")) << buf;
+    int32_t out[kDeviceStateFields]{};
+    packDeviceState(s, out);
+    EXPECT_EQ(out[24], 16);
 }
 
-namespace {
-
-DeviceState everyFieldAtItsWidest() {
+TEST(PackDeviceState, DefaultStateIsAllZeros) {
     DeviceState s{};
-    s.wButtons = UINT16_MAX;
-    s.bLT = s.bRT = UINT8_MAX;
-    s.sLX = s.sLY = s.sRX = s.sRY = INT16_MIN;
-    s.gyroX = s.gyroY = s.gyroZ = INT16_MIN;
-    s.accelX = s.accelY = s.accelZ = INT16_MIN;
-    s.touch0Id = s.touch1Id = UINT8_MAX;
-    s.touch0X = s.touch0Y = s.touch1X = s.touch1Y = INT16_MIN;
-    s.extButtons = UINT32_MAX;
-    s.touchScrollV = INT16_MIN;
-    return s;
-}
-
-} // namespace
-
-TEST(DeviceStateJson, TheWidestStateFitsTheInspectorBuffer) {
-    const DeviceState s = everyFieldAtItsWidest();
-    char buf[kDeviceStateJsonCap];
-    ASSERT_GT(formatDeviceStateJson(s, buf, sizeof(buf)), 0u);
-    EXPECT_NE(nullptr, strstr(buf, "\"extButtons\":8191,\"rightClick\":false,\"wheel\":-32768}"))
-        << buf;
-}
-
-TEST(DeviceStateJson, DefaultStateIsAllZerosAndFalse) {
-    DeviceState s{};
-    char buf[512];
-    ASSERT_GT(formatDeviceStateJson(s, buf, sizeof(buf)), 0u);
-    EXPECT_NE(nullptr, strstr(buf, "\"buttons\":0"));
-    EXPECT_NE(nullptr, strstr(buf, "\"motionValid\":false"));
-    EXPECT_NE(nullptr, strstr(buf, "\"touchValid\":false"));
-}
-
-TEST(DeviceStateJson, TooSmallBufferReturnsZero) {
-    DeviceState s{};
-    char buf[16];
-    EXPECT_EQ(0u, formatDeviceStateJson(s, buf, sizeof(buf)));
+    int32_t out[kDeviceStateFields];
+    std::memset(out, 0x5A, sizeof(out));
+    packDeviceState(s, out);
+    for (size_t i = 0; i < kDeviceStateFields; ++i) EXPECT_EQ(out[i], 0) << "index " << i;
 }
 
 // ── Switch-layout quirk: Generic.kl hands Switch-order HID buttons over shifted by one row ──

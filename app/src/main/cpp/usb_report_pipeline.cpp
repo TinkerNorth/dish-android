@@ -7,14 +7,11 @@
 
 #include "bits.h"
 #include "log_port.h"
-#include "text_format.h"
 #include "usb_parser_io.h"
 
 namespace dish_usb {
 
-namespace {
-
-const char* initKindName(const usbparsers::InitKind init) {
+const char* initKindName(const usbparsers::InitKind init) noexcept {
     switch (init) {
     case usbparsers::InitKind::XBOX_ONE_POWERON:
         return "Xbox One power-on";
@@ -31,18 +28,6 @@ const char* initKindName(const usbparsers::InitKind init) {
         return "";
     }
 }
-
-void appendJsonString(std::string& out, const std::string& value) {
-    out += '"';
-    for (const char c : value) {
-        if (c == '"' || c == '\\') out += '\\';
-        if (static_cast<unsigned char>(c) < 0x20U) continue;
-        out += c;
-    }
-    out += '"';
-}
-
-} // namespace
 
 void UsbReportPipeline::markLinked(const bool isLinked) {
     linked = isLinked;
@@ -389,44 +374,6 @@ usbparsers::ProbeOutcome startSwitchPad(UsbTransport& transport, const uint8_t e
     }
     if (decoded) return usbparsers::ProbeOutcome::DECODED;
     return sawTraffic ? usbparsers::ProbeOutcome::UNDECODED : usbparsers::ProbeOutcome::SILENT;
-}
-
-std::string formatDeviceInfoJson(const DeviceInfoSummary& info) {
-    std::string out = "{\"model\":";
-    appendJsonString(out, info.modelName);
-    out += ",\"parser\":";
-    appendJsonString(out, info.parserName);
-    out += ",\"init\":";
-    appendJsonString(out, initKindName(info.init));
-    dish_text::appendFormatted<96>(
-        out, ",\"reportBytes\":%u,\"endpointOut\":%s,\"lastUrbStatus\":%d",
-        static_cast<unsigned>(info.epInMaxPacket), info.epOut != 0 ? "true" : "false",
-        static_cast<int>(info.lastUrbStatus));
-    if (info.firmware.valid) {
-        // The DualSense's feature version as its firmware names it: 0x0221 is 2.21.
-        dish_text::appendFormatted<96>(
-            out, ",\"firmware\":\"%X.%02X\"",
-            dish_bits::byteOf(dish_bits::u32(info.firmware.featureVersion), 1U),
-            dish_bits::byteOf(dish_bits::u32(info.firmware.featureVersion), 0U));
-    }
-    out += '}';
-    return out;
-}
-
-std::string formatCapturedReportsJson(const CapturedReport* const reports, const size_t count,
-                                      const int64_t nowMs) {
-    std::string out = "[";
-    for (size_t i = 0; i < count; i++) {
-        if (i > 0) out += ',';
-        dish_text::appendFormatted<32>(out, "{\"ageMs\":%lld,\"hex\":\"",
-                                       static_cast<long long>(nowMs - reports[i].atMs));
-        for (size_t b = 0; b < reports[i].len; b++) {
-            dish_text::appendFormatted<32>(out, "%02x", static_cast<unsigned>(reports[i].bytes[b]));
-        }
-        out += "\"}";
-    }
-    out += ']';
-    return out;
 }
 
 } // namespace dish_usb

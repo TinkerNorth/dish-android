@@ -6,6 +6,7 @@ package com.tinkernorth.dish.core.net.moonlight
 import com.tinkernorth.dish.core.jni.MoonlightNative
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -32,11 +33,14 @@ class MoonlightHotSealer(
 
     private val keySpec = SecretKeySpec(gcmKey, "AES")
     private val cipher: Cipher? = if (nativeHandle == 0) Cipher.getInstance("AES/GCM/NoPadding") else null
+    private val openCipher: Cipher? = if (nativeHandle == 0) Cipher.getInstance("AES/GCM/NoPadding") else null
 
     private val plaintext = ByteBuffer.allocate(HOT_PLAINTEXT_CAPACITY).order(ByteOrder.LITTLE_ENDIAN)
     private val plaintextWriter = ControllerMultiWriter(plaintext)
     private val cipherOut = ByteArray(HOT_PLAINTEXT_CAPACITY + GCM_TAG_LEN)
     private val iv = ByteArray(if (useV2Iv) GCM_IV_V2_LEN else GCM_IV_LEGACY_LEN)
+    private val openIv = ByteArray(if (useV2Iv) GCM_IV_V2_LEN else GCM_IV_LEGACY_LEN)
+    private var openScratch = ByteArray(INITIAL_OPEN_SCRATCH)
     private val framed =
         ByteBuffer
             .allocate(FRAME_HEADER_LEN + SEQ_LEN + HOT_PLAINTEXT_CAPACITY + GCM_TAG_LEN)
@@ -165,6 +169,15 @@ class MoonlightHotSealer(
 
     fun seal(plaintextBytes: ByteArray): ByteArray {
         val currentSeq = seq
+        val packet = sealWithSeq(currentSeq, plaintextBytes)
+        if (packet.isNotEmpty()) seq = currentSeq + 1
+        return packet
+    }
+
+    internal fun sealWithSeq(
+        currentSeq: Int,
+        plaintextBytes: ByteArray,
+    ): ByteArray {
         val written =
             if (nativeHandle != 0 && plaintextBytes.size <= NATIVE_MAX_PLAIN) {
                 val scratch = ByteArray(plaintextBytes.size + GCM_TAG_LEN)
@@ -178,17 +191,58 @@ class MoonlightHotSealer(
                         outBuf = scratch,
                         outOffset = 0,
                     )
-                if (n >= GCM_TAG_LEN) {
-                    seq = currentSeq + 1
-                    return frameTagFirst(currentSeq, scratch, n)
-                }
+                if (n >= GCM_TAG_LEN) return frameTagFirst(currentSeq, scratch, n)
                 sealJvm(currentSeq, plaintextBytes, plaintextBytes.size)
             } else {
                 sealJvm(currentSeq, plaintextBytes, plaintextBytes.size)
             }
-        if (written.size < GCM_TAG_LEN) return EMPTY_BYTES
-        seq = currentSeq + 1
-        return frameTagFirst(currentSeq, written, written.size)
+        return if (written.size < GCM_TAG_LEN) EMPTY_BYTES else frameTagFirst(currentSeq, written, written.size)
+    }
+
+    fun open(packet: ByteArray): ByteArray? {
+        val len = validEncryptedPayloadLen(packet) ?: return null
+        val packetSeq = readI32LE(packet, FRAME_HEADER_LEN)
+        val payloadLen = len - SEQ_LEN
+        val ctLen = payloadLen - GCM_TAG_LEN
+        if (openScratch.size < payloadLen) openScratch = ByteArray(payloadLen)
+        val tagOffset = FRAME_HEADER_LEN + SEQ_LEN
+        System.arraycopy(packet, tagOffset + GCM_TAG_LEN, openScratch, 0, ctLen)
+        System.arraycopy(packet, tagOffset, openScratch, ctLen, GCM_TAG_LEN)
+        return decryptOpenScratch(packetSeq, payloadLen, ctLen)
+    }
+
+    private fun validEncryptedPayloadLen(packet: ByteArray): Int? {
+        if (packet.size < FRAME_HEADER_LEN + SEQ_LEN + GCM_TAG_LEN) return null
+        if (readU16LE(packet, 0) != PACKET_TYPE_ENCRYPTED) return null
+        val len = readU16LE(packet, 2)
+        return if (len >= SEQ_LEN + GCM_TAG_LEN && packet.size - FRAME_HEADER_LEN >= len) len else null
+    }
+
+    private fun decryptOpenScratch(
+        packetSeq: Int,
+        payloadLen: Int,
+        ctLen: Int,
+    ): ByteArray {
+        val out = ByteArray(ctLen)
+        if (nativeHandle != 0 && ctLen <= NATIVE_MAX_PLAIN) {
+            val n =
+                MoonlightNative.openControlGcm(
+                    handle = nativeHandle,
+                    seq = packetSeq.toLong() and 0xFFFF_FFFFL,
+                    v2Iv = useV2Iv,
+                    cipherAndTag = openScratch,
+                    offset = 0,
+                    totalLen = payloadLen,
+                    plainOut = out,
+                )
+            if (n < 0) throw AEADBadTagException("Tag mismatch")
+            return out
+        }
+        val jca = openCipher ?: Cipher.getInstance("AES/GCM/NoPadding")
+        fillControlIv(openIv, packetSeq, directionByte = 'H'.code.toByte())
+        jca.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, openIv))
+        jca.doFinal(openScratch, 0, payloadLen, out, 0)
+        return out
     }
 
     override fun close() {
@@ -276,17 +330,25 @@ class MoonlightHotSealer(
         jca: Cipher,
         currentSeq: Int,
     ) {
-        iv.fill(0)
-        if (useV2Iv) {
-            iv[0] = (currentSeq and 0xFF).toByte()
-            iv[1] = ((currentSeq ushr 8) and 0xFF).toByte()
-            iv[2] = ((currentSeq ushr 16) and 0xFF).toByte()
-            iv[3] = ((currentSeq ushr 24) and 0xFF).toByte()
-            iv[4] = 'C'.code.toByte()
-        } else {
-            iv[0] = (currentSeq and 0xFF).toByte()
-        }
+        fillControlIv(iv, currentSeq, directionByte = 'C'.code.toByte())
         jca.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, iv))
+    }
+
+    private fun fillControlIv(
+        target: ByteArray,
+        currentSeq: Int,
+        directionByte: Byte,
+    ) {
+        target.fill(0)
+        if (useV2Iv) {
+            target[0] = (currentSeq and 0xFF).toByte()
+            target[1] = ((currentSeq ushr 8) and 0xFF).toByte()
+            target[2] = ((currentSeq ushr 16) and 0xFF).toByte()
+            target[3] = ((currentSeq ushr 24) and 0xFF).toByte()
+            target[4] = directionByte
+        } else {
+            target[0] = (currentSeq and 0xFF).toByte()
+        }
     }
 
     private companion object {
@@ -297,7 +359,22 @@ class MoonlightHotSealer(
         const val FRAME_HEADER_LEN = 4
         const val SEQ_LEN = 4
         const val HOT_PLAINTEXT_CAPACITY = 64
+        const val INITIAL_OPEN_SCRATCH = 256
         const val NATIVE_MAX_PLAIN = 2048
         val EMPTY_BYTES = ByteArray(0)
     }
 }
+
+private fun readU16LE(
+    bytes: ByteArray,
+    offset: Int,
+): Int = (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+
+private fun readI32LE(
+    bytes: ByteArray,
+    offset: Int,
+): Int =
+    (bytes[offset].toInt() and 0xFF) or
+        ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+        ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+        ((bytes[offset + 3].toInt() and 0xFF) shl 24)

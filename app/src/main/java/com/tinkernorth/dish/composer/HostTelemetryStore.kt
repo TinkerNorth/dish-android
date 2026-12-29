@@ -28,10 +28,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.double
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToLong
@@ -69,7 +65,6 @@ class HostTelemetryStore
         private val satellite: SatelliteConnectionManager,
         private val moonlight: MoonlightConnectionManager,
         private val controllerRepo: ControllerRepository,
-        private val json: Json,
         scope: CoroutineScope,
         private val computeDispatcher: CoroutineDispatcher,
         private val pollIntervalMs: Long,
@@ -79,14 +74,12 @@ class HostTelemetryStore
             satellite: SatelliteConnectionManager,
             moonlight: MoonlightConnectionManager,
             controllerRepo: ControllerRepository,
-            json: Json,
             scope: CoroutineScope,
             dispatchers: DishDispatchers,
         ) : this(
             satellite = satellite,
             moonlight = moonlight,
             controllerRepo = controllerRepo,
-            json = json,
             scope = scope,
             computeDispatcher = dispatchers.default,
             pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
@@ -188,7 +181,16 @@ class HostTelemetryStore
             val rttMs =
                 if (isLive) {
                     val handle = conn.handle
-                    if (handle >= 0) parseSatelliteRttMs(json, controllerRepo.sessionStatsJson(handle)) else null
+                    if (handle >= 0) {
+                        val summary = DoubleArray(SESSION_STATS_FIELDS)
+                        if (controllerRepo.readSessionStats(handle, summary, null) >= 0) {
+                            satelliteRttMsFromStats(summary)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
                 } else {
                     null
                 }
@@ -231,24 +233,11 @@ internal fun satelliteOtherSlots(
     return maxOf(0, occupancy.totalActiveControllers - ownActive)
 }
 
-internal fun parseSatelliteRttMs(
-    json: Json,
-    raw: String,
-): Long? {
-    if (raw.isEmpty()) return null
-    val rttUs =
-        runCatching {
-            json
-                .parseToJsonElement(raw)
-                .jsonObject[KEY_RTT_US]
-                ?.jsonObject
-                ?.get(KEY_P50)
-                ?.jsonPrimitive
-                ?.double
-        }.getOrNull() ?: return null
-    return (rttUs / MICROS_PER_MS).roundToLong().coerceAtLeast(0L)
+internal fun satelliteRttMsFromStats(summary: DoubleArray): Long? {
+    if (summary.size < SESSION_STATS_FIELDS || summary[0] < 1.0) return null
+    return (summary[RTT_P50_INDEX] / MICROS_PER_MS).roundToLong().coerceAtLeast(0L)
 }
 
-private const val KEY_RTT_US = "rtt_us"
-private const val KEY_P50 = "p50"
+private const val SESSION_STATS_FIELDS = 10
+private const val RTT_P50_INDEX = 2
 private const val MICROS_PER_MS = 1000.0

@@ -116,7 +116,15 @@ class ReportSources
 
         private fun deviceStatesOf(deviceIds: List<Int>): Map<Int, InputSnapshot> {
             physicalInput.refreshDeviceStates()
-            return deviceIds.mapNotNull { id -> parseInputSnapshot(json, physicalInput.deviceStateJson(id))?.let { id to it } }.toMap()
+            val fields = IntArray(INPUT_SNAPSHOT_FIELDS)
+            return deviceIds
+                .mapNotNull { id ->
+                    if (physicalInput.readDeviceState(id, fields)) {
+                        inputSnapshotFromNative(fields)?.let { id to it }
+                    } else {
+                        null
+                    }
+                }.toMap()
         }
 
         private fun typeSlugsOf(hostId: String): Map<Int, String> =

@@ -198,6 +198,8 @@ fun parsePairReply(xml: String): PairReply? {
     )
 }
 
+fun parseSessionUrl(xml: String): String? = rootOf(xml)?.let { childText(it, "sessionUrl0") }
+
 fun parseAppList(xml: String): List<MoonlightApp> {
     val root = rootOf(xml) ?: return emptyList()
     val apps = mutableListOf<MoonlightApp>()
@@ -225,9 +227,9 @@ private fun rootOf(xml: String): Element? =
                 // runCatching) while still passing on the JVM, where Xerces does
                 // support it. That is a silent, device-only failure, so the
                 // portable guarantee is enforced below instead.
-                harden(DISALLOW_DOCTYPE, true)
-                harden(EXTERNAL_GENERAL_ENTITIES, false)
-                harden(EXTERNAL_PARAMETER_ENTITIES, false)
+                bestEffort { setFeature(DISALLOW_DOCTYPE, true) }
+                bestEffort { setFeature(EXTERNAL_GENERAL_ENTITIES, false) }
+                bestEffort { setFeature(EXTERNAL_PARAMETER_ENTITIES, false) }
                 isExpandEntityReferences = false
             }
         val builder =
@@ -240,14 +242,6 @@ private fun rootOf(xml: String): Element? =
             }
         builder.parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8))).documentElement
     }.getOrNull()
-
-/** Applies one parser switch, tolerating a parser that cannot express it. */
-private fun DocumentBuilderFactory.harden(
-    feature: String,
-    value: Boolean,
-) {
-    bestEffort { setFeature(feature, value) }
-}
 
 // A reply that names no status_code is a plain success.
 private const val DEFAULT_OK = 200

@@ -9,7 +9,9 @@ import com.tinkernorth.dish.core.net.moonlight.BITS_READ_AT_ARRIVAL
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.ServerInfo
 import com.tinkernorth.dish.core.net.moonlight.parseServerInfo
+import com.tinkernorth.dish.core.net.moonlight.parseSessionUrl
 import com.tinkernorth.dish.core.net.moonlight.parseStatus
+import java.net.URI
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -197,13 +199,12 @@ internal fun manualHostFrom(
 // names when asked over HTTP.
 internal fun MoonlightHost.withHttpsPortFrom(info: ServerInfo?): MoonlightHost = copy(httpsPort = info?.httpsPort ?: httpsPort)
 
-// The /launch response carries sessionUrl0 = rtsp://ip:port; pull the port.
-internal fun parseRtspPort(xml: String): Int? =
-    Regex("rtsp://[^:<]+:(\\d+)")
-        .find(xml)
-        ?.groupValues
-        ?.get(1)
-        ?.toIntOrNull()
+// The /launch response carries <sessionUrl0>rtsp://host:port</sessionUrl0>; pull the port via DOM + URI.
+internal fun parseRtspPort(xml: String): Int? {
+    val url = parseSessionUrl(xml) ?: return null
+    val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    return uri.port.takeIf { uri.scheme.equals("rtsp", ignoreCase = true) && it in 1..65535 }
+}
 
 // Lazy per-install Moonlight uniqueid stored once in SharedPreferences.
 internal class MoonlightDeviceIdentity(

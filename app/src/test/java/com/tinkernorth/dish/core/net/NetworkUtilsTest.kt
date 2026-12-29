@@ -2,7 +2,6 @@
 
 package com.tinkernorth.dish.core.net
 
-import com.tinkernorth.dish.core.model.DiscoveredServer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -156,62 +155,6 @@ class NetworkUtilsTest {
     }
 
     @Test
-    fun `parseServers empty array`() {
-        assertEquals(emptyList<DiscoveredServer>(), parseServers("[]"))
-    }
-
-    @Test
-    fun `parseServers empty string`() {
-        assertEquals(emptyList<DiscoveredServer>(), parseServers(""))
-    }
-
-    @Test
-    fun `parseServers single server`() {
-        val json = """[{"name":"PC","ip":"10.0.0.1","udpPort":9876,"pairPort":9878,"httpPort":9877}]"""
-        val servers = parseServers(json)
-        assertEquals(1, servers.size)
-        assertEquals("PC", servers[0].name)
-        assertEquals("10.0.0.1", servers[0].ip)
-        assertEquals(9876, servers[0].udpPort)
-        assertEquals(9878, servers[0].pairPort)
-        assertEquals(9877, servers[0].httpPort)
-    }
-
-    @Test
-    fun `parseServers multiple servers`() {
-        val json = """[{"name":"A","ip":"1.1.1.1"},{"name":"B","ip":"2.2.2.2"}]"""
-        val servers = parseServers(json)
-        assertEquals(2, servers.size)
-        assertEquals("A", servers[0].name)
-        assertEquals("B", servers[1].name)
-    }
-
-    @Test
-    fun `parseServers uses default ports when missing`() {
-        val json = """[{"name":"X","ip":"3.3.3.3"}]"""
-        val servers = parseServers(json)
-        assertEquals(9876, servers[0].udpPort)
-        assertEquals(9443, servers[0].pairPort)
-        assertEquals(9443, servers[0].httpPort)
-    }
-
-    @Test
-    fun `parseServers skips entries without name`() {
-        val json = """[{"ip":"1.1.1.1"},{"name":"OK","ip":"2.2.2.2"}]"""
-        val servers = parseServers(json)
-        assertEquals(1, servers.size)
-        assertEquals("OK", servers[0].name)
-    }
-
-    @Test
-    fun `parseServers skips entries without ip`() {
-        val json = """[{"name":"NoIP"},{"name":"OK","ip":"2.2.2.2"}]"""
-        val servers = parseServers(json)
-        assertEquals(1, servers.size)
-        assertEquals("OK", servers[0].name)
-    }
-
-    @Test
     fun `isPrivateHostLiteral rejects an over-long or empty octet`() {
         assertFalse(isPrivateHostLiteral("0010.0.0.1"))
         assertFalse(isPrivateHostLiteral("10..0.1"))
@@ -298,16 +241,6 @@ class NetworkUtilsTest {
     @Test
     fun `bytesToHex of nothing is the empty string`() {
         assertEquals("", bytesToHex(byteArrayOf()))
-    }
-
-    @Test
-    fun `parseServers returns empty for a non-array body`() {
-        assertEquals(emptyList<DiscoveredServer>(), parseServers("""{"name":"PC","ip":"10.0.0.1"}"""))
-    }
-
-    @Test
-    fun `parseServers returns empty for malformed json`() {
-        assertEquals(emptyList<DiscoveredServer>(), parseServers("[{"))
     }
 
     @Test

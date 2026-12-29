@@ -5,17 +5,14 @@ package com.tinkernorth.dish.ui.diagnostics
 import android.content.Context
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 private const val SEPARATOR = " · "
+internal const val INPUT_SNAPSHOT_FIELDS = 27
 
 /**
  * One frame of a device's wire-facing input state, mirroring the native
- * `formatDeviceStateJson` layout. Every field defaults so an older or partial
- * snapshot still parses.
+ * `gamepad::packDeviceState` 27-int layout.
  */
-@Serializable
 data class InputSnapshot(
     val buttons: Int = 0,
     val lt: Int = 0,
@@ -54,12 +51,37 @@ data class InputSnapshot(
     }
 }
 
-fun parseInputSnapshot(
-    json: Json,
-    raw: String,
-): InputSnapshot? {
-    if (raw.isEmpty()) return null
-    return runCatching { json.decodeFromString(InputSnapshot.serializer(), raw) }.getOrNull()
+fun inputSnapshotFromNative(fields: IntArray): InputSnapshot? {
+    if (fields.size < INPUT_SNAPSHOT_FIELDS) return null
+    return InputSnapshot(
+        buttons = fields[0],
+        lt = fields[1],
+        rt = fields[2],
+        lx = fields[3],
+        ly = fields[4],
+        rx = fields[5],
+        ry = fields[6],
+        motionValid = fields[7] != 0,
+        gx = fields[8],
+        gy = fields[9],
+        gz = fields[10],
+        ax = fields[11],
+        ay = fields[12],
+        az = fields[13],
+        touchValid = fields[14] != 0,
+        f0Active = fields[15] != 0,
+        f0Id = fields[16],
+        f0X = fields[17],
+        f0Y = fields[18],
+        f1Active = fields[19] != 0,
+        f1Id = fields[20],
+        f1X = fields[21],
+        f1Y = fields[22],
+        click = fields[23] != 0,
+        extButtons = fields[24],
+        rightClick = fields[25] != 0,
+        wheel = fields[26],
+    )
 }
 
 // Wire XUSB button bits (mirror of gamepad_input.h): what the snapshot's `buttons` mask means.

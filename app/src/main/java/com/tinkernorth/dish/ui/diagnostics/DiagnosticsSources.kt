@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import kotlin.coroutines.ContinuationInterceptor
 
@@ -248,7 +247,6 @@ class SatelliteSnapshotSources
     constructor(
         private val satellite: SatelliteConnectionManager,
         private val controllerRepo: ControllerRepository,
-        private val json: Json,
     ) {
         @OptIn(ExperimentalCoroutinesApi::class)
         fun flow(ticks: Flow<Unit>): Flow<Map<String, SatelliteSnapshot>> =
@@ -287,17 +285,20 @@ class SatelliteSnapshotSources
                     activeBitmap = ack?.activeBitmap ?: -1,
                 )
             val indices = slots.values.map { it.controllerIndex }.distinct()
+            val statsSummary = DoubleArray(SESSION_STATS_FIELDS)
+            val statsRecent = DoubleArray(BENCH_RECENT_CAP)
+            val recentCount = controllerRepo.readSessionStats(handle, statsSummary, statsRecent)
             return SatelliteSnapshot(
                 live = state == SatelliteSessionState.Live,
                 slots = slots,
                 telemetry = telemetry,
-                stats = parseSessionStats(json, controllerRepo.sessionStatsJson(handle)),
+                stats = sessionStatsFromNative(statsSummary, statsRecent, recentCount),
                 facts = facts,
                 packetsSent = controllerRepo.getSendCounter(handle),
                 closeReason = controllerRepo.getSessionCloseReason(handle),
                 slotSends = indices.associateWith { controllerRepo.getSlotSendCount(handle, it) },
                 slotMotion = indices.associateWith { controllerRepo.getSlotMotionCount(handle, it) },
-                messages = parseMessageCounts(json, controllerRepo.sessionMessageCountsJson(handle)),
+                messages = messageCountsFromNative(controllerRepo.sessionMessageCounts(handle)),
             )
         }
     }

@@ -3,8 +3,11 @@
 
 package com.tinkernorth.dish.ui.connections
 
+import com.tinkernorth.dish.core.net.isPrivateLanHost
+import com.tinkernorth.dish.core.net.parseHostPortInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,5 +64,20 @@ class HostAddressParserTest {
 
         val badUdp = parseSatelliteAddress("10.0.0.5", udpPortRaw = "0") as SatelliteAddressResult.Rejected
         assertTrue(badUdp.udpPortInvalid)
+    }
+
+    @Test
+    fun `unified host-port and LAN helpers reject malformed IPv4 octets and bracket garbage`() {
+        assertFalse(isPrivateLanHost("10.0.999.999"))
+        assertTrue(isPrivateLanHost("fd00::1"))
+        assertTrue(isPrivateLanHost("192.168.1.5"))
+        assertNull(parseHostPortInput("[::1]garbage"))
+        assertNull(parseHostPortInput("evil.com@192.168.1.5:9443"))
+        assertNull(parseHostPortInput("user@192.168.1.5"))
+        assertNull(parseHostPortInput("foo bar"))
+        assertEquals(HostPortResult.Rejected(HostPortProblem.HOST_INVALID), parseHostPort("evil.com@192.168.1.5:9443", 9443))
+        assertEquals(HostPortResult.Rejected(HostPortProblem.HOST_INVALID), parseHostPort("foo bar", 9443))
+        assertEquals("fd00::1", parseHostPortInput("fd00::1")?.host)
+        assertEquals(9443, parseHostPortInput("[::1]:9443")?.explicitPort)
     }
 }

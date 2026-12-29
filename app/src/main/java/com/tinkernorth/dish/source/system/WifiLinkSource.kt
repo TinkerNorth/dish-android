@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import com.tinkernorth.dish.core.net.parseIpv4Octets
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.Inet4Address
 import javax.inject.Inject
@@ -74,7 +75,6 @@ fun wifiGenerationForStandard(standard: Int): WifiGeneration =
 
 private const val IPV4_BITS = 32
 private const val OCTET_BITS = 8
-private const val OCTET_MASK = 0xFF
 
 // Null when either side is not a dotted IPv4 literal (a hostname, an IPv6 address, no link).
 internal fun sameSubnet(
@@ -82,23 +82,16 @@ internal fun sameSubnet(
     prefixLength: Int,
     hostIp: String,
 ): Boolean? {
-    val phone = phoneIpv4?.let(::parseIpv4) ?: return null
-    val host = parseIpv4(hostIp) ?: return null
+    val phone = phoneIpv4?.let(::ipv4Bits) ?: return null
+    val host = ipv4Bits(hostIp) ?: return null
     if (prefixLength <= 0 || prefixLength > IPV4_BITS) return null
     val mask = if (prefixLength == IPV4_BITS) -1 else (-1 shl (IPV4_BITS - prefixLength))
     return (phone and mask) == (host and mask)
 }
 
-private fun parseIpv4(text: String): Int? {
-    val parts = text.trim().split('.')
-    if (parts.size != 4) return null
-    var value = 0
-    for (part in parts) {
-        val octet = part.toIntOrNull() ?: return null
-        if (octet < 0 || octet > OCTET_MASK) return null
-        value = (value shl OCTET_BITS) or octet
-    }
-    return value
+private fun ipv4Bits(text: String): Int? {
+    val octets = parseIpv4Octets(text.trim()) ?: return null
+    return (octets[0] shl (OCTET_BITS * 3)) or (octets[1] shl (OCTET_BITS * 2)) or (octets[2] shl OCTET_BITS) or octets[3]
 }
 
 /**

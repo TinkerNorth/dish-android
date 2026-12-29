@@ -66,4 +66,11 @@ class MoonlightUrlsTest {
         assertTrue(url.contains("rikeyid=42"))
         assertFalse(url.contains("appid="))
     }
+
+    @Test
+    fun `bare IPv6 hosts are bracketed in Moonlight HTTP and HTTPS URLs`() {
+        assertTrue(serverInfoHttp("fd00::5", 47989, "uid").startsWith("http://[fd00::5]:47989/serverinfo?"))
+        assertTrue(appList("fd00::5", 47984, "uid").startsWith("https://[fd00::5]:47984/applist?"))
+        assertTrue(cancel("fe80::1", 47984, "uid").startsWith("https://[fe80::1]:47984/cancel?"))
+    }
 }

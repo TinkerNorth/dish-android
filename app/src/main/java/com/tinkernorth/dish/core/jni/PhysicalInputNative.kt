@@ -148,7 +148,7 @@ class PhysicalInputNative
             vendorId: Int,
             productId: Int,
             claim: UsbInterfaceClaim,
-        ): Int = UsbDirectNative.attachUsbDevice(fd, vendorId, productId, claim)
+        ): Int = UsbDirectNative.attachUsbDevice(fd, vendorId, productId, claim.toNativeFields())
 
         fun detachUsbDevice(syntheticDeviceId: Int) {
             UsbDirectNative.detachUsbDevice(syntheticDeviceId)
@@ -243,26 +243,44 @@ class PhysicalInputNative
 
         fun getDeviceUrbErrorCount(deviceId: Int): Long = UsbDirectNative.getDeviceUrbErrorCount(deviceId)
 
-        fun deviceInfoJson(deviceId: Int): String = UsbDirectNative.deviceInfoJson(deviceId)
+        fun readDeviceInfo(
+            deviceId: Int,
+            intsOut4: IntArray,
+            stringsOut3: Array<String?>,
+        ): Boolean = UsbDirectNative.readDeviceInfo(deviceId, intsOut4, stringsOut3)
 
         fun lastWriteVerdict(deviceId: Int): LongArray = UsbDirectNative.lastWriteVerdict(deviceId)
 
         fun armReportCapture(deviceId: Int): Boolean = UsbDirectNative.armReportCapture(deviceId)
 
-        fun capturedReportsJson(deviceId: Int): String = UsbDirectNative.capturedReportsJson(deviceId)
+        fun readCapturedReports(
+            deviceId: Int,
+            reportsOut: Array<ByteArray?>,
+            agesOut: LongArray,
+        ): Int = UsbDirectNative.readCapturedReports(deviceId, reportsOut, agesOut)
 
-        fun deviceLatencyJson(deviceId: Int): String = UsbDirectNative.deviceLatencyJson(deviceId)
+        fun readDeviceLatency(
+            deviceId: Int,
+            out14: DoubleArray,
+        ): Boolean = UsbDirectNative.readDeviceLatency(deviceId, out14)
 
         // Opt-in latency benchmark (stage-1 USB-direct hot path + stage-2 heartbeat RTT).
         fun setHotPathBench(on: Boolean) = InstrumentationNative.setHotPathBench(on)
 
-        fun hotPathBenchJson(reset: Boolean): String = InstrumentationNative.hotPathBenchJson(reset)
+        fun readHotPathBench(
+            reset: Boolean,
+            summaryOut22: DoubleArray,
+            recentOut32: DoubleArray? = null,
+        ): Int = InstrumentationNative.readHotPathBench(reset, summaryOut22, recentOut32)
 
         fun setLatencyProbe(on: Boolean) = InstrumentationNative.setLatencyProbe(on)
 
         fun setInputInspection(on: Boolean) = InstrumentationNative.setInputInspection(on)
 
-        fun deviceStateJson(deviceId: Int): String = PhysicalSlotNative.deviceStateJson(deviceId)
+        fun readDeviceState(
+            deviceId: Int,
+            out27: IntArray,
+        ): Boolean = PhysicalSlotNative.readDeviceState(deviceId, out27)
 
         fun refreshDeviceStates() = InstrumentationNative.refreshDeviceStates()
     }

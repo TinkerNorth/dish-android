@@ -3,7 +3,9 @@
 
 package com.tinkernorth.dish.ui.connections
 
-import com.tinkernorth.dish.core.net.isIpv6Literal
+import com.tinkernorth.dish.core.net.AuthorityParseError
+import com.tinkernorth.dish.core.net.AuthorityParseResult
+import com.tinkernorth.dish.core.net.parseAuthorityHostPort
 
 private const val DEFAULT_SATELLITE_HTTPS_PORT = 9443
 private const val DEFAULT_SATELLITE_UDP_PORT = 9876
@@ -54,24 +56,30 @@ sealed interface SatelliteAddressResult {
 }
 
 /**
- * Unified single-field `host[:port]` parser (D-68).
- *
- * Accepts IPv4 literals, hostnames, bracketed IPv6 (`[fe80::1]`, `[fd00::1]:9443`), and bare IPv6
- * literals (`fd00::1`).
+ * Unified single-field `host[:port]` parser (D-68), delegating to [parseAuthorityHostPort].
  */
 fun parseHostPort(
     raw: String?,
     defaultPort: Int,
-): HostPortResult {
-    val trimmed = raw?.trim().orEmpty()
-    if (trimmed.isEmpty()) return HostPortResult.Rejected(HostPortProblem.HOST_MISSING)
-    return when {
-        trimmed.startsWith('[') -> parseBracketedIpv6(trimmed, defaultPort)
-        trimmed.count { it == ':' } > 1 -> parseBareIpv6(trimmed, defaultPort)
-        ':' in trimmed -> parseHostColonPort(trimmed)
-        else -> HostPortResult.Accepted(ParsedHostPort(trimmed, defaultPort, isIpv6 = false))
+): HostPortResult =
+    when (val parsed = parseAuthorityHostPort(raw)) {
+        is AuthorityParseResult.Accepted ->
+            HostPortResult.Accepted(
+                ParsedHostPort(
+                    host = parsed.value.host,
+                    port = parsed.value.explicitPort ?: defaultPort,
+                    isIpv6 = parsed.value.isIpv6,
+                ),
+            )
+        is AuthorityParseResult.Rejected ->
+            HostPortResult.Rejected(
+                when (parsed.error) {
+                    AuthorityParseError.HOST_MISSING -> HostPortProblem.HOST_MISSING
+                    AuthorityParseError.HOST_INVALID -> HostPortProblem.HOST_INVALID
+                    AuthorityParseError.PORT_INVALID -> HostPortProblem.PORT_INVALID
+                },
+            )
     }
-}
 
 fun parseSatelliteAddress(
     hostPortRaw: String?,
@@ -100,54 +108,4 @@ fun parseSatelliteAddress(
     )
 }
 
-private fun parseBracketedIpv6(
-    trimmed: String,
-    defaultPort: Int,
-): HostPortResult {
-    val closeIdx = trimmed.indexOf(']')
-    if (closeIdx <= 1) return HostPortResult.Rejected(HostPortProblem.HOST_INVALID)
-    val inner = trimmed.substring(1, closeIdx).trim()
-    if (!isIpv6Literal(inner)) return HostPortResult.Rejected(HostPortProblem.HOST_INVALID)
-    val tail = trimmed.substring(closeIdx + 1).trim()
-    return parseBracketTail(inner, tail, defaultPort)
-}
-
-private fun parseBracketTail(
-    host: String,
-    tail: String,
-    defaultPort: Int,
-): HostPortResult {
-    if (tail.isEmpty()) return HostPortResult.Accepted(ParsedHostPort(host, defaultPort, isIpv6 = true))
-    if (!tail.startsWith(':')) return HostPortResult.Rejected(HostPortProblem.HOST_INVALID)
-    val port = parseValidPort(tail.substring(1))
-    return if (port == null) {
-        HostPortResult.Rejected(HostPortProblem.PORT_INVALID)
-    } else {
-        HostPortResult.Accepted(ParsedHostPort(host, port, isIpv6 = true))
-    }
-}
-
-private fun parseBareIpv6(
-    trimmed: String,
-    defaultPort: Int,
-): HostPortResult =
-    if (isIpv6Literal(trimmed)) {
-        HostPortResult.Accepted(ParsedHostPort(trimmed, defaultPort, isIpv6 = true))
-    } else {
-        HostPortResult.Rejected(HostPortProblem.HOST_INVALID)
-    }
-
-private fun parseHostColonPort(trimmed: String): HostPortResult {
-    val host = trimmed.substringBefore(':').trim()
-    val port = parseValidPort(trimmed.substringAfter(':'))
-    return when {
-        host.isEmpty() -> HostPortResult.Rejected(HostPortProblem.HOST_MISSING)
-        port == null -> HostPortResult.Rejected(HostPortProblem.PORT_INVALID)
-        else -> HostPortResult.Accepted(ParsedHostPort(host, port, isIpv6 = false))
-    }
-}
-
-private fun parseValidPort(raw: String?): Int? {
-    val parsed = raw?.trim()?.toIntOrNull() ?: return null
-    return if (parsed in MIN_VALID_PORT..MAX_VALID_PORT) parsed else null
-}
+private fun parseValidPort(raw: String?): Int? = raw?.trim()?.toIntOrNull()?.takeIf { it in MIN_VALID_PORT..MAX_VALID_PORT }

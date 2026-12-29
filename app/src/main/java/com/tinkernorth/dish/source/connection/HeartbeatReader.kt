@@ -5,11 +5,6 @@ package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.core.jni.ControllerRepository
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,19 +17,13 @@ data class HeartbeatCount(
     val answered: Long,
 )
 
-private fun JsonObject.tally(name: String): Long? = runCatching { this[name]?.jsonPrimitive?.long }.getOrNull()
-
-// The two tallies out of a native session's statistics. A session that is gone answers with
-// nothing to parse, which is no count.
-internal fun heartbeatCountOf(
-    json: Json,
+// The two tallies out of a native session's statistics array. A closed session answers -1.
+internal fun heartbeatCountFromStats(
     session: Int,
-    raw: String,
+    summary: DoubleArray,
 ): HeartbeatCount? {
-    val stats = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
-    val sent = stats.tally("pings") ?: return null
-    val answered = stats.tally("acks") ?: return null
-    return HeartbeatCount(session, sent, answered)
+    if (summary.size < SESSION_STATS_FIELDS) return null
+    return HeartbeatCount(session, sent = summary[PINGS_INDEX].toLong(), answered = summary[ACKS_INDEX].toLong())
 }
 
 // The heartbeat tallies of the Satellite links some slots stream to, by connection id. The native
@@ -47,7 +36,6 @@ class HeartbeatReader
         private val hub: ConnectionCoordinator,
         private val satellite: SatelliteConnectionManager,
         private val controllers: ControllerRepository,
-        private val json: Json,
     ) {
         fun countsFor(slotIds: Set<String>): Map<String, HeartbeatCount> {
             val bindings = hub.bindings.value
@@ -57,7 +45,13 @@ class HeartbeatReader
 
         private fun countOf(connectionId: String): Pair<String, HeartbeatCount>? {
             val session = satellite.get(connectionId) ?: return null
-            val count = heartbeatCountOf(json, session.handle, controllers.sessionStatsJson(session.handle)) ?: return null
+            val summary = DoubleArray(SESSION_STATS_FIELDS)
+            if (controllers.readSessionStats(session.handle, summary, null) < 0) return null
+            val count = heartbeatCountFromStats(session.handle, summary) ?: return null
             return connectionId to count
         }
     }
+
+private const val SESSION_STATS_FIELDS = 10
+private const val PINGS_INDEX = 7
+private const val ACKS_INDEX = 8

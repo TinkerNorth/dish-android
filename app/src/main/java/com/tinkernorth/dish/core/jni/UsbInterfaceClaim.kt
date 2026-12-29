@@ -7,10 +7,8 @@ package com.tinkernorth.dish.core.jni
  * claimed, its interrupt endpoints, and the class triple usb_parsers.cpp classifies the
  * pad by.
  *
- * Read field by field from satellite_jni.cpp (attachUsbDevice), so the field names are
- * part of the JNI contract: proguard-rules.pro keeps them, and a rename here must be
- * mirrored there. [endpointOut] is 0 for a pad with no OUT endpoint. [receiverSlot] is one
- * slot of a wireless receiver, claimed to listen for the controller paired to it.
+ * [endpointOut] is 0 for a pad with no OUT endpoint. [receiverSlot] is one slot of a
+ * wireless receiver, claimed to listen for the controller paired to it.
  */
 data class UsbInterfaceClaim(
     val interfaceNumber: Int,
@@ -21,4 +19,17 @@ data class UsbInterfaceClaim(
     val interfaceSubclass: Int,
     val interfaceProtocol: Int,
     val receiverSlot: Boolean,
-)
+) {
+    // Packed field order mirrored by UsbDirectNative_attachUsbDevice in physical_usb_jni.cpp.
+    internal fun toNativeFields(): IntArray =
+        intArrayOf(
+            interfaceNumber,
+            endpointIn,
+            endpointInMaxPacket,
+            endpointOut,
+            interfaceClass,
+            interfaceSubclass,
+            interfaceProtocol,
+            if (receiverSlot) 1 else 0,
+        )
+}

@@ -351,37 +351,37 @@ TEST_F(Slots, TheInspectorSeesMotionAndTouchOnlyWhileItIsOpen) {
     nu.gyroX = 1234;
     nu.touchValid = true;
     nu.touch0Active = true;
-    char closedView[512];
-    char openView[512];
+    int32_t closedView[gamepad::kDeviceStateFields]{};
+    int32_t openView[gamepad::kDeviceStateFields]{};
     slots->prewarmDevice(1);
     slots->applyUsbReport(1, nu);
-    ASSERT_GT(slots->formatDeviceState(1, closedView, sizeof(closedView)), 0u);
+    ASSERT_TRUE(slots->readDeviceState(1, closedView));
     slots->setInspecting(true);
     slots->applyUsbReport(1, nu);
-    ASSERT_GT(slots->formatDeviceState(1, openView, sizeof(openView)), 0u);
-    EXPECT_NE(std::string(closedView).find("\"gx\":0,"), std::string::npos) << closedView;
-    EXPECT_NE(std::string(openView).find("\"gx\":1234,"), std::string::npos) << openView;
-    EXPECT_EQ(slots->formatDeviceState(99, openView, sizeof(openView)), 0u);
+    ASSERT_TRUE(slots->readDeviceState(1, openView));
+    EXPECT_EQ(closedView[8], 0);
+    EXPECT_EQ(openView[8], 1234);
+    EXPECT_FALSE(slots->readDeviceState(99, openView));
 }
 
 TEST_F(Slots, ARefreshShowsEachPadsStateWithoutOpeningTheInspector) {
     gamepad::DeviceState nu{};
     nu.wButtons = 0x1000;
-    char view[gamepad::kDeviceStateJsonCap];
+    int32_t view[gamepad::kDeviceStateFields]{};
     slots->prewarmDevice(1);
     slots->applyUsbReport(1, nu);
     slots->refreshMirrors();
-    ASSERT_GT(slots->formatDeviceState(1, view, sizeof(view)), 0u);
-    EXPECT_NE(std::string(view).find("\"buttons\":4096,"), std::string::npos) << view;
+    ASSERT_TRUE(slots->readDeviceState(1, view));
+    EXPECT_EQ(view[0], 4096);
 }
 
 TEST_F(Slots, TheInspectorSeesTheExtendedButtonsWord) {
-    char view[gamepad::kDeviceStateJsonCap];
+    int32_t view[gamepad::kDeviceStateFields]{};
     slots->prewarmDevice(1);
     slots->setInspecting(true);
     slots->applyUsbReport(1, extendedButtons(dish_wire::EXT_BUTTON_MISC1));
-    ASSERT_GT(slots->formatDeviceState(1, view, sizeof(view)), 0u);
-    EXPECT_NE(std::string(view).find("\"extButtons\":16,"), std::string::npos) << view;
+    ASSERT_TRUE(slots->readDeviceState(1, view));
+    EXPECT_EQ(view[24], 16);
 }
 
 TEST_F(Slots, TheInspectorSeesThePointersRightButtonAndWheel) {
@@ -389,31 +389,29 @@ TEST_F(Slots, TheInspectorSeesThePointersRightButtonAndWheel) {
     nu.touchValid = true;
     nu.touchRightDown = true;
     nu.touchScrollV = gamepad::kWheelNotch;
-    char view[gamepad::kDeviceStateJsonCap];
+    int32_t view[gamepad::kDeviceStateFields]{};
     slots->prewarmDevice(1);
     slots->setInspecting(true);
     slots->applyUsbReport(1, nu);
-    ASSERT_GT(slots->formatDeviceState(1, view, sizeof(view)), 0u);
-    EXPECT_NE(std::string(view).find("\"rightClick\":true,"), std::string::npos) << view;
-    EXPECT_NE(std::string(view).find("\"wheel\":120}"), std::string::npos) << view;
+    ASSERT_TRUE(slots->readDeviceState(1, view));
+    EXPECT_EQ(view[25], 1);
+    EXPECT_EQ(view[26], 120);
 }
 
 TEST_F(Slots, OnlyAGamepadReportClosesTheStage1BenchWindow) {
     slots->bindSatellite(1, handle, 0);
     hotpath::setEnabled(true);
-    hotpath::statsJson(true);
+    static_cast<void>(hotpath::readBenchStats(true));
     hotpath::markInputRead(1);
     slots->applyUsbMotion(1, dish_send::MotionSample{{1, 2, 3}, {4, 5, 6}, 7});
     session->flushTx();
-    const std::string afterMotion = hotpath::statsJson(false);
+    const uint32_t afterMotion = hotpath::readBenchStats(false).stage1.n;
     slots->applyUsbReport(1, buttons(0x0001));
     session->flushTx();
-    const std::string afterGamepad = hotpath::statsJson(true);
+    const uint32_t afterGamepad = hotpath::readBenchStats(true).stage1.n;
     hotpath::setEnabled(false);
-    EXPECT_NE(afterMotion.find("\"stage1_hotpath_us\":{\"n\":0}"), std::string::npos)
-        << afterMotion;
-    EXPECT_NE(afterGamepad.find("\"stage1_hotpath_us\":{\"n\":1,"), std::string::npos)
-        << afterGamepad;
+    EXPECT_EQ(afterMotion, 0u);
+    EXPECT_EQ(afterGamepad, 1u);
 }
 
 TEST_F(Slots, AReportForADeviceTheTableDoesNotKnowIsDropped) {
@@ -427,8 +425,8 @@ TEST_F(Slots, AReportForADeviceTheTableDoesNotKnowIsDropped) {
         slots->applyFrameworkKey(7, 23 /* KEYCODE_DPAD_CENTER */, gamepad::KEY_ACTION_DOWN));
     EXPECT_FALSE(slots->applyFrameworkKey(7, kAndroidKeycodeVolumeUp, gamepad::KEY_ACTION_DOWN));
     EXPECT_EQ(slots->frameworkEventCount(7), 0u);
-    char view[512];
-    EXPECT_EQ(slots->formatDeviceState(7, view, sizeof(view)), 0u);
+    int32_t view[gamepad::kDeviceStateFields]{};
+    EXPECT_FALSE(slots->readDeviceState(7, view));
     EXPECT_TRUE(sentBytes().empty());
 }
 

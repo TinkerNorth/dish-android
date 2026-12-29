@@ -23,6 +23,8 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URI
+import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -212,13 +214,38 @@ class MoonlightHttp11ClientTest {
     }
 
     @Test
-    fun `a body cut short keeps the real status and returns what arrived`() {
+    fun `a body cut short before Content-Length fails closed as unreachable`() {
         val url = host { it.send("HTTP/1.1 200 OK\r\nContent-Length: 64\r\n\r\nonly-this-much") }
 
         val reply = client().get(url)
 
-        assertEquals(200, reply.status)
-        assertEquals("only-this-much", reply.body)
+        assertEquals(0, reply.status)
+        assertTrue(reply.unreachable)
+    }
+
+    @Test
+    fun `malformed chunk size, truncated chunk, and missing chunk CRLF fail closed`() {
+        val badSize = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nZZ\r\n") }
+        assertEquals(0, client().get(badSize).status)
+        server.close()
+
+        val truncatedChunk = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhi") }
+        assertEquals(0, client().get(truncatedChunk).status)
+        server.close()
+
+        val missingCrlf = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nokBAD\r\n0\r\n\r\n") }
+        assertEquals(0, client().get(missingCrlf).status)
+        server.close()
+    }
+
+    @Test
+    fun `tls client defaults omitted port to 443 rather than 80`() {
+        val plain = client()
+        val tls = MoonlightHttp11Client(TIMEOUT, TIMEOUT) { socket, _, _ -> socket }
+        assertEquals(80, plain.defaultPort)
+        assertEquals(443, tls.defaultPort)
+        assertTrue(tls.head(URI("https://10.0.0.2/pair"), "10.0.0.2", 443).contains("Host: 10.0.0.2\r\n"))
+        assertTrue(tls.head(URI("https://10.0.0.2:80/pair"), "10.0.0.2", 80).contains("Host: 10.0.0.2:80\r\n"))
     }
 
     @Test
@@ -459,6 +486,32 @@ class MoonlightHttp11ClientTest {
         val r5 = client().getBytes(exactBoundary, maxBodyBytes = 16)
         assertEquals(200, r5.status)
         assertEquals(16, r5.bytes.size)
+    }
+
+    @Test
+    fun `rejects signed chunk sizes and unbounded chunk trailers, and matches headers locale-independently`() {
+        val signedSize = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+5\r\nhello\r\n0\r\n\r\n") }
+        assertEquals(0, client().get(signedSize).status)
+        server.close()
+
+        val floodTrailers =
+            host {
+                val trailers = "X-Pad: a\r\n".repeat(70)
+                it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n$trailers\r\n")
+            }
+        assertEquals(0, client().get(floodTrailers).status)
+        server.close()
+
+        val previousLocale = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+        try {
+            val turkishChunked = host { it.send("HTTP/1.1 200 OK\r\nTRANSFER-ENCODING: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n") }
+            val reply = client().get(turkishChunked)
+            assertEquals(200, reply.status)
+            assertEquals("ok", reply.body)
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
     }
 
     private companion object {

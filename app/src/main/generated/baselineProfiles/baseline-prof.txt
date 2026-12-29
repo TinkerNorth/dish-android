@@ -20639,8 +20639,6 @@ PLcom/tinkernorth/dish/composer/HostLiveTelemetry;->getRetryAtMs()Ljava/lang/Lon
 HSPLcom/tinkernorth/dish/composer/HostLiveTelemetry;->getRttMs()Ljava/lang/Long;
 Lcom/tinkernorth/dish/composer/HostTelemetryStore;
 HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;-><clinit>()V
-HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;-><init>(Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/core/jni/ControllerRepository;Lkotlinx/serialization/json/Json;Lkotlinx/coroutines/CoroutineScope;)V
-HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;-><init>(Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/core/jni/ControllerRepository;Lkotlinx/serialization/json/Json;Lkotlinx/coroutines/CoroutineScope;Lkotlinx/coroutines/CoroutineDispatcher;J)V
 HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;->access$getPollIntervalMs$p(Lcom/tinkernorth/dish/composer/HostTelemetryStore;)J
 HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;->access$hasAnyLiveSession(Lcom/tinkernorth/dish/composer/HostTelemetryStore;Lcom/tinkernorth/dish/composer/HostTopologySnapshot;)Z
 HSPLcom/tinkernorth/dish/composer/HostTelemetryStore;->access$rttTickerFor(Lcom/tinkernorth/dish/composer/HostTelemetryStore;Z)Lkotlinx/coroutines/flow/Flow;
@@ -21883,7 +21881,6 @@ HSPLcom/tinkernorth/dish/core/input/UsbIdentityKt;->vidPidKey(II)I
 Lcom/tinkernorth/dish/core/jni/ControllerRepository;
 HSPLcom/tinkernorth/dish/core/jni/ControllerRepository;-><clinit>()V
 HSPLcom/tinkernorth/dish/core/jni/ControllerRepository;-><init>()V
-HSPLcom/tinkernorth/dish/core/jni/ControllerRepository;->sessionStatsJson(I)Ljava/lang/String;
 Lcom/tinkernorth/dish/core/jni/ControllerRepository$Companion;
 HSPLcom/tinkernorth/dish/core/jni/ControllerRepository$Companion;-><init>()V
 HSPLcom/tinkernorth/dish/core/jni/ControllerRepository$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -22074,7 +22071,6 @@ HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->access$getDiscoveryMutex$p(
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->access$getHttp$p(Lcom/tinkernorth/dish/core/net/DiscoveryGateway;)Lcom/tinkernorth/dish/core/net/SatelliteHttpClient;
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->access$getMdns$p(Lcom/tinkernorth/dish/core/net/DiscoveryGateway;)Lcom/tinkernorth/dish/source/connection/MdnsDiscovery;
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->catalog(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway;->discoverServers(IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 PLcom/tinkernorth/dish/core/net/DiscoveryGateway;->serverCapabilities(Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 Lcom/tinkernorth/dish/core/net/DiscoveryGateway$Companion;
 HSPLcom/tinkernorth/dish/core/net/DiscoveryGateway$Companion;-><init>()V
@@ -22122,15 +22118,6 @@ HSPLcom/tinkernorth/dish/core/net/DishProtocolCompat;-><init>(Ljava/lang/String;
 Lcom/tinkernorth/dish/core/net/DishProtocolKt;
 HSPLcom/tinkernorth/dish/core/net/DishProtocolKt;->dishProtocolCompatFor$default(Ljava/lang/Integer;IIILjava/lang/Object;)Lcom/tinkernorth/dish/core/net/DishProtocolCompat;
 HSPLcom/tinkernorth/dish/core/net/DishProtocolKt;->dishProtocolCompatFor(Ljava/lang/Integer;II)Lcom/tinkernorth/dish/core/net/DishProtocolCompat;
-Lcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;
-HSPLcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;-><init>()V
-HSPLcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;->discover(II)Ljava/lang/String;
-HSPLcom/tinkernorth/dish/core/net/JniSatelliteBroadcastDiscovery;->resetCancellation()V
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt;-><clinit>()V
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt;->json$lambda$0(Lkotlinx/serialization/json/JsonBuilder;)Lkotlin/Unit;
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt;->parseServers(Ljava/lang/String;)Ljava/util/List;
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt$$ExternalSyntheticLambda0;-><init>()V
-PLcom/tinkernorth/dish/core/net/NetworkUtilsKt$$ExternalSyntheticLambda0;->invoke(Ljava/lang/Object;)Ljava/lang/Object;
 Lcom/tinkernorth/dish/core/net/PinPolicy;
 Lcom/tinkernorth/dish/core/net/PinPolicy$Standard;
 HSPLcom/tinkernorth/dish/core/net/PinPolicy$Standard;-><clinit>()V
@@ -23326,11 +23313,8 @@ HSPLcom/tinkernorth/dish/source/connection/HeartbeatCount;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/connection/HeartbeatCount;-><init>(IJJ)V
 Lcom/tinkernorth/dish/source/connection/HeartbeatReader;
 HSPLcom/tinkernorth/dish/source/connection/HeartbeatReader;-><clinit>()V
-HSPLcom/tinkernorth/dish/source/connection/HeartbeatReader;-><init>(Lcom/tinkernorth/dish/composer/ConnectionCoordinator;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/core/jni/ControllerRepository;Lkotlinx/serialization/json/Json;)V
 HSPLcom/tinkernorth/dish/source/connection/HeartbeatReader;->countOf(Ljava/lang/String;)Lkotlin/Pair;
 HSPLcom/tinkernorth/dish/source/connection/HeartbeatReader;->countsFor(Ljava/util/Set;)Ljava/util/Map;
-Lcom/tinkernorth/dish/source/connection/HeartbeatReaderKt;
-HSPLcom/tinkernorth/dish/source/connection/HeartbeatReaderKt;->heartbeatCountOf(Lkotlinx/serialization/json/Json;ILjava/lang/String;)Lcom/tinkernorth/dish/source/connection/HeartbeatCount;
 Lcom/tinkernorth/dish/source/connection/MdnsDiscovery;
 HSPLcom/tinkernorth/dish/source/connection/MdnsDiscovery;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/connection/MdnsDiscovery;-><init>(Landroid/content/Context;Lkotlinx/coroutines/CoroutineDispatcher;)V

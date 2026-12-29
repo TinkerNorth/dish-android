@@ -3,7 +3,7 @@
 package com.tinkernorth.dish.source.connection
 
 import android.util.Log
-import com.tinkernorth.dish.core.jni.SessionNative
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.stableKey
@@ -13,47 +13,166 @@ import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.LanDiscoverySource
 import com.tinkernorth.dish.core.net.SatelliteHttpClient
 import com.tinkernorth.dish.core.net.ScreenRoute
-import com.tinkernorth.dish.core.net.parseServers
 import com.tinkernorth.dish.di.IoDispatcher
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-internal interface SatelliteBroadcastDiscovery {
-    fun resetCancellation()
+private const val MAX_BEACON_BYTES = 2048
+private const val DISCOVERY_POLL_MS = 100
+private const val NS_PER_MS = 1_000_000L
+private const val MAX_UDP_PORT = 65_535
+private const val DEFAULT_UDP_PORT = 9876
+private const val DEFAULT_HTTPS_PORT = 9443
 
-    fun cancel()
+private val beaconJson = Json { ignoreUnknownKeys = true }
 
-    fun discover(
-        port: Int,
-        timeoutMs: Int,
-    ): String
+@Serializable
+private data class RawSatelliteBeacon(
+    val service: String = "",
+    val name: String = "",
+    val udpPort: Int = DEFAULT_UDP_PORT,
+    val pairPort: Int = DEFAULT_HTTPS_PORT,
+    val httpPort: Int = DEFAULT_HTTPS_PORT,
+    val machineId: String = "",
+    val macAddress: String = "",
+)
+
+internal fun decodeSatelliteBeacon(
+    payload: String,
+    senderIp: String,
+): DiscoveredServer? {
+    if (senderIp.isEmpty()) return null
+    val raw = runCatching { beaconJson.decodeFromString<RawSatelliteBeacon>(payload.trimEnd('\u0000')) }.getOrNull()
+    if (raw == null || raw.service != "satellite" || raw.name.isEmpty()) return null
+    return DiscoveredServer(
+        name = raw.name,
+        ip = senderIp,
+        udpPort = raw.udpPort,
+        pairPort = raw.pairPort,
+        httpPort = raw.httpPort,
+        machineId = raw.machineId,
+        macAddress = raw.macAddress,
+        source = DiscoverySource.BROADCAST,
+    )
 }
 
-private class JniSatelliteBroadcastDiscovery : SatelliteBroadcastDiscovery {
-    override fun resetCancellation() {
-        SessionNative.resetDiscoveryCancel()
-    }
-
-    override fun cancel() {
-        SessionNative.cancelDiscovery()
-    }
-
-    override fun discover(
+internal interface SatelliteBroadcastDiscovery {
+    suspend fun discover(
         port: Int,
         timeoutMs: Int,
-    ): String = SessionNative.discoverServers(port, timeoutMs)
+    ): List<DiscoveredServer>
+}
+
+internal class UdpSatelliteBroadcastDiscovery(
+    private val onSocketBound: ((Int) -> Unit)? = null,
+) : SatelliteBroadcastDiscovery {
+    override suspend fun discover(
+        port: Int,
+        timeoutMs: Int,
+    ): List<DiscoveredServer> {
+        if (port !in 0..MAX_UDP_PORT || timeoutMs <= 0) return emptyList()
+        val socket = openDiscoverySocket(port) ?: return emptyList()
+        onSocketBound?.invoke(socket.localPort)
+        // A child Job completes immediately on caller cancellation (unlike parent invokeOnCompletion),
+        // closing the socket from the cancelling thread so blocking socket.receive() unblocks at once.
+        val cancelWatch = Job(currentCoroutineContext().job)
+        cancelWatch.invokeOnCompletion { cause -> if (cause != null) closeQuietly(socket) }
+        try {
+            val results = receiveBeacons(socket, timeoutMs)
+            currentCoroutineContext().ensureActive()
+            return results
+        } finally {
+            cancelWatch.complete()
+            closeQuietly(socket)
+        }
+    }
+
+    private fun openDiscoverySocket(port: Int): DatagramSocket? =
+        try {
+            DatagramSocket(null).apply {
+                reuseAddress = true
+                bind(InetSocketAddress(port))
+                soTimeout = DISCOVERY_POLL_MS
+            }
+        } catch (_: IOException) {
+            null
+        }
+
+    private suspend fun receiveBeacons(
+        socket: DatagramSocket,
+        timeoutMs: Int,
+    ): List<DiscoveredServer> {
+        val deadlineNs = System.nanoTime() + timeoutMs.coerceAtLeast(0).toLong() * NS_PER_MS
+        val buf = ByteArray(MAX_BEACON_BYTES)
+        val packet = DatagramPacket(buf, buf.size)
+        val seenIps = LinkedHashSet<String>()
+        val results = mutableListOf<DiscoveredServer>()
+        while (currentCoroutineContext().isActive && deadlineNs - System.nanoTime() > 0L) {
+            packet.length = buf.size
+            val received = receivePacket(socket, packet)
+            if (received == ReceiveResult.CLOSED) break
+            if (received == ReceiveResult.PACKET) {
+                recordBeacon(packet, seenIps, results)
+            }
+        }
+        return results
+    }
+
+    private fun recordBeacon(
+        packet: DatagramPacket,
+        seenIps: MutableSet<String>,
+        results: MutableList<DiscoveredServer>,
+    ) {
+        val senderIp = packet.address?.hostAddress.orEmpty()
+        if (senderIp.isEmpty() || senderIp in seenIps) return
+        val text = String(packet.data, packet.offset, packet.length, Charsets.UTF_8)
+        val server = decodeSatelliteBeacon(text, senderIp) ?: return
+        if (seenIps.add(senderIp)) results += server
+    }
+
+    private fun receivePacket(
+        socket: DatagramSocket,
+        packet: DatagramPacket,
+    ): ReceiveResult =
+        try {
+            socket.receive(packet)
+            ReceiveResult.PACKET
+        } catch (_: SocketTimeoutException) {
+            ReceiveResult.TIMEOUT
+        } catch (_: SocketException) {
+            ReceiveResult.CLOSED
+        } catch (_: IOException) {
+            ReceiveResult.CLOSED
+        }
+
+    private fun closeQuietly(socket: DatagramSocket) {
+        bestEffort(socket::close)
+    }
+
+    private enum class ReceiveResult {
+        PACKET,
+        TIMEOUT,
+        CLOSED,
+    }
 }
 
 @Singleton
@@ -69,9 +188,9 @@ class DiscoveryGateway
             mdns: LanDiscoverySource,
             http: SatelliteHttpClient,
             @IoDispatcher ioDispatcher: CoroutineDispatcher,
-        ) : this(mdns, http, ioDispatcher, JniSatelliteBroadcastDiscovery())
+        ) : this(mdns, http, ioDispatcher, UdpSatelliteBroadcastDiscovery())
 
-        // Guards ONLY the native+mDNS discovery single-flight. Per-host HTTP is deliberately
+        // Guards ONLY the broadcast+mDNS discovery single-flight. Per-host HTTP is deliberately
         // left off this lock: a hung satellite must not block HTTP to a healthy one.
         private val discoveryMutex = Mutex()
 
@@ -82,46 +201,17 @@ class DiscoveryGateway
             withContext(ioDispatcher) {
                 discoveryMutex.withLock {
                     coroutineScope {
-                        val cancelled = AtomicBoolean(false)
-                        val finished = AtomicBoolean(false)
-                        broadcastDiscovery.resetCancellation()
-                        val watcher =
-                            launch(start = CoroutineStart.UNDISPATCHED) {
-                                suspendCancellableCoroutine<Unit> { cont ->
-                                    cont.invokeOnCancellation {
-                                        if (!finished.get()) {
-                                            cancelled.set(true)
-                                            broadcastDiscovery.cancel()
-                                        }
-                                    }
-                                }
-                            }
-                        try {
-                            if (cancelled.get() || !isActive) {
-                                throw CancellationException("Discovery cancelled")
-                            }
-                            val broadcast =
-                                async {
-                                    if (cancelled.get() || !isActive) {
-                                        emptyList()
-                                    } else {
-                                        parseServers(broadcastDiscovery.discover(port, timeoutMs))
-                                    }
-                                }
-                            val viaMdns = async { mdns.discover(timeoutMs) }
-                            val broadcastList = broadcast.await()
-                            val mdnsList = viaMdns.await()
-                            val merged = mergeDiscovered(broadcastList, mdnsList)
-                            Log.i(
-                                TAG,
-                                "discovery scan: broadcast=${broadcastList.size} " +
-                                    "mdns=${mdnsList.size} merged=${merged.size}",
-                            )
-                            merged
-                        } finally {
-                            finished.set(true)
-                            watcher.cancel()
-                        }
+                        val broadcast = async { broadcastDiscovery.discover(port, timeoutMs) }
+                        val viaMdns = async { mdns.discover(timeoutMs) }
+                        val broadcastList = broadcast.await()
+                        val mdnsList = viaMdns.await()
+                        val merged = mergeDiscovered(broadcastList, mdnsList)
+                        Log.i(
+                            TAG,
+                            "discovery scan: broadcast=${broadcastList.size} " +
+                                "mdns=${mdnsList.size} merged=${merged.size}",
+                        )
+                        merged
                     }
                 }
             }

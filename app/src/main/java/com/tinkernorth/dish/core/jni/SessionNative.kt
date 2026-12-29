@@ -4,7 +4,7 @@ package com.tinkernorth.dish.core.jni
 
 /**
  * One encrypted UDP session to a satellite: the socket, its keys, the heartbeat that keeps
- * it alive and the acks that come back, plus beacon discovery of satellites on the LAN.
+ * it alive and the acks that come back.
  */
 object SessionNative {
     init {
@@ -66,19 +66,15 @@ object SessionNative {
     // notify until closeSocket stops it. A second call while it runs does nothing.
     external fun startReceive(handle: Int)
 
-    // One session's own RTT window plus ping/ack/missed tallies; empty for an unknown handle.
-    external fun sessionStatsJson(handle: Int): String
+    // Fills summaryOut10 = [n, min, p50, p90, p99, max, mean, pings, acks, missed] (us) and
+    // optionally copies up to 32 recent RTT samples (us, oldest first) into recentOut32.
+    // Returns recent count, or -1 for an unknown/closed handle.
+    external fun readSessionStats(
+        handle: Int,
+        summaryOut10: DoubleArray,
+        recentOut32: DoubleArray?,
+    ): Int
 
-    // {"sent":{...},"received":{...}} per wire message kind (message_tally.h); "" once closed.
-    external fun sessionMessageCountsJson(handle: Int): String
-
-    // BLOCKING. Call on Dispatchers.IO. Returns JSON array of beacon objects.
-    external fun discoverServers(
-        discPort: Int,
-        timeoutMs: Int,
-    ): String
-
-    external fun resetDiscoveryCancel()
-
-    external fun cancelDiscovery()
+    // 14 per-kind message tallies: sent[0..4] followed by received[5..13]; null once closed.
+    external fun sessionMessageCounts(handle: Int): LongArray?
 }

@@ -14,8 +14,13 @@ object InstrumentationNative {
     // stage-2 heartbeat RTT. Off by default; one relaxed atomic load when disabled.
     external fun setHotPathBench(on: Boolean)
 
-    // JSON snapshot of the benchmark window (microsecond percentiles). reset clears it.
-    external fun hotPathBenchJson(reset: Boolean): String
+    // Fills summaryOut22 = [enabled(0/1), stage1[0..6], urbGap[0..6], rtt[0..6]] (us) and copies
+    // up to 32 recent RTT samples (us, oldest first) into recentOut32. Returns recent count (or -1).
+    external fun readHotPathBench(
+        reset: Boolean,
+        summaryOut22: DoubleArray,
+        recentOut32: DoubleArray?,
+    ): Int
 
     // Heartbeat probe mode: densifies pings for RTT sampling while the diagnostics
     // latency panel is open; steady-state cadence resumes when off.
@@ -25,6 +30,6 @@ object InstrumentationNative {
     // snapshot state. Off costs one relaxed atomic load per report, like the bench markers.
     external fun setInputInspection(on: Boolean)
 
-    // Every pad's state into the mirror deviceStateJson reads, once, without opening the inspector.
+    // Every pad's state into the mirror readDeviceState reads, once, without opening the inspector.
     external fun refreshDeviceStates()
 }

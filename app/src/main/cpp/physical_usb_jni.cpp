@@ -9,6 +9,7 @@
 #include <jni.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -44,56 +45,6 @@ void bindPhysicalSlotBridge(JNIEnv* const env, const jint deviceId, const jstrin
     const std::string utf = dish_jni::textOf(env, connectionId);
     BridgeConnectionId id = bridgeConnectionIdOf(utf);
     dish_jni::slotTable().bindBridge(deviceId, std::move(id), kind, controllerIndex);
-}
-
-// The claim is a Kotlin UsbInterfaceClaim; its fields are read by name (proguard-rules.pro keeps
-// them). A missing field means the two sides disagree, which is a build defect, not a device
-// condition: the attach is refused rather than guessed at.
-struct ClaimFields {
-    jint interfaceNumber = -1;
-    jint epIn = 0;
-    jint epInMaxPacket = 0;
-    jint epOut = 0;
-    jint ifClass = 0;
-    jint ifSubclass = 0;
-    jint ifProtocol = 0;
-    jboolean receiverSlot = JNI_FALSE;
-};
-
-bool readClaimField(JNIEnv* env, jclass cls, jobject claim, const char* name, jint* out) {
-    jfieldID const id = env->GetFieldID(cls, name, "I");
-    if (id == nullptr) {
-        env->ExceptionClear();
-        dish_log::error("attachUsbDevice: UsbInterfaceClaim.%s missing", name);
-        return false;
-    }
-    *out = env->GetIntField(claim, id);
-    return true;
-}
-
-bool readClaimFlag(JNIEnv* env, jclass cls, jobject claim, const char* name, jboolean* out) {
-    jfieldID const id = env->GetFieldID(cls, name, "Z");
-    if (id == nullptr) {
-        env->ExceptionClear();
-        dish_log::error("attachUsbDevice: UsbInterfaceClaim.%s missing", name);
-        return false;
-    }
-    *out = env->GetBooleanField(claim, id);
-    return true;
-}
-
-bool readClaim(JNIEnv* env, jobject claim, ClaimFields* out) {
-    jclass const cls = env->GetObjectClass(claim);
-    const bool ok = readClaimField(env, cls, claim, "interfaceNumber", &out->interfaceNumber) &&
-                    readClaimField(env, cls, claim, "endpointIn", &out->epIn) &&
-                    readClaimField(env, cls, claim, "endpointInMaxPacket", &out->epInMaxPacket) &&
-                    readClaimField(env, cls, claim, "endpointOut", &out->epOut) &&
-                    readClaimField(env, cls, claim, "interfaceClass", &out->ifClass) &&
-                    readClaimField(env, cls, claim, "interfaceSubclass", &out->ifSubclass) &&
-                    readClaimField(env, cls, claim, "interfaceProtocol", &out->ifProtocol) &&
-                    readClaimFlag(env, cls, claim, "receiverSlot", &out->receiverSlot);
-    env->DeleteLocalRef(cls);
-    return ok;
 }
 
 } // namespace
@@ -212,12 +163,20 @@ Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_readDesktopPadSnapshot(JNI
     return JNI_TRUE;
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_deviceStateJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    char buf[gamepad::kDeviceStateJsonCap];
-    const size_t n =
-        dish_jni::slotTable().formatDeviceState(static_cast<int32_t>(deviceId), buf, sizeof(buf));
-    return env->NewStringUTF(n > 0 ? buf : "");
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_readDeviceState(
+    JNIEnv* env, jobject, jint deviceId, jintArray out27) {
+    constexpr auto kFields = static_cast<jsize>(gamepad::kDeviceStateFields);
+    if (out27 == nullptr || env->GetArrayLength(out27) < kFields) return JNI_FALSE;
+    int32_t fields[gamepad::kDeviceStateFields];
+    if (!dish_jni::slotTable().readDeviceState(static_cast<int32_t>(deviceId), fields)) {
+        return JNI_FALSE;
+    }
+    env->SetIntArrayRegion(out27, 0, kFields, fields);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
 }
 
 JNIEXPORT jlong JNICALL
@@ -228,19 +187,23 @@ Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_getDeviceInputEventCount(J
 }
 
 JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_attachUsbDevice(
-    JNIEnv* env, jobject, jint fd, jint vid, jint pid, jobject claim) {
-    ClaimFields c{};
-    if (claim == nullptr || !readClaim(env, claim, &c)) return 0;
+    JNIEnv* env, jobject, jint fd, jint vid, jint pid, jintArray claimFields8) {
+    if (claimFields8 == nullptr || env->GetArrayLength(claimFields8) < 8) return 0;
+    jint c[8];
+    env->GetIntArrayRegion(claimFields8, 0, 8, c);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return 0;
+    }
     const int dupFd = dup(fd);
     if (dupFd < 0) {
         dish_log::error("attachUsbDevice: dup(%d) failed: %s", fd, std::strerror(errno));
         return 0;
     }
     const usbhost::AttachResult r = usbhost::attachDevice(
-        dupFd, dish_bits::low16(vid), dish_bits::low16(pid), c.interfaceNumber,
-        dish_bits::lowByte(c.epIn), dish_bits::low16(c.epInMaxPacket), dish_bits::lowByte(c.epOut),
-        dish_bits::lowByte(c.ifClass), dish_bits::lowByte(c.ifSubclass),
-        dish_bits::lowByte(c.ifProtocol), c.receiverSlot == JNI_TRUE);
+        dupFd, dish_bits::low16(vid), dish_bits::low16(pid), c[0], dish_bits::lowByte(c[1]),
+        dish_bits::low16(c[2]), dish_bits::lowByte(c[3]), dish_bits::lowByte(c[4]),
+        dish_bits::lowByte(c[5]), dish_bits::lowByte(c[6]), c[7] != 0);
     return r.ok ? static_cast<jint>(r.syntheticDeviceId) : 0;
 }
 
@@ -363,9 +326,44 @@ Java_com_tinkernorth_dish_core_jni_UsbDirectNative_isUsbPadLinked(JNIEnv*, jobje
     return usbhost::isPadLinked(static_cast<int32_t>(deviceId)) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_deviceInfoJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    return env->NewStringUTF(usbhost::deviceInfoJson(static_cast<int32_t>(deviceId)).c_str());
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readDeviceInfo(
+    JNIEnv* env, jobject, jint deviceId, jintArray intsOut4, jobjectArray stringsOut3) {
+    if (intsOut4 == nullptr || stringsOut3 == nullptr || env->GetArrayLength(intsOut4) < 4 ||
+        env->GetArrayLength(stringsOut3) < 3) {
+        return JNI_FALSE;
+    }
+    dish_usb::DeviceInfoSummary info;
+    if (!usbhost::readDeviceInfo(static_cast<int32_t>(deviceId), info)) return JNI_FALSE;
+    const jint ints[4] = {
+        static_cast<jint>(info.epInMaxPacket),
+        info.epOut != 0 ? 1 : 0,
+        static_cast<jint>(info.lastUrbStatus),
+        info.firmware.valid ? static_cast<jint>(info.firmware.featureVersion) : -1,
+    };
+    env->SetIntArrayRegion(intsOut4, 0, 4, ints);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    const char* const texts[3] = {
+        info.modelName.c_str(),
+        info.parserName.c_str(),
+        dish_usb::initKindName(info.init),
+    };
+    for (jsize i = 0; i < 3; ++i) {
+        jstring s = env->NewStringUTF(texts[i]);
+        if (s == nullptr) {
+            if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
+            return JNI_FALSE;
+        }
+        env->SetObjectArrayElement(stringsOut3, i, s);
+        env->DeleteLocalRef(s);
+        if (env->ExceptionCheck() != JNI_FALSE) {
+            env->ExceptionClear();
+            return JNI_FALSE;
+        }
+    }
+    return JNI_TRUE;
 }
 
 // {recorded, route, endpoint, reportId, ok, err, ageMs} of the pad's last output write.
@@ -391,14 +389,66 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_ar
     return usbhost::armReportCapture(static_cast<int32_t>(deviceId)) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_capturedReportsJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    return env->NewStringUTF(usbhost::capturedReportsJson(static_cast<int32_t>(deviceId)).c_str());
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readCapturedReports(
+    JNIEnv* env, jobject, jint deviceId, jobjectArray reportsOut, jlongArray agesOut) {
+    if (reportsOut == nullptr || agesOut == nullptr) return 0;
+    const jsize cap = std::min(env->GetArrayLength(reportsOut), env->GetArrayLength(agesOut));
+    if (cap <= 0) return 0;
+    dish_usb::CapturedReport reports[dish_usb::CAPTURE_REPORTS];
+    const size_t limit = std::min(static_cast<size_t>(cap), dish_usb::CAPTURE_REPORTS);
+    int64_t nowMs = 0;
+    const size_t n =
+        usbhost::readCapturedReports(static_cast<int32_t>(deviceId), reports, limit, nowMs);
+    if (n == 0) return 0;
+    jlong ages[dish_usb::CAPTURE_REPORTS];
+    size_t written = 0;
+    for (; written < n; ++written) {
+        ages[written] = static_cast<jlong>(nowMs - reports[written].atMs);
+        const auto len = static_cast<jsize>(reports[written].len);
+        jbyteArray arr = env->NewByteArray(len);
+        if (arr == nullptr) {
+            if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
+            break;
+        }
+        if (len > 0) {
+            env->SetByteArrayRegion(arr, 0, len,
+                                    reinterpret_cast<const jbyte*>(reports[written].bytes));
+            if (env->ExceptionCheck() != JNI_FALSE) {
+                env->DeleteLocalRef(arr);
+                env->ExceptionClear();
+                break;
+            }
+        }
+        env->SetObjectArrayElement(reportsOut, static_cast<jsize>(written), arr);
+        env->DeleteLocalRef(arr);
+        if (env->ExceptionCheck() != JNI_FALSE) {
+            env->ExceptionClear();
+            break;
+        }
+    }
+    if (written == 0) return 0;
+    env->SetLongArrayRegion(agesOut, 0, static_cast<jsize>(written), ages);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return 0;
+    }
+    return static_cast<jint>(written);
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_deviceLatencyJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    return env->NewStringUTF(hotpath::deviceLatencyJson(static_cast<int32_t>(deviceId)).c_str());
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readDeviceLatency(
+    JNIEnv* env, jobject, jint deviceId, jdoubleArray out14) {
+    if (out14 == nullptr || env->GetArrayLength(out14) < 14) return JNI_FALSE;
+    const hotpath::DeviceLatencySnapshot snap =
+        hotpath::readDeviceLatency(static_cast<int32_t>(deviceId));
+    jdouble values[14];
+    hotpath::packPercentile(snap.stage1, values);
+    hotpath::packPercentile(snap.urbGap, values + hotpath::kPercentileFields);
+    env->SetDoubleArrayRegion(out14, 0, 14, values);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
 }
 
 } // extern "C"

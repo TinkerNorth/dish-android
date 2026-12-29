@@ -367,36 +367,16 @@ TEST(UsbReportPipeline, BleOutputSchedulerDrivesLizardRefreshAndRumbleCadence) {
     EXPECT_EQ(waitAfterRefusal, 3000U);
 }
 
-TEST(UsbReportPipeline, FormatsDeviceInfoAndCapturedReportsJsonSafely) {
-    DeviceInfoSummary info;
-    info.modelName = "DualSense \"Edge\" \\ Test";
-    info.parserName = "DualSense protocol";
-    info.init = usbparsers::InitKind::STEAM_TRITON_QUIET;
-    info.epInMaxPacket = 64;
-    info.epOut = 0x03;
-    info.lastUrbStatus = -71;
-    info.firmware.valid = true;
-    info.firmware.featureVersion = 0x0221;
-
-    const std::string json = dish_usb::formatDeviceInfoJson(info);
-    EXPECT_EQ(json, R"({"model":"DualSense \"Edge\" \\ Test","parser":"DualSense protocol",)"
-                    R"("init":"Steam (2026) quiet mode","reportBytes":64,"endpointOut":true,)"
-                    R"("lastUrbStatus":-71,"firmware":"2.21"})");
-
-    CapturedReport reports[2]{};
-    reports[0].atMs = 1000;
-    reports[0].len = 3;
-    reports[0].bytes[0] = 0x01;
-    reports[0].bytes[1] = 0xAB;
-    reports[0].bytes[2] = 0x0F;
-    reports[1].atMs = 1025;
-    reports[1].len = 2;
-    reports[1].bytes[0] = 0xFF;
-    reports[1].bytes[1] = 0x00;
-
-    EXPECT_EQ(dish_usb::formatCapturedReportsJson(reports, 2, 1050),
-              R"([{"ageMs":50,"hex":"01ab0f"},{"ageMs":25,"hex":"ff00"}])");
-    EXPECT_EQ(dish_usb::formatCapturedReportsJson(reports, 0, 1050), "[]");
+TEST(UsbReportPipeline, MapsAllInitKindNames) {
+    EXPECT_STREQ(dish_usb::initKindName(usbparsers::InitKind::XBOX_ONE_POWERON),
+                 "Xbox One power-on");
+    EXPECT_STREQ(dish_usb::initKindName(usbparsers::InitKind::XBOX_ONE_S), "Xbox One S set-mode");
+    EXPECT_STREQ(dish_usb::initKindName(usbparsers::InitKind::SWITCH_PRO_HANDSHAKE),
+                 "Switch Pro handshake");
+    EXPECT_STREQ(dish_usb::initKindName(usbparsers::InitKind::STEAM_QUIET), "Steam quiet mode");
+    EXPECT_STREQ(dish_usb::initKindName(usbparsers::InitKind::STEAM_TRITON_QUIET),
+                 "Steam (2026) quiet mode");
+    EXPECT_STREQ(dish_usb::initKindName(usbparsers::InitKind::NONE), "");
 }
 
 TEST(UsbReportPipeline, ReceiverSlotTracksWirelessDisconnectAndReconnect) {
@@ -599,18 +579,6 @@ TEST(UsbReportPipeline, BleOutputAdapterNoOpsWhenCallbackUnset) {
     EXPECT_GT(ble.refresh(5000), 0U);
 }
 
-TEST(UsbReportPipeline, DeviceInfoJsonStripsControlCharacters) {
-    DeviceInfoSummary info;
-    info.modelName = std::string("Pad\x01\x1FName");
-    info.parserName = "Generic HID gamepad";
-    info.init = usbparsers::InitKind::NONE;
-    info.epInMaxPacket = 32;
-    info.epOut = 0;
-    info.lastUrbStatus = 0;
-    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("\"model\":\"PadName\""),
-              std::string::npos);
-}
-
 TEST(UsbReportPipeline, BatteryOnlyReportUpdatesChargeWithoutPublishingNeutralInput) {
     UsbDevice device;
     UsbReportPipeline pipeline;
@@ -630,27 +598,4 @@ TEST(UsbReportPipeline, BatteryOnlyReportUpdatesChargeWithoutPublishingNeutralIn
     EXPECT_EQ(rec.applyFrameCount, 0);
     EXPECT_EQ(rec.applyReportCount, 0);
     EXPECT_EQ(device.stats.urbCount.load(), 1U);
-}
-
-TEST(UsbReportPipeline, FormatsAllInitKindNamesAndOmitsInvalidFirmware) {
-    DeviceInfoSummary info;
-    info.modelName = "Plain Pad";
-    info.parserName = "Xbox One protocol";
-    info.init = usbparsers::InitKind::XBOX_ONE_POWERON;
-    info.epInMaxPacket = 64;
-    info.epOut = 0;
-    info.lastUrbStatus = 0;
-    info.firmware.valid = false;
-    EXPECT_EQ(dish_usb::formatDeviceInfoJson(info),
-              R"({"model":"Plain Pad","parser":"Xbox One protocol","init":"Xbox One power-on",)"
-              R"("reportBytes":64,"endpointOut":false,"lastUrbStatus":0})");
-
-    info.init = usbparsers::InitKind::XBOX_ONE_S;
-    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("Xbox One S set-mode"), std::string::npos);
-    info.init = usbparsers::InitKind::SWITCH_PRO_HANDSHAKE;
-    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("Switch Pro handshake"), std::string::npos);
-    info.init = usbparsers::InitKind::STEAM_QUIET;
-    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("Steam quiet mode"), std::string::npos);
-    info.init = usbparsers::InitKind::NONE;
-    EXPECT_NE(dish_usb::formatDeviceInfoJson(info).find("\"init\":\"\""), std::string::npos);
 }

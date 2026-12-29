@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.core.net.moonlight
 
+import java.util.Locale
+
 // Plaintext RTSP request formatting and response parsing for the Moonlight
 // stream setup handshake (Wolf protocols/rtsp.adoc, cross-checked against Wolf
 // src/moonlight-protocol/rtsp/parser.hpp). Requests are
@@ -53,9 +55,9 @@ internal data class Response(
      * here, never hardcode.
      */
     fun serverPort(): Int? {
-        val transport = options["Transport"] ?: return null
+        val transport = options[TRANSPORT] ?: return null
         val marker = "server_port="
-        val start = transport.indexOf(marker)
+        val start = transport.indexOf(marker, ignoreCase = true)
         if (start < 0) return null
         val digits = transport.substring(start + marker.length).takeWhile { it.isDigit() }
         return digits.toIntOrNull()
@@ -183,22 +185,32 @@ private class ParsedHeaders(
 )
 
 // CSeq is lifted out of the option map because callers match it against the request they
-// sent; everything else stays an option, in the order the host wrote it.
+// sent; everything else stays an option, keyed lowercase per RFC 2326 §4.2.
 private fun parseHeaders(lines: List<String>): ParsedHeaders {
     val options = LinkedHashMap<String, String>()
     var cseq = 0
     for (line in lines) {
         val idx = line.indexOf(':')
         if (idx <= 0) continue
-        val key = line.substring(0, idx).trim()
+        val key = line.substring(0, idx).trim().lowercase(Locale.ROOT)
         val value = line.substring(idx + 1).trim()
-        if (key.equals("CSeq", ignoreCase = true)) {
+        if (key == CSEQ) {
             cseq = value.toIntOrNull() ?: cseq
         } else {
             options[key] = value
         }
     }
     return ParsedHeaders(cseq, options)
+}
+
+internal fun parseResponseHead(
+    headerLines: List<String>,
+    payload: String = "",
+): Response? {
+    val first = headerLines.firstOrNull() ?: return null
+    val status = parseStatusLine(first) ?: return null
+    val headers = parseHeaders(headerLines.drop(1))
+    return Response(status.code, status.message, headers.cseq, headers.options, payload)
 }
 
 /**
@@ -208,13 +220,13 @@ private fun parseHeaders(lines: List<String>): ParsedHeaders {
  */
 internal fun parseResponse(raw: String): Response? {
     val split = splitHeadersAndPayload(raw)
-    val first = split.headerLines.firstOrNull() ?: return null
-    val status = parseStatusLine(first) ?: return null
-    val headers = parseHeaders(split.headerLines.drop(1))
-    return Response(status.code, status.message, headers.cseq, headers.options, split.payload)
+    return parseResponseHead(split.headerLines, split.payload)
 }
 
-internal const val CONNECT_DATA = "X-SS-Connect-Data"
-internal const val PING_PAYLOAD = "X-SS-Ping-Payload"
+internal const val CONNECT_DATA = "x-ss-connect-data"
+internal const val PING_PAYLOAD = "x-ss-ping-payload"
+internal const val CONTENT_LENGTH = "content-length"
 
+private const val CSEQ = "cseq"
+private const val TRANSPORT = "transport"
 private const val CLIENT_VERSION = "14"

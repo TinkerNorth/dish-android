@@ -6,6 +6,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <vector>
@@ -15,19 +16,6 @@
 #include "jni_helpers.h"
 #include "send_path.h"
 #include "usb_parsers.h"
-
-namespace {
-
-// Every model predicate reads the same way: look the pad up; an unknown model has nothing.
-jboolean modelPredicate(const jint vid, const jint pid,
-                        bool (*const predicate)(usbparsers::Parser)) {
-    const usbparsers::KnownDevice* const k =
-        usbparsers::lookupModel(dish_bits::low16(vid), dish_bits::low16(pid));
-    if (k == nullptr) return JNI_FALSE;
-    return predicate(k->parser) ? JNI_TRUE : JNI_FALSE;
-}
-
-} // namespace
 
 extern "C" {
 
@@ -84,87 +72,10 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_setSe
     usbparsers::setServedDevices(rows.data(), rows.size());
 }
 
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_isKnownFastLaneModel(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return usbparsers::isVerifiedFastLane(dish_bits::low16(vid), dish_bits::low16(pid)) ? JNI_TRUE
-                                                                                        : JNI_FALSE;
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasImu(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasImu);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelExpectsFrameworkGamepad(JNIEnv*, jobject,
-                                                                                 jint vid,
-                                                                                 jint pid) {
-    return usbparsers::modelExpectsFrameworkGamepad(dish_bits::low16(vid), dish_bits::low16(pid))
-               ? JNI_TRUE
-               : JNI_FALSE;
-}
-
-JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelSteamTrackpads(
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_lookupModelCapabilities(
     JNIEnv*, jobject, jint vid, jint pid) {
     return static_cast<jint>(
-        usbparsers::modelSteamTrackpads(dish_bits::low16(vid), dish_bits::low16(pid)));
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasExtendedButtons(JNIEnv*, jobject,
-                                                                            jint vid, jint pid) {
-    return usbparsers::modelHasExtendedButtons(dish_bits::low16(vid), dish_bits::low16(pid))
-               ? JNI_TRUE
-               : JNI_FALSE;
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasRumble(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasRumble);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasLightbar(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasLightbar);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasPlayerLeds(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasPlayerLeds);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasTriggerEffects(JNIEnv*, jobject,
-                                                                           jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasTriggerEffects);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasMicMuteLed(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasMicMuteLed);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasHapticLanes(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasHapticLanes);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasTriggerRumble(JNIEnv*, jobject,
-                                                                          jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasTriggerRumble);
-}
-
-JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelHasTouchpad(
-    JNIEnv*, jobject, jint vid, jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserHasTouchpad);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_modelFrameworkRumbleUnreliable(JNIEnv*, jobject,
-                                                                                   jint vid,
-                                                                                   jint pid) {
-    return modelPredicate(vid, pid, usbparsers::parserFrameworkRumbleUnreliable);
+        usbparsers::modelCapabilities(dish_bits::low16(vid), dish_bits::low16(pid)));
 }
 
 // Opt-in hot-path latency benchmark (stage 1 USB-direct + stage 2 heartbeat RTT).
@@ -174,9 +85,34 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_InstrumentationNative_
     hotpath::setEnabled(on == JNI_TRUE);
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_InstrumentationNative_hotPathBenchJson(
-    JNIEnv* env, jobject, jboolean reset) {
-    return env->NewStringUTF(hotpath::statsJson(reset == JNI_TRUE).c_str());
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_InstrumentationNative_readHotPathBench(
+    JNIEnv* env, jobject, jboolean reset, jdoubleArray summaryOut22, jdoubleArray recentOut32) {
+    if (summaryOut22 == nullptr || env->GetArrayLength(summaryOut22) < 22) return -1;
+    const hotpath::BenchStatsSnapshot snap = hotpath::readBenchStats(reset == JNI_TRUE);
+    jdouble summary[22];
+    summary[0] = snap.enabled ? 1.0 : 0.0;
+    hotpath::packPercentile(snap.stage1, summary + 1);
+    hotpath::packPercentile(snap.urbGap, summary + 1 + hotpath::kPercentileFields);
+    hotpath::packPercentile(snap.rtt, summary + 1 + 2 * hotpath::kPercentileFields);
+    env->SetDoubleArrayRegion(summaryOut22, 0, 22, summary);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return -1;
+    }
+    if (recentOut32 != nullptr && snap.recentCount > 0) {
+        const jsize cap = env->GetArrayLength(recentOut32);
+        const auto copyCount =
+            static_cast<jsize>(std::min(snap.recentCount, static_cast<size_t>(std::max(cap, 0))));
+        if (copyCount > 0) {
+            env->SetDoubleArrayRegion(recentOut32, 0, copyCount, snap.recentUs.data());
+            if (env->ExceptionCheck() != JNI_FALSE) {
+                env->ExceptionClear();
+                return -1;
+            }
+        }
+        return copyCount;
+    }
+    return static_cast<jint>(snap.recentCount);
 }
 
 // Densify heartbeat pings for RTT measurement while the diagnostics latency panel is open. The RTT

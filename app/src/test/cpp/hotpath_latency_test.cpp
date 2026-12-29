@@ -11,12 +11,16 @@
 
 #include <chrono>
 #include <cstdint>
-#include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
+using hotpath::BenchStatsSnapshot;
+using hotpath::DeviceLatencySnapshot;
+using hotpath::PercentileSummary;
 using hotpath::RttStats;
+using hotpath::SessionStatsSnapshot;
 
 constexpr int64_t kNsPerUs = 1000;
 constexpr int64_t kNsPerSec = 1000000000;
@@ -50,41 +54,30 @@ void addRttMicros(RttStats* session, const int64_t us) {
     hotpath::addRttSample(session, kSentNs, kSentNs + us * kNsPerUs);
 }
 
-// The `"key":{...}` or `"key":[...]` value of a flat JSON object, brackets included.
-std::string valueOf(const std::string& json, const std::string& key, const char open,
-                    const char close) {
-    const std::string needle = "\"" + key + "\":" + open;
-    const size_t start = json.find(needle);
-    if (start == std::string::npos) return "<missing " + key + ">";
-    const size_t bodyStart = start + needle.size() - 1;
-    const size_t end = json.find(close, bodyStart);
-    if (end == std::string::npos) return "<unterminated " + key + ">";
-    return json.substr(bodyStart, end - bodyStart + 1);
+std::vector<double> recentOf(const SessionStatsSnapshot& snap) {
+    return {snap.recentUs.begin(), snap.recentUs.begin() + static_cast<std::ptrdiff_t>(snap.recentCount)};
 }
 
-std::string objectOf(const std::string& json, const std::string& key) {
-    return valueOf(json, key, '{', '}');
+std::vector<double> recentOf(const BenchStatsSnapshot& snap) {
+    return {snap.recentUs.begin(), snap.recentUs.begin() + static_cast<std::ptrdiff_t>(snap.recentCount)};
 }
 
-std::string arrayOf(const std::string& json, const std::string& key) {
-    return valueOf(json, key, '[', ']');
+std::vector<double> ascendingDoubles(const int first, const int last) {
+    std::vector<double> out;
+    for (int v = first; v <= last; v++) out.push_back(static_cast<double>(v));
+    return out;
 }
 
-int sampleCount(const std::string& json, const std::string& key) {
-    const std::string object = objectOf(json, key);
-    const std::string needle = "\"n\":";
-    const size_t at = object.find(needle);
-    if (at == std::string::npos) return -1;
-    return std::stoi(object.substr(at + needle.size()));
-}
-
-std::string ascendingArray(const int first, const int last) {
-    std::string out = "[";
-    for (int v = first; v <= last; v++) {
-        if (v != first) out += ",";
-        out += std::to_string(v);
-    }
-    return out + "]";
+void expectSummary(const PercentileSummary& s, const uint32_t n, const double min,
+                   const double p50, const double p90, const double p99, const double max,
+                   const double mean) {
+    EXPECT_EQ(s.n, n);
+    EXPECT_DOUBLE_EQ(s.min, min);
+    EXPECT_DOUBLE_EQ(s.p50, p50);
+    EXPECT_DOUBLE_EQ(s.p90, p90);
+    EXPECT_DOUBLE_EQ(s.p99, p99);
+    EXPECT_DOUBLE_EQ(s.max, max);
+    EXPECT_DOUBLE_EQ(s.mean, mean);
 }
 
 } // namespace
@@ -115,7 +108,7 @@ TEST(AddRttSample, DisabledRecordsNothing) {
     hotpath::setEnabled(false);
     RttStats session;
     addRttMicros(&session, 10);
-    EXPECT_EQ(objectOf(hotpath::sessionStatsJson(session, 0), "rtt_us"), "{\"n\":0}");
+    EXPECT_EQ(hotpath::readSessionStats(session, 0).rtt.n, 0u);
 }
 
 TEST(AddRttSample, NegativeAndOverlongSamplesAreDropped) {
@@ -123,25 +116,24 @@ TEST(AddRttSample, NegativeAndOverlongSamplesAreDropped) {
     RttStats session;
     hotpath::addRttSample(&session, kSentNs, kSentNs - 1);
     hotpath::addRttSample(&session, kSentNs, kSentNs + kRttMaxNs);
-    EXPECT_EQ(sampleCount(hotpath::sessionStatsJson(session, 0), "rtt_us"), 0);
+    EXPECT_EQ(hotpath::readSessionStats(session, 0).rtt.n, 0u);
     hotpath::addRttSample(&session, kSentNs, kSentNs + kRttMaxNs - kNsPerUs);
-    EXPECT_EQ(sampleCount(hotpath::sessionStatsJson(session, 0), "rtt_us"), 1);
+    EXPECT_EQ(hotpath::readSessionStats(session, 0).rtt.n, 1u);
 }
 
 TEST(AddRttSample, ANullSessionStillFeedsThePooledWindow) {
     armFresh();
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 10 * kNsPerUs);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "rtt_us"), 1);
+    EXPECT_EQ(hotpath::readBenchStats(false).rtt.n, 1u);
 }
 
 TEST(AddRttSample, TheSessionRingWrapsAtSixtyFourAndKeepsTheNewest) {
     armFresh();
     RttStats session;
     for (size_t i = 1; i <= kSessionWindow + 1; i++) addRttMicros(&session, (int64_t)i);
-    const std::string json = hotpath::sessionStatsJson(session, 0);
-    EXPECT_EQ(objectOf(json, "rtt_us"), "{\"n\":64,\"min\":2.00,\"p50\":34.00,\"p90\":59.00,"
-                                        "\"p99\":64.00,\"max\":65.00,\"mean\":33.50}");
-    EXPECT_EQ(arrayOf(json, "rtt_recent_us"), ascendingArray(34, 65));
+    const SessionStatsSnapshot snap = hotpath::readSessionStats(session, 0);
+    expectSummary(snap.rtt, 64, 2.0, 34.0, 59.0, 64.0, 65.0, 33.5);
+    EXPECT_EQ(recentOf(snap), ascendingDoubles(34, 65));
 }
 
 TEST(RttWindow, UnrollsOldestFirstBeforeAndAfterWrapping) {
@@ -150,25 +142,30 @@ TEST(RttWindow, UnrollsOldestFirstBeforeAndAfterWrapping) {
     addRttMicros(&session, 10);
     addRttMicros(&session, 30);
     addRttMicros(&session, 20);
-    EXPECT_EQ(arrayOf(hotpath::sessionStatsJson(session, 0), "rtt_recent_us"), "[10,30,20]");
+    EXPECT_EQ(recentOf(hotpath::readSessionStats(session, 0)), (std::vector<double>{10, 30, 20}));
 
     for (size_t i = 0; i < kSessionWindow; i++) addRttMicros(&session, 100 + (int64_t)i);
-    EXPECT_EQ(arrayOf(hotpath::sessionStatsJson(session, 0), "rtt_recent_us"),
-              ascendingArray(132, 163));
+    EXPECT_EQ(recentOf(hotpath::readSessionStats(session, 0)), ascendingDoubles(132, 163));
 }
 
-TEST(SessionStatsJson, EmptyWindowReportsNZero) {
+TEST(ReadSessionStats, EmptyWindowReportsNZero) {
     RttStats session;
-    EXPECT_EQ(hotpath::sessionStatsJson(session, 0),
-              "{\"rtt_recent_us\":[],\"rtt_us\":{\"n\":0},\"pings\":0,\"acks\":0,\"missed\":0}");
+    const SessionStatsSnapshot snap = hotpath::readSessionStats(session, 0);
+    EXPECT_EQ(snap.rtt.n, 0u);
+    EXPECT_EQ(snap.recentCount, 0u);
+    EXPECT_EQ(snap.pings, 0u);
+    EXPECT_EQ(snap.acks, 0u);
+    EXPECT_EQ(snap.missed, 0);
 }
 
-TEST(SessionStatsJson, PingsAcksAndMissedRideAlong) {
+TEST(ReadSessionStats, PingsAcksAndMissedRideAlong) {
     RttStats session;
     session.pings.store(7);
     session.acks.store(5);
-    const std::string json = hotpath::sessionStatsJson(session, 2);
-    EXPECT_NE(json.find("\"pings\":7,\"acks\":5,\"missed\":2}"), std::string::npos) << json;
+    const SessionStatsSnapshot snap = hotpath::readSessionStats(session, 2);
+    EXPECT_EQ(snap.pings, 7u);
+    EXPECT_EQ(snap.acks, 5u);
+    EXPECT_EQ(snap.missed, 2);
 }
 
 TEST(ClearRtt, DropsTheSamplesButNotTheTallies) {
@@ -177,10 +174,10 @@ TEST(ClearRtt, DropsTheSamplesButNotTheTallies) {
     session.pings.store(3);
     addRttMicros(&session, 10);
     hotpath::clearRtt(session);
-    const std::string json = hotpath::sessionStatsJson(session, 0);
-    EXPECT_EQ(sampleCount(json, "rtt_us"), 0);
-    EXPECT_EQ(arrayOf(json, "rtt_recent_us"), "[]");
-    EXPECT_NE(json.find("\"pings\":3"), std::string::npos) << json;
+    const SessionStatsSnapshot snap = hotpath::readSessionStats(session, 0);
+    EXPECT_EQ(snap.rtt.n, 0u);
+    EXPECT_EQ(snap.recentCount, 0u);
+    EXPECT_EQ(snap.pings, 3u);
 }
 
 // ---- percentiles ----------------------------------------------------------------------------
@@ -191,18 +188,14 @@ TEST(Percentiles, P50OfAnOddCountIsTheMiddle) {
     addRttMicros(&session, 30);
     addRttMicros(&session, 10);
     addRttMicros(&session, 20);
-    EXPECT_EQ(objectOf(hotpath::sessionStatsJson(session, 0), "rtt_us"),
-              "{\"n\":3,\"min\":10.00,\"p50\":20.00,\"p90\":30.00,\"p99\":30.00,\"max\":30.00,"
-              "\"mean\":20.00}");
+    expectSummary(hotpath::readSessionStats(session, 0).rtt, 3, 10.0, 20.0, 30.0, 30.0, 30.0, 20.0);
 }
 
 TEST(Percentiles, P99OfOneSampleIsThatSample) {
     armFresh();
     RttStats session;
     addRttMicros(&session, 42);
-    EXPECT_EQ(objectOf(hotpath::sessionStatsJson(session, 0), "rtt_us"),
-              "{\"n\":1,\"min\":42.00,\"p50\":42.00,\"p90\":42.00,\"p99\":42.00,\"max\":42.00,"
-              "\"mean\":42.00}");
+    expectSummary(hotpath::readSessionStats(session, 0).rtt, 1, 42.0, 42.0, 42.0, 42.0, 42.0, 42.0);
 }
 
 TEST(Percentiles, TheRankRoundsHalfUp) {
@@ -210,39 +203,40 @@ TEST(Percentiles, TheRankRoundsHalfUp) {
     RttStats session;
     addRttMicros(&session, 10);
     addRttMicros(&session, 20);
-    EXPECT_EQ(objectOf(hotpath::sessionStatsJson(session, 0), "rtt_us"),
-              "{\"n\":2,\"min\":10.00,\"p50\":20.00,\"p90\":20.00,\"p99\":20.00,\"max\":20.00,"
-              "\"mean\":15.00}");
+    expectSummary(hotpath::readSessionStats(session, 0).rtt, 2, 10.0, 20.0, 20.0, 20.0, 20.0, 15.0);
 }
 
 // ---- the pooled readout ---------------------------------------------------------------------
 
-TEST(StatsJson, DisabledReportsEnabledFalse) {
+TEST(ReadBenchStats, DisabledReportsEnabledFalse) {
     hotpath::setEnabled(false);
-    EXPECT_EQ(hotpath::statsJson(false).rfind("{\"enabled\":false,", 0), 0u);
+    EXPECT_FALSE(hotpath::readBenchStats(false).enabled);
 }
 
-TEST(StatsJson, ArmedListsTheThreeEmptyWindows) {
+TEST(ReadBenchStats, ArmedListsTheThreeEmptyWindows) {
     armFresh();
-    EXPECT_EQ(hotpath::statsJson(false), "{\"enabled\":true,\"stage1_hotpath_us\":{\"n\":0},"
-                                         "\"urb_gap_us\":{\"n\":0},\"rtt_recent_us\":[],"
-                                         "\"rtt_us\":{\"n\":0}}");
+    const BenchStatsSnapshot snap = hotpath::readBenchStats(false);
+    EXPECT_TRUE(snap.enabled);
+    EXPECT_EQ(snap.stage1.n, 0u);
+    EXPECT_EQ(snap.urbGap.n, 0u);
+    EXPECT_EQ(snap.rtt.n, 0u);
+    EXPECT_EQ(snap.recentCount, 0u);
 }
 
-TEST(StatsJson, ResetClearsAfterReporting) {
+TEST(ReadBenchStats, ResetClearsAfterReporting) {
     armFresh();
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 10 * kNsPerUs);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(true), "rtt_us"), 1);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "rtt_us"), 0);
+    EXPECT_EQ(hotpath::readBenchStats(true).rtt.n, 1u);
+    EXPECT_EQ(hotpath::readBenchStats(false).rtt.n, 0u);
 }
 
-TEST(StatsJson, TheRecentSamplesAreTakenBeforeTheResetClearsThem) {
+TEST(ReadBenchStats, TheRecentSamplesAreTakenBeforeTheResetClearsThem) {
     armFresh();
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 10 * kNsPerUs);
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 20 * kNsPerUs);
-    const std::string json = hotpath::statsJson(true);
-    EXPECT_EQ(arrayOf(json, "rtt_recent_us"), "[10,20]");
-    EXPECT_EQ(sampleCount(json, "rtt_us"), 2);
+    const BenchStatsSnapshot snap = hotpath::readBenchStats(true);
+    EXPECT_EQ(recentOf(snap), (std::vector<double>{10, 20}));
+    EXPECT_EQ(snap.rtt.n, 2u);
 }
 
 TEST(ResetRttWindow, ClearsOnlyThePooledRttRing) {
@@ -251,9 +245,9 @@ TEST(ResetRttWindow, ClearsOnlyThePooledRttRing) {
     hotpath::markGamepadSent();
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 10 * kNsPerUs);
     hotpath::resetRttWindow();
-    const std::string json = hotpath::statsJson(false);
-    EXPECT_EQ(sampleCount(json, "rtt_us"), 0);
-    EXPECT_EQ(sampleCount(json, "stage1_hotpath_us"), 1);
+    const BenchStatsSnapshot snap = hotpath::readBenchStats(false);
+    EXPECT_EQ(snap.rtt.n, 0u);
+    EXPECT_EQ(snap.stage1.n, 1u);
 }
 
 TEST(Ring, TheSlidingRttWindowKeepsTheLastSixtyFour) {
@@ -261,10 +255,9 @@ TEST(Ring, TheSlidingRttWindowKeepsTheLastSixtyFour) {
     for (size_t i = 1; i <= kPooledRttWindow + 6; i++) {
         hotpath::addRttSample(nullptr, kSentNs, kSentNs + (int64_t)i * kNsPerUs);
     }
-    const std::string json = hotpath::statsJson(false);
-    EXPECT_EQ(objectOf(json, "rtt_us"), "{\"n\":64,\"min\":7.00,\"p50\":39.00,\"p90\":64.00,"
-                                        "\"p99\":69.00,\"max\":70.00,\"mean\":38.50}");
-    EXPECT_EQ(arrayOf(json, "rtt_recent_us"), ascendingArray(39, 70));
+    const BenchStatsSnapshot snap = hotpath::readBenchStats(false);
+    expectSummary(snap.rtt, 64, 7.0, 39.0, 64.0, 69.0, 70.0, 38.5);
+    EXPECT_EQ(recentOf(snap), ascendingDoubles(39, 70));
 }
 
 // ---- stage 1: the URB clock -----------------------------------------------------------------
@@ -272,16 +265,16 @@ TEST(Ring, TheSlidingRttWindowKeepsTheLastSixtyFour) {
 TEST(MarkGamepadSent, WithoutAPriorInputReadRecordsNothing) {
     primeThread(kDeviceA);
     hotpath::markGamepadSent();
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "stage1_hotpath_us"), 0);
-    EXPECT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceA), "stage1_hotpath_us"), 0);
+    EXPECT_EQ(hotpath::readBenchStats(false).stage1.n, 0u);
+    EXPECT_EQ(hotpath::readDeviceLatency(kDeviceA).stage1.n, 0u);
 }
 
 TEST(MarkGamepadSent, AfterAnInputReadRecordsOneStageOneSample) {
     primeThread(kDeviceA);
     hotpath::markInputRead(kDeviceA);
     hotpath::markGamepadSent();
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "stage1_hotpath_us"), 1);
-    EXPECT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceA), "stage1_hotpath_us"), 1);
+    EXPECT_EQ(hotpath::readBenchStats(false).stage1.n, 1u);
+    EXPECT_EQ(hotpath::readDeviceLatency(kDeviceA).stage1.n, 1u);
 }
 
 TEST(MarkGamepadSent, ASecondSendForTheSameReadRecordsNothing) {
@@ -289,7 +282,7 @@ TEST(MarkGamepadSent, ASecondSendForTheSameReadRecordsNothing) {
     hotpath::markInputRead(kDeviceA);
     hotpath::markGamepadSent();
     hotpath::markGamepadSent();
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "stage1_hotpath_us"), 1);
+    EXPECT_EQ(hotpath::readBenchStats(false).stage1.n, 1u);
 }
 
 // A sender that read the clock as the report left sendto closes the window at that time, not at
@@ -300,11 +293,9 @@ TEST(MarkGamepadSent, AtATimeClosesTheWindowAtThatTime) {
     hotpath::markInputRead(kDeviceA);
     const int64_t sentNs = hotpath::nowMonotonicNs() + kLaterUs * kNsPerUs;
     hotpath::markGamepadSentAt(sentNs);
-    const std::string window = objectOf(hotpath::statsJson(false), "stage1_hotpath_us");
-    ASSERT_EQ(sampleCount(hotpath::statsJson(false), "stage1_hotpath_us"), 1) << window;
-    const size_t at = window.find("\"min\":");
-    ASSERT_NE(at, std::string::npos) << window;
-    EXPECT_GE(std::stod(window.substr(at + 6)), (double)kLaterUs) << window;
+    const PercentileSummary window = hotpath::readBenchStats(false).stage1;
+    ASSERT_EQ(window.n, 1u);
+    EXPECT_GE(window.min, static_cast<double>(kLaterUs));
 }
 
 TEST(MarkGamepadSent, DisabledRecordsNothing) {
@@ -312,33 +303,33 @@ TEST(MarkGamepadSent, DisabledRecordsNothing) {
     hotpath::setEnabled(false);
     hotpath::markInputRead(kDeviceA);
     hotpath::markGamepadSent();
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "stage1_hotpath_us"), 0);
+    EXPECT_EQ(hotpath::readBenchStats(false).stage1.n, 0u);
 }
 
 TEST(MarkInputRead, EachConsecutiveReadOnTheSameDeviceRecordsAGap) {
     primeThread(kDeviceA);
     hotpath::markInputRead(kDeviceA);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "urb_gap_us"), 1);
+    EXPECT_EQ(hotpath::readBenchStats(false).urbGap.n, 1u);
     hotpath::markInputRead(kDeviceA);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "urb_gap_us"), 2);
-    EXPECT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceA), "urb_gap_us"), 2);
+    EXPECT_EQ(hotpath::readBenchStats(false).urbGap.n, 2u);
+    EXPECT_EQ(hotpath::readDeviceLatency(kDeviceA).urbGap.n, 2u);
 }
 
 TEST(MarkInputRead, ADeviceChangeDoesNotRecordAGap) {
     primeThread(kDeviceA);
     hotpath::markInputRead(kDeviceB);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "urb_gap_us"), 0);
+    EXPECT_EQ(hotpath::readBenchStats(false).urbGap.n, 0u);
     hotpath::markInputRead(kDeviceB);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "urb_gap_us"), 1);
-    EXPECT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceB), "urb_gap_us"), 1);
-    EXPECT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceA), "urb_gap_us"), 0);
+    EXPECT_EQ(hotpath::readBenchStats(false).urbGap.n, 1u);
+    EXPECT_EQ(hotpath::readDeviceLatency(kDeviceB).urbGap.n, 1u);
+    EXPECT_EQ(hotpath::readDeviceLatency(kDeviceA).urbGap.n, 0u);
 }
 
 TEST(MarkInputRead, AGapAboveTheStreamPauseCeilingIsNotRecorded) {
     primeThread(kDeviceA);
     std::this_thread::sleep_for(std::chrono::milliseconds(kPastTheStreamPauseCeilingMs));
     hotpath::markInputRead(kDeviceA);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "urb_gap_us"), 0);
+    EXPECT_EQ(hotpath::readBenchStats(false).urbGap.n, 0u);
 }
 
 TEST(Ring, TheAccumulatingWindowStopsAtItsCap) {
@@ -347,7 +338,7 @@ TEST(Ring, TheAccumulatingWindowStopsAtItsCap) {
         hotpath::markInputRead(kDeviceA);
         hotpath::markGamepadSent();
     }
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "stage1_hotpath_us"), (int)kAccumulateCap);
+    EXPECT_EQ(hotpath::readBenchStats(false).stage1.n, static_cast<uint32_t>(kAccumulateCap));
 }
 
 // ---- arming and the per-device rings --------------------------------------------------------
@@ -358,43 +349,45 @@ TEST(SetEnabled, ArmingClearsEveryWindowSoAnIdleStretchSinceLaunchIsNotBlendedIn
     hotpath::markGamepadSent();
     hotpath::markInputRead(kDeviceA);
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 10 * kNsPerUs);
-    const std::string before = hotpath::statsJson(false);
-    ASSERT_EQ(sampleCount(before, "stage1_hotpath_us"), 1);
-    ASSERT_EQ(sampleCount(before, "urb_gap_us"), 2);
-    ASSERT_EQ(sampleCount(before, "rtt_us"), 1);
-    ASSERT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceA), "urb_gap_us"), 2);
+    const BenchStatsSnapshot before = hotpath::readBenchStats(false);
+    ASSERT_EQ(before.stage1.n, 1u);
+    ASSERT_EQ(before.urbGap.n, 2u);
+    ASSERT_EQ(before.rtt.n, 1u);
+    ASSERT_EQ(hotpath::readDeviceLatency(kDeviceA).urbGap.n, 2u);
 
     hotpath::setEnabled(false);
     hotpath::setEnabled(true);
 
-    const std::string after = hotpath::statsJson(false);
-    EXPECT_EQ(sampleCount(after, "stage1_hotpath_us"), 0);
-    EXPECT_EQ(sampleCount(after, "urb_gap_us"), 0);
-    EXPECT_EQ(sampleCount(after, "rtt_us"), 0);
-    EXPECT_EQ(hotpath::deviceLatencyJson(kDeviceA),
-              "{\"stage1_hotpath_us\":{\"n\":0},\"urb_gap_us\":{\"n\":0}}");
+    const BenchStatsSnapshot after = hotpath::readBenchStats(false);
+    EXPECT_EQ(after.stage1.n, 0u);
+    EXPECT_EQ(after.urbGap.n, 0u);
+    EXPECT_EQ(after.rtt.n, 0u);
+    const DeviceLatencySnapshot dev = hotpath::readDeviceLatency(kDeviceA);
+    EXPECT_EQ(dev.stage1.n, 0u);
+    EXPECT_EQ(dev.urbGap.n, 0u);
 }
 
 TEST(SetEnabled, ArmingWhileAlreadyArmedKeepsTheWindow) {
     armFresh();
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 10 * kNsPerUs);
     hotpath::setEnabled(true);
-    EXPECT_EQ(sampleCount(hotpath::statsJson(false), "rtt_us"), 1);
+    EXPECT_EQ(hotpath::readBenchStats(false).rtt.n, 1u);
 }
 
 TEST(SetEnabled, DisarmingKeepsTheWindowForTheDump) {
     armFresh();
     hotpath::addRttSample(nullptr, kSentNs, kSentNs + 10 * kNsPerUs);
     hotpath::setEnabled(false);
-    const std::string json = hotpath::statsJson(false);
-    EXPECT_EQ(json.rfind("{\"enabled\":false,", 0), 0u);
-    EXPECT_EQ(sampleCount(json, "rtt_us"), 1);
+    const BenchStatsSnapshot snap = hotpath::readBenchStats(false);
+    EXPECT_FALSE(snap.enabled);
+    EXPECT_EQ(snap.rtt.n, 1u);
 }
 
-TEST(DeviceLatencyJson, AnUnknownDeviceReadsAsNoSamples) {
+TEST(ReadDeviceLatency, AnUnknownDeviceReadsAsNoSamples) {
     armFresh();
-    EXPECT_EQ(hotpath::deviceLatencyJson(kNeverSeenDevice),
-              "{\"stage1_hotpath_us\":{\"n\":0},\"urb_gap_us\":{\"n\":0}}");
+    const DeviceLatencySnapshot snap = hotpath::readDeviceLatency(kNeverSeenDevice);
+    EXPECT_EQ(snap.stage1.n, 0u);
+    EXPECT_EQ(snap.urbGap.n, 0u);
 }
 
 TEST(ForgetDevice, DropsOnlyThatDevicesRings) {
@@ -404,6 +397,6 @@ TEST(ForgetDevice, DropsOnlyThatDevicesRings) {
     hotpath::markInputRead(kDeviceB);
     hotpath::markGamepadSent();
     hotpath::forgetDevice(kDeviceA);
-    EXPECT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceA), "stage1_hotpath_us"), 0);
-    EXPECT_EQ(sampleCount(hotpath::deviceLatencyJson(kDeviceB), "stage1_hotpath_us"), 1);
+    EXPECT_EQ(hotpath::readDeviceLatency(kDeviceA).stage1.n, 0u);
+    EXPECT_EQ(hotpath::readDeviceLatency(kDeviceB).stage1.n, 1u);
 }

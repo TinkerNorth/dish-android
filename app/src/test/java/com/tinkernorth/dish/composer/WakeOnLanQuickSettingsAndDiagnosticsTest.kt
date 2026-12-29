@@ -50,6 +50,7 @@ class WakeOnLanQuickSettingsAndDiagnosticsTest {
         }
         assertNull(buildWakeOnLanPacket("not-a-mac"))
         assertEquals("192.168.1.255", directedBroadcastForIpv4("192.168.1.42"))
+        assertNull(directedBroadcastForIpv4("8.8.8.8"))
         assertNull(directedBroadcastForIpv4("fe80::1"))
     }
 

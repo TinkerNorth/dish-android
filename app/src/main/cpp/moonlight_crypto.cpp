@@ -5,6 +5,8 @@
 
 #include <cstring>
 
+#include <sodium/utils.h>
+
 #include "bits.h"
 
 #if defined(__aarch64__)
@@ -168,22 +170,12 @@ void invMixColumns(uint8_t s[16]) noexcept {
     }
 }
 
-uint64_t loadBe64(const uint8_t* p) noexcept {
-    return (static_cast<uint64_t>(dish_bits::loadBe32(p)) << 32U) |
-           static_cast<uint64_t>(dish_bits::loadBe32(p + 4));
-}
-
-void storeBe64(uint8_t* p, const uint64_t v) noexcept {
-    dish_bits::storeBe32(p, static_cast<uint32_t>(v >> 32U));
-    dish_bits::storeBe32(p + 4, static_cast<uint32_t>(v & 0xFFFFFFFFU));
-}
-
 void buildShoupTable4(const uint8_t h[16], std::array<uint64_t, 16>& hi,
                       std::array<uint64_t, 16>& lo) noexcept {
     hi.fill(0);
     lo.fill(0);
-    hi[8] = loadBe64(h);
-    lo[8] = loadBe64(h + 8);
+    hi[8] = dish_bits::loadBe64(h);
+    lo[8] = dish_bits::loadBe64(h + 8);
     // Powers of 2 in reflected GF(2^128) representation: M[4] = M[8] * x, M[2] = M[4] * x, ...
     for (size_t bit = 4; bit >= 1; bit >>= 1U) {
         const uint64_t pHi = hi[bit << 1U];
@@ -221,8 +213,8 @@ void gf128MulShoup4(uint8_t y[16], const std::array<uint64_t, 16>& hi,
         zHi ^= hi[highNib];
         zLo ^= lo[highNib];
     }
-    storeBe64(y, zHi);
-    storeBe64(y + 8, zLo);
+    dish_bits::storeBe64(y, zHi);
+    dish_bits::storeBe64(y + 8, zLo);
 }
 
 #if defined(__aarch64__)
@@ -357,11 +349,11 @@ void Aes128Context::wipe() noexcept {
     ready_ = false;
     useHwAes_ = false;
     useHwPmull_ = false;
-    roundKeys_.fill(0);
-    invRoundKeys_.fill(0);
-    h_.fill(0);
-    hTableHi_.fill(0);
-    hTableLo_.fill(0);
+    sodium_memzero(roundKeys_.data(), sizeof(roundKeys_));
+    sodium_memzero(invRoundKeys_.data(), sizeof(invRoundKeys_));
+    sodium_memzero(h_.data(), sizeof(h_));
+    sodium_memzero(hTableHi_.data(), sizeof(hTableHi_));
+    sodium_memzero(hTableLo_.data(), sizeof(hTableLo_));
 }
 
 void Aes128Context::encryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
@@ -440,8 +432,8 @@ void Aes128Context::ghash(const uint8_t* aad, const size_t aadLen, const uint8_t
     if (aad != nullptr && aadLen > 0) ghashUpdate(out, aad, aadLen);
     if (cipher != nullptr && cipherLen > 0) ghashUpdate(out, cipher, cipherLen);
     uint8_t lengths[16];
-    storeBe64(lengths, static_cast<uint64_t>(aadLen) * 8ULL);
-    storeBe64(lengths + 8, static_cast<uint64_t>(cipherLen) * 8ULL);
+    dish_bits::storeBe64(lengths, static_cast<uint64_t>(aadLen) * 8ULL);
+    dish_bits::storeBe64(lengths + 8, static_cast<uint64_t>(cipherLen) * 8ULL);
     ghashUpdate(out, lengths, 16);
 }
 
@@ -498,9 +490,9 @@ bool Aes128Context::openGcm(const uint8_t* iv, const size_t ivLen, const uint8_t
     ghash(aad, aadLen, cipher, len, s);
     uint8_t eJ0[16];
     encryptBlock(j0, eJ0);
-    uint32_t diff = 0;
-    for (size_t i = 0; i < 16; ++i) { diff |= (u32(s[i]) ^ u32(eJ0[i]) ^ u32(tag[i])); }
-    if (diff != 0) {
+    uint8_t expectedTag[GCM_TAG_BYTES];
+    for (size_t i = 0; i < GCM_TAG_BYTES; ++i) { expectedTag[i] = xor8(s[i], eJ0[i]); }
+    if (sodium_memcmp(expectedTag, tag, GCM_TAG_BYTES) != 0) {
         if (plainOut != nullptr && len > 0) memset(plainOut, 0, len);
         return false;
     }

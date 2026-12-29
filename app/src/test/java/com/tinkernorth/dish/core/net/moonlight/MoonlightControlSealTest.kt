@@ -160,6 +160,34 @@ class MoonlightControlSealTest {
         assertNotEquals(at255, at256)
     }
 
+    private fun controlSeal(
+        gcmKey: ByteArray,
+        seq: Int,
+        plaintext: ByteArray,
+    ): ByteArray {
+        val framed = MoonlightHotSealer(gcmKey).sealWithSeq(seq, plaintext)
+        return framed.copyOfRange(FRAME_PREFIX_LEN, framed.size)
+    }
+
+    private fun controlOpen(
+        gcmKey: ByteArray,
+        seq: Int,
+        tagThenCiphertext: ByteArray,
+    ): ByteArray {
+        require(tagThenCiphertext.size >= GCM_TAG_LEN) { "control payload shorter than GCM tag" }
+        val len = 4 + tagThenCiphertext.size
+        val packet =
+            java.nio.ByteBuffer
+                .allocate(4 + len)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putShort(PACKET_TYPE_ENCRYPTED.toShort())
+                .putShort(len.toShort())
+                .putInt(seq)
+                .put(tagThenCiphertext)
+                .array()
+        return MoonlightHotSealer(gcmKey).open(packet) ?: error("frame rejected")
+    }
+
     private fun sealedHex(
         seq: Int,
         payloadHex: String,
@@ -168,6 +196,7 @@ class MoonlightControlSealTest {
     private fun flipLowBit(byte: Byte): Byte = (byte.toInt() xor 0x01).toByte()
 
     private companion object {
+        const val FRAME_PREFIX_LEN = 8
         const val WOLF_TAG_HEX = "bf0eb6da10e47c702ec8644eb87d9cf7"
         const val WOLF_CIPHERTEXT_HEX = "b6fac9ff75ca"
         const val WOLF_SEQ_1_PAYLOAD_HEX = "0703010000"

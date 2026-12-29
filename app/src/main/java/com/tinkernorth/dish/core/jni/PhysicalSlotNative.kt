@@ -85,8 +85,11 @@ object PhysicalSlotNative {
     // Framework KeyEvent/MotionEvent updates applied for a routed device (USB Standard or Bluetooth).
     external fun getDeviceInputEventCount(deviceId: Int): Long
 
-    // JSON snapshot of a device's wire-facing input state; empty string for an unknown device.
-    external fun deviceStateJson(deviceId: Int): String
+    // Packs a device's wire-facing input state into caller-owned IntArray(27); false if unknown.
+    external fun readDeviceState(
+        deviceId: Int,
+        out27: IntArray,
+    ): Boolean
 
     // Unified Play-surface chord interception & Desktop Mode suppression across USB-Direct + Framework.
     external fun setPlayInterceptFlags(

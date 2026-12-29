@@ -7,25 +7,45 @@ import android.content.Context
 import com.tinkernorth.dish.R
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 private const val EXT_BUTTONS_KNOWN_MASK = 0x1FFF
 private const val WHEEL_NOTCH_DOWN = -120
 
-// The layout gamepad_input_test pins in DeviceStateJson.SerializesEveryFieldInTheDocumentedLayout.
+// The layout gamepad_input_test pins in PackDeviceState.PacksEveryFieldInTheDocumentedLayout.
 private val NATIVE_SNAPSHOT =
-    """
-    {"buttons":4112,"lt":12,"rt":255,"lx":-32768,"ly":32767,"rx":-1,"ry":1,
-    "motionValid":true,"gx":10,"gy":-20,"gz":30,"ax":-40,"ay":50,"az":-60,
-    "touchValid":true,"f0Active":true,"f0Id":7,"f0X":-100,"f0Y":200,
-    "f1Active":false,"f1Id":8,"f1X":0,"f1Y":0,"click":true,
-    "extButtons":18,"rightClick":true,"wheel":-120}
-    """.trimIndent()
+    intArrayOf(
+        4112,
+        12,
+        255,
+        -32768,
+        32767,
+        -1,
+        1,
+        1,
+        10,
+        -20,
+        30,
+        -40,
+        50,
+        -60,
+        1,
+        1,
+        7,
+        -100,
+        200,
+        0,
+        8,
+        0,
+        0,
+        1,
+        18,
+        1,
+        -120,
+    )
 
 class InputSnapshotTest {
-    private val json = Json { ignoreUnknownKeys = true }
     private val context =
         mockk<Context> {
             every { getString(any()) } answers { "s${firstArg<Int>()}" }
@@ -35,7 +55,7 @@ class InputSnapshotTest {
 
     @Test
     fun `a snapshot reads the extended-buttons word, the pointer's right button and its wheel`() {
-        val snapshot = parseInputSnapshot(json, NATIVE_SNAPSHOT)
+        val snapshot = inputSnapshotFromNative(NATIVE_SNAPSHOT)
         val leftPaddleAndMisc = ExtendedButton.LEFT_PADDLE1.bit or ExtendedButton.MISC1.bit
         assertEquals(leftPaddleAndMisc, snapshot?.extButtons)
         assertEquals(true, snapshot?.rightClick)

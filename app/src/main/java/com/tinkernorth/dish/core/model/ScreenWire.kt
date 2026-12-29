@@ -4,10 +4,9 @@
 package com.tinkernorth.dish.core.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 // The bodies of the /api/screen routes. Every field has a default, so a PC that leaves one out or
 // adds one of its own still reads; screenStateOf decides what the app may trust.
@@ -344,45 +343,41 @@ private fun soundOf(dto: ScreenSoundDto) =
 private fun endedViewingOf(dto: EndedViewingDto) =
     EndedViewing(endReasonOf(dto.reason), EndedPart.entries.firstOrNull { it.wire == dto.what }, dto.app, dto.epoch)
 
-private fun artSlotFromJson(element: JsonElement?): ScreenAppArtSlot? {
-    val obj = element as? JsonObject ?: return null
-    val available = obj["available"]?.jsonPrimitive?.booleanOrNull == true
-    val etag =
-        obj["etag"]
-            ?.jsonPrimitive
-            ?.takeIf { it.isString }
-            ?.content
-            ?.takeIf(String::isNotBlank)
-    val aspect =
-        obj["aspect"]
-            ?.jsonPrimitive
-            ?.takeIf { it.isString }
-            ?.content
-            ?.takeIf(String::isNotBlank)
-    return if (available) ScreenAppArtSlot(available = true, etag = etag, aspect = aspect) else null
-}
+private val ScreenArtJson =
+    Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
+
+private fun ScreenAppArtSlotDto.toDomain(): ScreenAppArtSlot? =
+    if (available) {
+        ScreenAppArtSlot(available = true, etag = etag?.takeIf(String::isNotBlank), aspect = aspect?.takeIf(String::isNotBlank))
+    } else {
+        null
+    }
 
 private fun screenAppArtOf(
-    element: JsonElement?,
+    rawArt: JsonElement?,
     legacyHasArt: Boolean,
     legacyEtag: String?,
 ): ScreenAppArt? {
     val cleanEtag = legacyEtag?.takeIf(String::isNotBlank)
-    val obj = element as? JsonObject
-    if (obj == null) {
+    val dto =
+        (rawArt as? JsonObject)?.let {
+            runCatching { ScreenArtJson.decodeFromJsonElement(ScreenAppArtDto.serializer(), it) }.getOrNull()
+        }
+    if (dto == null) {
         return if (legacyHasArt) {
             ScreenAppArt(cover = ScreenAppArtSlot(available = true, etag = cleanEtag, aspect = "2:3"))
         } else {
             null
         }
     }
-    val cover = artSlotFromJson(obj["cover"])
-    val hero = artSlotFromJson(obj["hero"])
-    val logo = artSlotFromJson(obj["logo"])
-    val icon = artSlotFromJson(obj["icon"])
-    val hasPrimary = cover != null || hero != null
-    val hasSecondary = logo != null || icon != null
-    if (!hasPrimary && !hasSecondary) return null
+    val cover = dto.cover?.toDomain()
+    val hero = dto.hero?.toDomain()
+    val logo = dto.logo?.toDomain()
+    val icon = dto.icon?.toDomain()
+    if (listOf(cover, hero, logo, icon).all { it == null }) return null
     return ScreenAppArt(cover = cover, hero = hero, logo = logo, icon = icon)
 }
 

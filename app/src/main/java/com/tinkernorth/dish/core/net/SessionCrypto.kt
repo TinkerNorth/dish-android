@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.core.net
 
+import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -14,6 +15,16 @@ private const val HMAC_ALGORITHM = "HmacSHA256"
 private const val PROOF_CONTEXT = "satellite-proof:"
 private const val HKDF_INFO_LABEL = "satellite-session-v1"
 private const val HKDF_FIRST_BLOCK: Byte = 0x01
+private const val PIN_DIGITS = 4
+private const val PIN_RANGE = 10_000
+private val securePinRandom = SecureRandom()
+
+/**
+ * Four ASCII digits (`0000`..`9999`) drawn uniformly from [SecureRandom], independent of locale.
+ * Both Satellite reverse-pairing and Moonlight pairing display this PIN to the user for host entry,
+ * so the characters must always be ASCII `'0'..'9'`.
+ */
+fun generateSecurePin(nextInt: (Int) -> Int = securePinRandom::nextInt): String = nextInt(PIN_RANGE).toString().padStart(PIN_DIGITS, '0')
 
 // Wire sizes of the pairing and session material (docs/contract.md §Crypto).
 const val PAIRING_KEY_BYTES = 32

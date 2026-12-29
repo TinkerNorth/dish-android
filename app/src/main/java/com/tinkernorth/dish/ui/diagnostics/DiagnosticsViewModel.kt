@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 import javax.inject.Inject
 
 @HiltViewModel
@@ -38,7 +37,6 @@ class DiagnosticsViewModel
     constructor(
         latencyProfilingStore: LatencyProfilingStore,
         private val physicalInputNative: PhysicalInputNative,
-        private val json: Json,
         private val sources: DiagnosticsSources,
         diagnosticsLog: DiagnosticsLogStore,
         private val support: DiagnosticsSupport,
@@ -139,9 +137,12 @@ class DiagnosticsViewModel
         private fun probeTicks(): Flow<LatencyUi> =
             flow {
                 physicalInputNative.setLatencyProbe(true)
+                val summary = DoubleArray(BENCH_SUMMARY_FIELDS)
+                val recent = DoubleArray(BENCH_RECENT_CAP)
                 try {
                     while (true) {
-                        val panel = parseLatencyPanel(physicalInputNative.hotPathBenchJson(false), json)
+                        val recentCount = physicalInputNative.readHotPathBench(false, summary, recent)
+                        val panel = latencyPanelFromNative(summary, recent, recentCount)
                         emit(panel?.let { LatencyUi.Stats(it) } ?: LatencyUi.Waiting)
                         delay(LATENCY_POLL_MS)
                     }

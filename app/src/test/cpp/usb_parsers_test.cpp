@@ -5041,3 +5041,35 @@ TEST(WriteVerdict, OutputsOtherThanRumbleGoOnlyByTheOutEndpoint) {
     EXPECT_EQ(usbparsers::OutputRoute::INTERRUPT_OUT, usbparsers::endpointRouteFor(kOutEndpoint));
     EXPECT_EQ(usbparsers::OutputRoute::NONE, usbparsers::endpointRouteFor(0));
 }
+
+TEST(ModelCapabilities, PacksAllFourteenPredicatesIntoOneBitmask) {
+    // Unknown model: only expectsFrameworkGamepad is set.
+    const uint32_t unknown = usbparsers::modelCapabilities(0x0001, 0x0002);
+    EXPECT_EQ(unknown, usbparsers::MODEL_CAP_EXPECTS_FRAMEWORK_GAMEPAD);
+
+    // DualSense (054C:0CE6): fast-lane, IMU, rumble, lightbar, player LEDs, trigger effects,
+    // mic-mute LED, haptic lanes, touchpad, expects framework gamepad; no trigger rumble / trackpads.
+    const uint32_t ds5 = usbparsers::modelCapabilities(0x054C, 0x0CE6);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_FAST_LANE);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_IMU);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_RUMBLE);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_LIGHTBAR);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_PLAYER_LEDS);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_TRIGGER_EFFECTS);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_MIC_MUTE_LED);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_HAPTIC_LANES);
+    EXPECT_NE(0u, ds5 & usbparsers::MODEL_CAP_TOUCHPAD);
+    EXPECT_EQ(0u, ds5 & usbparsers::MODEL_CAP_TRIGGER_RUMBLE);
+    EXPECT_EQ(0u, (ds5 >> usbparsers::MODEL_CAP_STEAM_TRACKPADS_SHIFT) & 0x3u);
+
+    // Steam Controller 2015 wired (28DE:1102): trackpads=1, extended buttons, IMU, does NOT expect framework gamepad.
+    const uint32_t steam2015 = usbparsers::modelCapabilities(0x28DE, 0x1102);
+    EXPECT_EQ(0u, steam2015 & usbparsers::MODEL_CAP_EXPECTS_FRAMEWORK_GAMEPAD);
+    EXPECT_NE(0u, steam2015 & usbparsers::MODEL_CAP_EXTENDED_BUTTONS);
+    EXPECT_EQ(1u, (steam2015 >> usbparsers::MODEL_CAP_STEAM_TRACKPADS_SHIFT) & 0x3u);
+
+    // Switch Pro (057E:2009): framework rumble unreliable, extended buttons, IMU, rumble.
+    const uint32_t pro = usbparsers::modelCapabilities(0x057E, 0x2009);
+    EXPECT_NE(0u, pro & usbparsers::MODEL_CAP_FRAMEWORK_RUMBLE_UNRELIABLE);
+    EXPECT_NE(0u, pro & usbparsers::MODEL_CAP_EXTENDED_BUTTONS);
+}

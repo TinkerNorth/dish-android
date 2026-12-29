@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "hotpath_latency.h"
-#include "text_format.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <cstdio>
 #include <ctime>
 #include <vector>
 
@@ -31,16 +29,11 @@ constexpr int64_t kUrbGapMaxNs = 100000000LL;
 constexpr size_t kDeviceWindow = 512;
 constexpr size_t kAccumulateCap = 262144;
 constexpr size_t kMaxTrackedDevices = 32;
-// How many raw samples the diagnostics sparkline plots.
-constexpr size_t kRecentSamples = 32;
 
 constexpr double kP50 = 0.50;
 constexpr double kP90 = 0.90;
 constexpr double kP99 = 0.99;
 constexpr double kRoundHalfUp = 0.5;
-constexpr size_t kNumberScratch = 32;
-constexpr size_t kPctlScratch = 256;
-constexpr size_t kTallyScratch = 64;
 
 constexpr uint64_t kSlotFree = 0;
 constexpr uint64_t kSlotClaiming = 1;
@@ -227,19 +220,13 @@ std::vector<double> rttWindowInOrder(RttStats& session) {
     return ordered;
 }
 
-// Appends the newest samples as a JSON array, oldest first. The sparkline wants recent shape
-// rather than an aggregate, so these go out raw.
-void appendRecentSamples(std::string& out, const char* name, const double* us, const size_t n) {
+// Copies the newest samples oldest-first for the diagnostics sparkline.
+size_t copyRecentSamples(const std::vector<double>& us, std::array<double, kRecentSamples>& dst) {
+    const size_t n = us.size();
     const size_t take = std::min(n, kRecentSamples);
     const size_t first = n - take;
-    out += '\"';
-    out += name;
-    out += "\":[";
-    for (size_t i = first; i < n; i++) {
-        if (i != first) out += ',';
-        dish_text::appendFormatted<kNumberScratch>(out, "%.0f", us[i]);
-    }
-    out += ']';
+    for (size_t i = 0; i < take; ++i) dst[i] = us[first + i];
+    return take;
 }
 
 // The sample at rank p of a sorted window, the rank rounded half up.
@@ -249,26 +236,20 @@ double percentileAt(const std::vector<double>& sorted, const double p) {
     return sorted[std::min(rank, last)];
 }
 
-void appendPctlValues(std::string& out, const char* name, std::vector<double> v) {
-    if (v.empty()) {
-        dish_text::appendFormatted<kPctlScratch>(out, "\"%s\":{\"n\":0}", name);
-        return;
-    }
+PercentileSummary summarizeValues(std::vector<double> v) {
+    PercentileSummary out{};
+    if (v.empty()) return out;
     std::sort(v.begin(), v.end());
-    double sum = 0;
+    double sum = 0.0;
     for (const double x : v) sum += x;
-    const double mean = sum / (double)v.size();
-    dish_text::appendFormatted<kPctlScratch>(
-        out,
-        "\"%s\":{\"n\":%zu,\"min\":%.2f,\"p50\":%.2f,\"p90\":%.2f,\"p99\":%.2f,"
-        "\"max\":%.2f,\"mean\":%.2f}",
-        name, v.size(), v.front(), percentileAt(v, kP50), percentileAt(v, kP90),
-        percentileAt(v, kP99), v.back(), mean);
-}
-
-template <typename RingT>
-void appendPctl(std::string& out, const char* name, RingT& r, const bool reset) {
-    appendPctlValues(out, name, r.snapshot(reset));
+    out.n = static_cast<uint32_t>(v.size());
+    out.min = v.front();
+    out.p50 = percentileAt(v, kP50);
+    out.p90 = percentileAt(v, kP90);
+    out.p99 = percentileAt(v, kP99);
+    out.max = v.back();
+    out.mean = sum / static_cast<double>(v.size());
+    return out;
 }
 
 } // namespace
@@ -331,16 +312,14 @@ void markGamepadSentAt(const int64_t sentNs) {
     recordStage1(deviceId, reapNs, sentNs);
 }
 
-std::string deviceLatencyJson(const int32_t deviceId) {
+DeviceLatencySnapshot readDeviceLatency(const int32_t deviceId) {
     std::vector<double> stage1;
     std::vector<double> gap;
     copyDeviceRings(deviceId, stage1, gap);
 
-    std::string out = "{";
-    appendPctlValues(out, "stage1_hotpath_us", std::move(stage1));
-    out += ',';
-    appendPctlValues(out, "urb_gap_us", std::move(gap));
-    out += '}';
+    DeviceLatencySnapshot out{};
+    out.stage1 = summarizeValues(std::move(stage1));
+    out.urbGap = summarizeValues(std::move(gap));
     return out;
 }
 
@@ -383,34 +362,27 @@ void clearRtt(RttStats& session) {
                           std::memory_order_release);
 }
 
-std::string sessionStatsJson(RttStats& session, const int missedAcks) {
+SessionStatsSnapshot readSessionStats(RttStats& session, const int missedAcks) {
     std::vector<double> ordered = rttWindowInOrder(session);
-    std::string out = "{";
-    appendRecentSamples(out, "rtt_recent_us", ordered.data(), ordered.size());
-    out += ',';
-    appendPctlValues(out, "rtt_us", std::move(ordered));
-    dish_text::appendFormatted<kTallyScratch>(out, ",\"pings\":%u,\"acks\":%u,\"missed\":%d}",
-                                              session.pings.load(std::memory_order_relaxed),
-                                              session.acks.load(std::memory_order_relaxed),
-                                              missedAcks);
+    SessionStatsSnapshot out{};
+    out.recentCount = copyRecentSamples(ordered, out.recentUs);
+    out.rtt = summarizeValues(std::move(ordered));
+    out.pings = session.pings.load(std::memory_order_relaxed);
+    out.acks = session.acks.load(std::memory_order_relaxed);
+    out.missed = missedAcks;
     return out;
 }
 
 void resetRttWindow() { g_rtt.clear(); }
 
-std::string statsJson(const bool reset) {
-    std::string out = "{\"enabled\":";
-    out += enabled() ? "true" : "false";
-    out += ',';
-    appendPctl(out, "stage1_hotpath_us", g_stage1, reset);
-    out += ',';
-    appendPctl(out, "urb_gap_us", g_urbGap, reset);
-    out += ',';
-    const std::vector<double> recent = g_rtt.snapshot(false);
-    appendRecentSamples(out, "rtt_recent_us", recent.data(), recent.size());
-    out += ',';
-    appendPctl(out, "rtt_us", g_rtt, reset);
-    out += '}';
+BenchStatsSnapshot readBenchStats(const bool reset) {
+    BenchStatsSnapshot out{};
+    out.enabled = enabled();
+    out.stage1 = summarizeValues(g_stage1.snapshot(reset));
+    out.urbGap = summarizeValues(g_urbGap.snapshot(reset));
+    std::vector<double> rttSamples = g_rtt.snapshot(reset);
+    out.recentCount = copyRecentSamples(rttSamples, out.recentUs);
+    out.rtt = summarizeValues(std::move(rttSamples));
     return out;
 }
 

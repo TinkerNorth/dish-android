@@ -8,20 +8,32 @@ import com.tinkernorth.dish.core.jni.ControllerRepository
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
 class HeartbeatReaderTest {
-    private val json = Json { ignoreUnknownKeys = true }
     private val hub = mockk<ConnectionCoordinator>()
     private val satellite = mockk<SatelliteConnectionManager>()
     private val controllers = mockk<ControllerRepository>()
-    private val reader = HeartbeatReader(hub, satellite, controllers, json)
+    private val reader = HeartbeatReader(hub, satellite, controllers)
 
     private fun session(handle: Int) = mockk<SatelliteConnection> { every { this@mockk.handle } returns handle }
+
+    private fun stubStats(
+        handle: Int,
+        pings: Double,
+        acks: Double,
+    ) {
+        every { controllers.readSessionStats(handle, any(), isNull()) } answers {
+            val out = secondArg<DoubleArray>()
+            out[7] = pings
+            out[8] = acks
+            out[9] = 1.0
+            0
+        }
+    }
 
     // Stubbed outside a mockk block, where get(...) would resolve to MockK's own dynamic call.
     @Before
@@ -33,23 +45,23 @@ class HeartbeatReaderTest {
 
     @Test
     fun `the native statistics give the checks sent and answered`() {
-        assertEquals(HeartbeatCount(HANDLE, sent = 42, answered = 40), heartbeatCountOf(json, HANDLE, STATS))
+        val summary =
+            DoubleArray(10).also {
+                it[7] = 42.0
+                it[8] = 40.0
+            }
+        assertEquals(HeartbeatCount(HANDLE, sent = 42, answered = 40), heartbeatCountFromStats(HANDLE, summary))
     }
 
     @Test
-    fun `a session that is gone answers with nothing, which is no count`() {
-        assertNull(heartbeatCountOf(json, HANDLE, ""))
-    }
-
-    @Test
-    fun `statistics without the tallies are no count`() {
-        assertNull(heartbeatCountOf(json, HANDLE, """{"rtt_us":{"samples":0}}"""))
+    fun `a short stats array is no count`() {
+        assertNull(heartbeatCountFromStats(HANDLE, DoubleArray(3)))
     }
 
     @Test
     fun `a satellite link's count is its session's, named by the session it was read from`() {
         every { satellite.get(PC) } returns session(HANDLE)
-        every { controllers.sessionStatsJson(HANDLE) } returns STATS
+        stubStats(HANDLE, pings = 42.0, acks = 40.0)
 
         assertEquals(mapOf(PC to HeartbeatCount(HANDLE, sent = 42, answered = 40)), reader.countsFor(setOf(FIRST_SLOT)))
     }
@@ -57,7 +69,7 @@ class HeartbeatReaderTest {
     @Test
     fun `two slots on one link are one count`() {
         every { satellite.get(PC) } returns session(HANDLE)
-        every { controllers.sessionStatsJson(HANDLE) } returns STATS
+        stubStats(HANDLE, pings = 42.0, acks = 40.0)
 
         assertEquals(setOf(PC), reader.countsFor(setOf(FIRST_SLOT, SECOND_SLOT)).keys)
     }
@@ -75,7 +87,7 @@ class HeartbeatReaderTest {
     @Test
     fun `a link whose session has closed is left out`() {
         every { satellite.get(DEN) } returns session(CLOSED_HANDLE)
-        every { controllers.sessionStatsJson(CLOSED_HANDLE) } returns ""
+        every { controllers.readSessionStats(CLOSED_HANDLE, any(), isNull()) } returns -1
 
         assertEquals(emptyMap<String, HeartbeatCount>(), reader.countsFor(setOf(DEN_SLOT)))
     }
@@ -91,6 +103,5 @@ class HeartbeatReaderTest {
         const val UNBOUND_SLOT = "-1004"
         const val HANDLE = 3
         const val CLOSED_HANDLE = -1
-        const val STATS = """{"rtt_recent_us":[],"rtt_us":{"samples":0},"pings":42,"acks":40,"missed":1}"""
     }
 }

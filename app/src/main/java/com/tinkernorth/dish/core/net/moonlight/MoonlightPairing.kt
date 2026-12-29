@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.core.net.moonlight
 
 import com.tinkernorth.dish.core.net.bytesToHex
+import com.tinkernorth.dish.core.net.hexToBytes
 
 /**
  * Client side of the Moonlight PIN pairing (Wolf http-pairing.adoc, mirrored
@@ -126,10 +127,6 @@ class MoonlightPairing(
         )
 
     private var serverResponseHash: ByteArray = ByteArray(0)
-
-    private fun hexToBytes(hex: String): ByteArray =
-        com.tinkernorth.dish.core.net
-            .hexToBytes(hex)
 
     companion object {
         const val SALT_LEN = 16

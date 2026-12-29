@@ -207,6 +207,14 @@ class MoonlightHostPortsTest {
             }
         }
 
+    @Test
+    fun `parseRtspPort extracts IPv4 and bracketed IPv6 RTSP ports via DOM and URI`() {
+        assertEquals(48010, parseRtspPort("<root><sessionUrl0>rtsp://10.0.0.5:48010</sessionUrl0></root>"))
+        assertEquals(48010, parseRtspPort("<root><sessionUrl0>rtsp://[fe80::1]:48010</sessionUrl0></root>"))
+        assertEquals(null, parseRtspPort("<root><sessionUrl0>http://10.0.0.5:80</sessionUrl0></root>"))
+        assertEquals(null, parseRtspPort("<root><other>rtsp://10.0.0.5:48010</other></root>"))
+    }
+
     private companion object {
         const val ADDRESS = "192.168.1.100"
         const val MOVED_HTTP_PORT = 48000

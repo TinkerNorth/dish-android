@@ -11,25 +11,12 @@ import org.junit.Test
 
 class SatelliteHttpBodiesTest {
     @Test
-    fun `jsonEscape escapes quotes backslashes and control characters`() {
-        assertEquals("""say \"hi\"""", jsonEscape("""say "hi""""))
-        assertEquals("""a\\b""", jsonEscape("""a\b"""))
-        assertEquals("""line\nfeed""", jsonEscape("line\nfeed"))
-        assertEquals("""carriage\rreturn""", jsonEscape("carriage\rreturn"))
-        assertEquals("""tab\tstop""", jsonEscape("tab\tstop"))
-        assertEquals("""bell\u0007""", jsonEscape("bell\u0007"))
-    }
-
-    @Test
-    fun `jsonEscape escapes both ends of the C0 range as a unicode escape`() {
-        assertEquals("""\u0000""", jsonEscape("\u0000"))
-        assertEquals("""\u001f""", jsonEscape("\u001f"))
-    }
-
-    @Test
-    fun `jsonEscape leaves the first printable character and DEL alone`() {
-        assertEquals(" ", jsonEscape(" "))
-        assertEquals("\u007f", jsonEscape("\u007f"))
+    fun `body encoding escapes quotes backslashes control characters and preserves unicode`() {
+        val tricky = "say \"hi\" \\ a\nb\rc\t\u0007\u0000\u001f Téléphone d'Élodie"
+        val body = disconnectBody(tricky)
+        assertEquals(tricky, jsonGet(body, "deviceId"))
+        assertTrue(body.contains("""\u0000"""))
+        assertTrue(body.contains("""\u001f"""))
     }
 
     @Test
@@ -45,13 +32,6 @@ class SatelliteHttpBodiesTest {
     @Test
     fun `the bodies are sent as json`() {
         assertEquals("application/json", MIME_JSON)
-    }
-
-    @Test
-    fun `jsonEscape leaves plain and non-ascii text alone`() {
-        assertEquals("Pixel 9 Pro", jsonEscape("Pixel 9 Pro"))
-        assertEquals("Téléphone d'Élodie", jsonEscape("Téléphone d'Élodie"))
-        assertEquals("", jsonEscape(""))
     }
 
     @Test

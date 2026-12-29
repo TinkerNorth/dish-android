@@ -501,24 +501,35 @@ void resetPublishLatch(DeviceState& s) {
     s.lastSRY = 0;
 }
 
-size_t formatDeviceStateJson(const DeviceState& s, char* buf, const size_t cap) {
+void packDeviceState(const DeviceState& s, int32_t out[kDeviceStateFields]) noexcept {
     const uint32_t wireExtButtons = s.extButtons & dish_wire::EXT_BUTTONS_KNOWN_MASK;
-    const int n = snprintf(
-        buf, cap,
-        "{\"buttons\":%u,\"lt\":%u,\"rt\":%u,\"lx\":%d,\"ly\":%d,\"rx\":%d,\"ry\":%d,"
-        "\"motionValid\":%s,\"gx\":%d,\"gy\":%d,\"gz\":%d,\"ax\":%d,\"ay\":%d,\"az\":%d,"
-        "\"touchValid\":%s,\"f0Active\":%s,\"f0Id\":%u,\"f0X\":%d,\"f0Y\":%d,"
-        "\"f1Active\":%s,\"f1Id\":%u,\"f1X\":%d,\"f1Y\":%d,\"click\":%s,"
-        "\"extButtons\":%u,\"rightClick\":%s,\"wheel\":%d}",
-        (unsigned)s.wButtons, (unsigned)s.bLT, (unsigned)s.bRT, (int)s.sLX, (int)s.sLY, (int)s.sRX,
-        (int)s.sRY, s.motionValid ? "true" : "false", (int)s.gyroX, (int)s.gyroY, (int)s.gyroZ,
-        (int)s.accelX, (int)s.accelY, (int)s.accelZ, s.touchValid ? "true" : "false",
-        s.touch0Active ? "true" : "false", (unsigned)s.touch0Id, (int)s.touch0X, (int)s.touch0Y,
-        s.touch1Active ? "true" : "false", (unsigned)s.touch1Id, (int)s.touch1X, (int)s.touch1Y,
-        s.touchClick ? "true" : "false", (unsigned)wireExtButtons,
-        s.touchRightDown ? "true" : "false", (int)s.touchScrollV);
-    const bool fits = n >= 0 && (size_t)n < cap;
-    return fits ? (size_t)n : 0;
+    out[0] = static_cast<int32_t>(s.wButtons);
+    out[1] = static_cast<int32_t>(s.bLT);
+    out[2] = static_cast<int32_t>(s.bRT);
+    out[3] = static_cast<int32_t>(s.sLX);
+    out[4] = static_cast<int32_t>(s.sLY);
+    out[5] = static_cast<int32_t>(s.sRX);
+    out[6] = static_cast<int32_t>(s.sRY);
+    out[7] = s.motionValid ? 1 : 0;
+    out[8] = static_cast<int32_t>(s.gyroX);
+    out[9] = static_cast<int32_t>(s.gyroY);
+    out[10] = static_cast<int32_t>(s.gyroZ);
+    out[11] = static_cast<int32_t>(s.accelX);
+    out[12] = static_cast<int32_t>(s.accelY);
+    out[13] = static_cast<int32_t>(s.accelZ);
+    out[14] = s.touchValid ? 1 : 0;
+    out[15] = s.touch0Active ? 1 : 0;
+    out[16] = static_cast<int32_t>(s.touch0Id);
+    out[17] = static_cast<int32_t>(s.touch0X);
+    out[18] = static_cast<int32_t>(s.touch0Y);
+    out[19] = s.touch1Active ? 1 : 0;
+    out[20] = static_cast<int32_t>(s.touch1Id);
+    out[21] = static_cast<int32_t>(s.touch1X);
+    out[22] = static_cast<int32_t>(s.touch1Y);
+    out[23] = s.touchClick ? 1 : 0;
+    out[24] = static_cast<int32_t>(wireExtButtons);
+    out[25] = s.touchRightDown ? 1 : 0;
+    out[26] = static_cast<int32_t>(s.touchScrollV);
 }
 
 bool operator==(const TouchpadState& a, const TouchpadState& b) {
