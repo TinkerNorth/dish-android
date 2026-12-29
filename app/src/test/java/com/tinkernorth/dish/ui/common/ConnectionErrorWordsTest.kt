@@ -31,6 +31,7 @@ private val EVERY_CONNECTION_ERROR: List<ConnectionError> =
         ConnectionError.AppUpdateRequired,
         ConnectionError.ApprovalDeclined,
         ConnectionError.ApprovalTimedOut,
+        ConnectionError.PairingWindowClosed,
         ConnectionError.PairingFailed,
         ConnectionError.PairingRefused(REASON),
         ConnectionError.PairingRateLimited(30),
@@ -137,6 +138,26 @@ class ConnectionErrorWordsTest {
         assertEquals(
             Words(R.string.conn_error_title_approval_timed_out, Lookup(R.string.conn_error_approval_timed_out)),
             wordsOf(ConnectionError.ApprovalTimedOut),
+        )
+    }
+
+    @Test
+    fun `a closed pairing window instructs the person to open pairing on the PC or enter its PIN`() {
+        assertEquals(
+            Words(R.string.conn_error_title_pairing_window_closed, Lookup(R.string.conn_error_pairing_window_closed)),
+            wordsOf(ConnectionError.PairingWindowClosed),
+        )
+    }
+
+    @Test
+    fun `a rate-limited pairing attempt reports the retry delay or generic fallback`() {
+        assertEquals(
+            Words(R.string.conn_error_title_pairing_failed, Lookup(R.string.conn_error_pairing_rate_limited_d, listOf("30"))),
+            wordsOf(ConnectionError.PairingRateLimited(30)),
+        )
+        assertEquals(
+            Words(R.string.conn_error_title_pairing_failed, Lookup(R.string.conn_error_pairing_rate_limited)),
+            wordsOf(ConnectionError.PairingRateLimited(null)),
         )
     }
 

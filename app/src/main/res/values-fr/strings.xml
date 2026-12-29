@@ -1064,6 +1064,8 @@
     <string name="stream_bitrate_guide_mid">35 à 50 Mbps : Plafond équilibré pour 1080p à 1440p à 60 ou 120 Hz.</string>
     <string name="stream_bitrate_guide_high">80 à 150 Mbps : Plafond haute précision pour 4K HDR ou haute fréquence sur Wi-Fi rapide ou LAN.</string>
     <string name="stream_bitrate_guide_ultra">200 à 250 Mbps : Dépasse la limite de 150 Mbps d\'Automatique pour l\'Ethernet filaire et le 4:4:4.</string>
-    <string name="conn_error_pairing_rate_limited">Le code d\'association a expiré après trop de tentatives. Réessayez bientôt.</string>
-    <string name="conn_error_pairing_rate_limited_d">Le code d\'association a expiré après trop de tentatives. Réessayez dans %1$s secondes.</string>
+    <string name="conn_error_title_pairing_window_closed">%1$s n\'accepte pas les demandes d\'appairage</string>
+    <string name="conn_error_pairing_window_closed">Cliquez d\'abord sur Appairer un appareil sur le PC ou saisissez le code PIN du PC.</string>
+    <string name="conn_error_pairing_rate_limited">Trop de tentatives d\'appairage. Réessayez bientôt.</string>
+    <string name="conn_error_pairing_rate_limited_d">Trop de tentatives d\'appairage. Réessayez dans %1$s secondes.</string>
 </resources>

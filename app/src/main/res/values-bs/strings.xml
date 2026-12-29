@@ -1062,6 +1062,8 @@
     <string name="stream_bitrate_guide_mid">35 do 50 Mbps: Uravnoteženo ograničenje za 1080p do 1440p pri 60 do 120 Hz.</string>
     <string name="stream_bitrate_guide_high">80 do 150 Mbps: Ograničenje visokih detalja za 4K HDR ili visoko osvježavanje na brzom Wi-Fi-ju ili LAN-u.</string>
     <string name="stream_bitrate_guide_ultra">200 do 250 Mbps: Podiže granicu iznad automatskih 150 Mbps za žičani Ethernet i 4:4:4.</string>
-    <string name="conn_error_pairing_rate_limited">Kod za uparivanje je istekao nakon previše pokušaja. Pokušajte ponovo uskoro.</string>
-    <string name="conn_error_pairing_rate_limited_d">Kod za uparivanje je istekao nakon previše pokušaja. Pokušajte ponovo za %1$s sekundi.</string>
+    <string name="conn_error_title_pairing_window_closed">%1$s ne prihvata zahtjeve za uparivanje</string>
+    <string name="conn_error_pairing_window_closed">Prvo kliknite Upari uređaj na računaru ili unesite PIN sa računara.</string>
+    <string name="conn_error_pairing_rate_limited">Previše pokušaja uparivanja. Pokušajte ponovo uskoro.</string>
+    <string name="conn_error_pairing_rate_limited_d">Previše pokušaja uparivanja. Pokušajte ponovo za %1$s sekundi.</string>
 </resources>
