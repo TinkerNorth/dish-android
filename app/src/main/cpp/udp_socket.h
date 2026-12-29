@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -54,6 +55,15 @@ void wakeReceiver(int sock);
 
 // false for anything but an IPv4 literal, such as an IPv6 literal from mDNS.
 bool ipv4Destination(const char* ip, int port, sockaddr_in& out);
+
+// A UDP socket bound to INADDR_ANY:port with SO_REUSEADDR and the given receive timeout, used for
+// LAN discovery beacons. Pass port == 0 for an ephemeral port (written to boundPortOut when
+// non-null). Returns -1 on failure.
+int openDiscoverySocket(uint16_t port, uint32_t receiveTimeoutMs, uint16_t* boundPortOut = nullptr);
+
+// Receives one datagram along with the sender's IPv4 literal; returns bytes read, or -1 with errno
+// set on timeout or error.
+ssize_t receiveDatagramFrom(int sock, uint8_t* buf, size_t cap, std::string& senderIpOut);
 
 inline ssize_t sendToSocket(void*, const int sock, const uint8_t* packet, const size_t len,
                             const sockaddr_in& dest) {

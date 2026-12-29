@@ -282,6 +282,7 @@ target_link_libraries(audio_codec_test PRIVATE GTest::gtest_main opus)
 # Their socket calls go through udp_socket.h, POSIX on a POSIX host and Winsock through the
 # test-side udp_socket_windows.cpp on a Windows one.
 set(DISH_CORE_SOURCES
+    "${SATELLITE_CPP}/discovery_beacon.cpp"
     "${SATELLITE_CPP}/session_table.cpp"
     "${SATELLITE_CPP}/slot_table.cpp"
     "${SATELLITE_CPP}/send_path.cpp"
@@ -341,10 +342,18 @@ foreach(primitive_test mpmc_ring_test worker_wake_test)
     target_link_libraries(${primitive_test} PRIVATE GTest::gtest_main Threads::Threads)
 endforeach()
 
+# Pure lock-free Direct-USB feedback bypass router and rumble duration clamp (TSan-tested).
+add_executable(direct_feedback_router_test
+    direct_feedback_router_test.cpp
+)
+target_include_directories(direct_feedback_router_test PRIVATE "${SATELLITE_CPP}")
+target_compile_options(direct_feedback_router_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(direct_feedback_router_test PRIVATE GTest::gtest_main Threads::Threads)
+
 # send_path_test also holds the units to the bytes pinned in wire_vectors.h.
-foreach(unit_test udp_socket_test session_table_test send_path_test slot_table_test
-                  receive_path_test bridge_queue_test feedback_queue_test speaker_queue_test
-                  usb_device_table_test usb_output_test)
+foreach(unit_test udp_socket_test discovery_beacon_test session_table_test send_path_test
+                  slot_table_test receive_path_test bridge_queue_test feedback_queue_test
+                  speaker_queue_test usb_device_table_test usb_output_test)
     add_executable(${unit_test} ${unit_test}.cpp)
     target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(${unit_test} PRIVATE GTest::gtest_main fake_satellite dish_core)
@@ -526,6 +535,8 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     mpmc_ring_test
     worker_wake_test
     udp_socket_test
+    discovery_beacon_test
+    direct_feedback_router_test
     session_table_test
     send_path_test
     slot_table_test
@@ -570,6 +581,8 @@ gtest_discover_tests(send_counter_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(message_tally_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(send_path_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(udp_socket_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(discovery_beacon_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(direct_feedback_router_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(session_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(slot_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(receive_path_test DISCOVERY_MODE PRE_TEST)

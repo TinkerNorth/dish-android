@@ -140,7 +140,12 @@ target_compile_options(opus PRIVATE $<$<CONFIG:Debug>:-O2>)
 
 # ── Main satellite library ──────────────────────────────────────────────────
 add_library(satellite SHARED
-    satellite_jni.cpp
+    jni_bridges.cpp
+    game_activity_glue.cpp
+    session_jni.cpp
+    physical_usb_jni.cpp
+    model_instrumentation_jni.cpp
+    discovery_beacon.cpp
     session_table.cpp
     slot_table.cpp
     send_path.cpp
