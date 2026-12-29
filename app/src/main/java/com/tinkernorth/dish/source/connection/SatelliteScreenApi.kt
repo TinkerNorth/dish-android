@@ -14,6 +14,7 @@ import com.tinkernorth.dish.core.model.ScreenErrorDto
 import com.tinkernorth.dish.core.model.ScreenLibrary
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenWriteDto
+import com.tinkernorth.dish.core.model.StreamCreateOffer
 import com.tinkernorth.dish.core.model.StreamCreateRequestDto
 import com.tinkernorth.dish.core.model.StreamInputPolicyRequestDto
 import com.tinkernorth.dish.core.model.StreamPatchRequestDto
@@ -25,10 +26,12 @@ import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.core.net.castOverlayBody
 import com.tinkernorth.dish.core.net.castTargetsAnswer
 import com.tinkernorth.dish.core.net.displaysCatalogAnswer
+import com.tinkernorth.dish.core.net.mutationOkAnswer
 import com.tinkernorth.dish.core.net.rosterPanicMuteBody
 import com.tinkernorth.dish.core.net.screenLibraryAnswer
 import com.tinkernorth.dish.core.net.screenStateAnswer
 import com.tinkernorth.dish.core.net.screenWriteBody
+import com.tinkernorth.dish.core.net.streamCreateAnswer
 import com.tinkernorth.dish.core.net.streamCreateBody
 import com.tinkernorth.dish.core.net.streamInputPolicyBody
 import com.tinkernorth.dish.core.net.streamPatchBody
@@ -55,18 +58,27 @@ class SatelliteScreenApi
         private val gateway: DiscoveryGateway,
         private val json: Json,
     ) {
-        suspend fun read(id: String): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.Read))
+        suspend fun read(id: String): ScreenAnswer<ScreenState> {
+            val deviceId = satellites.peerFor(id)?.deviceId
+            return screenStateAnswer(json, ask(id, ScreenRoute.Read), selfDeviceId = deviceId)
+        }
 
         suspend fun write(
             id: String,
             write: ScreenWriteDto,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.Write, screenWriteBody(write)))
+        ): ScreenAnswer<ScreenState> {
+            val deviceId = satellites.peerFor(id)?.deviceId
+            return screenStateAnswer(json, ask(id, ScreenRoute.Write, screenWriteBody(write)), selfDeviceId = deviceId)
+        }
 
         suspend fun closeApp(
             id: String,
             app: String,
             force: Boolean = false,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.CloseApp(app, force)))
+        ): ScreenAnswer<ScreenState> {
+            val deviceId = satellites.peerFor(id)?.deviceId
+            return screenStateAnswer(json, ask(id, ScreenRoute.CloseApp(app, force)), selfDeviceId = deviceId)
+        }
 
         suspend fun castTargets(id: String): ScreenAnswer<CastTargets> = castTargetsAnswer(json, ask(id, ScreenRoute.Targets))
 
@@ -108,19 +120,19 @@ class SatelliteScreenApi
         suspend fun createStream(
             id: String,
             request: StreamCreateRequestDto,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.StreamsCreate, streamCreateBody(request)))
+        ): ScreenAnswer<StreamCreateOffer> = streamCreateAnswer(json, ask(id, ScreenRoute.StreamsCreate, streamCreateBody(request)))
 
         suspend fun patchStream(
             id: String,
             streamId: Long,
             request: StreamPatchRequestDto,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.StreamPatch(streamId), streamPatchBody(request)))
+        ): ScreenAnswer<Unit> = mutationOkAnswer(json, ask(id, ScreenRoute.StreamPatch(streamId), streamPatchBody(request)))
 
         suspend fun deleteStream(
             id: String,
             streamId: Long,
             stopApp: Boolean = false,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.StreamDelete(streamId, stopApp)))
+        ): ScreenAnswer<Unit> = mutationOkAnswer(json, ask(id, ScreenRoute.StreamDelete(streamId, stopApp)))
 
         suspend fun displays(id: String): ScreenAnswer<DisplaysCatalog> = displaysCatalogAnswer(json, ask(id, ScreenRoute.Displays))
 
@@ -128,8 +140,8 @@ class SatelliteScreenApi
             id: String,
             streamId: Long,
             mode: InputControlMode,
-        ): ScreenAnswer<ScreenState> =
-            screenStateAnswer(
+        ): ScreenAnswer<Unit> =
+            mutationOkAnswer(
                 json,
                 ask(id, ScreenRoute.StreamInputPolicy(streamId), streamInputPolicyBody(StreamInputPolicyRequestDto(mode.wire))),
             )
@@ -137,8 +149,8 @@ class SatelliteScreenApi
         suspend fun setRosterPanicMute(
             id: String,
             muted: Boolean,
-        ): ScreenAnswer<ScreenState> =
-            screenStateAnswer(
+        ): ScreenAnswer<Unit> =
+            mutationOkAnswer(
                 json,
                 ask(id, ScreenRoute.RosterPanicMute, rosterPanicMuteBody(RosterPanicMuteRequestDto(muted))),
             )

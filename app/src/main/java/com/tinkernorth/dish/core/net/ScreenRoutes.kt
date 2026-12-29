@@ -21,7 +21,13 @@ import java.net.URLEncoder
 
 private const val SCREEN_PATH = "/api/screen"
 private const val READ_TIMEOUT_MS = 5_000
-private const val HTTP_UNPROCESSABLE = 422
+private val CAPACITY_EXHAUSTED_CODES =
+    setOf(
+        "STREAM_LIMIT_REACHED",
+        "CAST_LIMIT_REACHED",
+        "ENCODER_CAPACITY_EXHAUSTED",
+        "VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE",
+    )
 
 // A write converges before it answers: the PC opens its capture and its encoder, or ends them.
 private const val WRITE_TIMEOUT_MS = 15_000
@@ -132,7 +138,8 @@ internal fun screenWriteBody(write: ScreenWriteDto): String = screenRouteWriter.
 internal fun screenStateAnswer(
     json: Json,
     reply: HttpReply,
-): ScreenAnswer<ScreenState> = screenAnswerOf(json, reply, ScreenStateDto.serializer(), ::screenStateOf)
+    selfDeviceId: String? = null,
+): ScreenAnswer<ScreenState> = screenAnswerOf(json, reply, ScreenStateDto.serializer()) { screenStateOf(it, selfDeviceId) }
 
 internal fun castTargetsAnswer(
     json: Json,
@@ -149,16 +156,31 @@ internal fun <D, T> screenAnswerOf(
     reply: HttpReply,
     body: DeserializationStrategy<D>,
     read: (D) -> T,
-): ScreenAnswer<T> =
-    when {
-        reply.status == HttpURLConnection.HTTP_OK ->
+): ScreenAnswer<T> = screenAnswerWithStatus(json, reply, body, acceptCreated = false) { read(it) }
+
+internal fun <D, T> screenAnswerWithStatus(
+    json: Json,
+    reply: HttpReply,
+    body: DeserializationStrategy<D>,
+    acceptCreated: Boolean,
+    read: (D) -> T?,
+): ScreenAnswer<T> {
+    val isOkStatus =
+        reply.status == HttpURLConnection.HTTP_OK ||
+            (acceptCreated && reply.status == HttpURLConnection.HTTP_CREATED)
+    return when {
+        isOkStatus ->
             runCatching { json.decodeFromString(body, reply.body) }
                 .getOrNull()
-                ?.let { ScreenAnswer.Ok(read(it)) }
+                ?.let(read)
+                ?.let { ScreenAnswer.Ok(it) }
                 ?: ScreenAnswer.Refused(reply.status)
         reply.status == 0 -> ScreenAnswer.Unreachable
         else -> refusalOf(reply.status, runCatching { json.decodeFromString(ScreenErrorDto.serializer(), reply.body) }.getOrNull())
     }
+}
+
+private const val HTTP_UNPROCESSABLE = 422
 
 private fun refusalOf(
     status: Int,
@@ -166,16 +188,20 @@ private fun refusalOf(
 ): ScreenAnswer<Nothing> =
     when {
         status == HttpURLConnection.HTTP_FORBIDDEN && body?.code == "SCREEN_NOT_GRANTED" -> ScreenAnswer.NotGranted
-        status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownApp" -> ScreenAnswer.UnknownApp
-        status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownTarget" -> ScreenAnswer.UnknownTarget
-        status == HTTP_UNPROCESSABLE && body?.error == "nothingPlayable" -> ScreenAnswer.NothingPlayable
+        status == HttpURLConnection.HTTP_NOT_FOUND && (body?.error == "unknownApp" || body?.code == "UNKNOWN_APP") ->
+            ScreenAnswer.UnknownApp
+        status == HttpURLConnection.HTTP_NOT_FOUND && (body?.error == "unknownTarget" || body?.code == "UNKNOWN_TARGET") ->
+            ScreenAnswer.UnknownTarget
+        status == HTTP_UNPROCESSABLE && (body?.error == "nothingPlayable" || body?.code == "NOTHING_PLAYABLE") ->
+            ScreenAnswer.NothingPlayable
         status == HttpURLConnection.HTTP_CONFLICT && body?.code == "VIRTUAL_DISPLAY_LIMIT_REACHED" ->
             ScreenAnswer.VirtualDisplayLimitReached(
                 maxVirtualDisplays = body.maxVirtualDisplays ?: 0,
-                fallbackDisplayId = body.fallbackDisplayId?.takeIf(String::isNotBlank),
+                fallbackDisplayId =
+                    body.fallbackAttachDisplayId?.takeIf(String::isNotBlank)
+                        ?: body.fallbackDisplayId?.takeIf(String::isNotBlank),
             )
-        status == HttpURLConnection.HTTP_UNAVAILABLE &&
-            (body?.code == "ENCODER_CAPACITY_EXHAUSTED" || body?.code == "VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE") ->
+        status == HttpURLConnection.HTTP_UNAVAILABLE && body?.code in CAPACITY_EXHAUSTED_CODES ->
             ScreenAnswer.EncoderCapacityExhausted
         else -> ScreenAnswer.Refused(status)
     }

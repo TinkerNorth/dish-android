@@ -265,7 +265,6 @@
         <item quantity="other">%1$d kontrolera povezano sa %2$s</item>
     </plurals>
     <string name="dish_controls">Kontrole</string>
-    <string name="dish_no_controls">Bez kontrola</string>
     <string name="dish_gamepad">Kontroler</string>
     <string name="dish_mouse">Miš</string>
     <string name="dish_still_running">Još radi</string>

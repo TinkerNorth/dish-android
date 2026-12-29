@@ -282,8 +282,10 @@ internal class GamepadPadRenderer(
                     "R",
                     density,
                 )
-            PadControl.L3 -> drawStick(c, l.l3Stick, recognizer.l3StickDx, recognizer.l3StickDy, "L3", density)
-            PadControl.R3 -> drawStick(c, l.r3Stick, recognizer.r3StickDx, recognizer.r3StickDy, "R3", density)
+            PadControl.L3 ->
+                drawStick(c, l.l3Stick.cx, l.l3Stick.cy, l.l3Stick.radius, recognizer.l3StickDx, recognizer.l3StickDy, "L3", density)
+            PadControl.R3 ->
+                drawStick(c, l.r3Stick.cx, l.r3Stick.cy, l.r3Stick.radius, recognizer.r3StickDx, recognizer.r3StickDy, "R3", density)
             PadControl.TRACKPAD -> drawTrackpad(c, view, l, recognizer, s, density, trackpadClickFlash)
             PadControl.SELECT -> drawCentreButton(c, drawables.icSelect, l.select, s.buttons and GamepadTouchView.BTN_SELECT != 0)
             PadControl.START -> drawCentreButton(c, drawables.icStart, l.start, s.buttons and GamepadTouchView.BTN_START != 0)
@@ -308,10 +310,11 @@ internal class GamepadPadRenderer(
         density: Float,
     ) {
         val floating = view.overPicture && tracker.active
-        val stick = if (floating) Circle(tracker.originX, tracker.originY, baseStick.radius) else baseStick
+        val cx = if (floating) tracker.originX else baseStick.cx
+        val cy = if (floating) tracker.originY else baseStick.cy
         val dx = if (floating) tracker.normDx else fallbackDx
         val dy = if (floating) tracker.normDy else fallbackDy
-        drawStick(c, stick, dx, dy, label, density)
+        drawStick(c, cx, cy, baseStick.radius, dx, dy, label, density)
     }
 
     private fun drawGhost(
@@ -510,15 +513,14 @@ internal class GamepadPadRenderer(
 
     private fun drawStick(
         c: Canvas,
-        stick: Circle,
+        cx: Float,
+        cy: Float,
+        radius: Float,
         dx: Float,
         dy: Float,
         label: String,
         density: Float,
     ) {
-        val cx = stick.cx
-        val cy = stick.cy
-        val radius = stick.radius
         c.drawCircle(cx, cy, radius, paintStickBg)
         paintStickRing.strokeWidth = STICK_RING_STROKE_DP * density
         c.drawCircle(cx, cy, radius, paintStickRing)

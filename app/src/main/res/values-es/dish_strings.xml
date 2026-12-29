@@ -265,7 +265,6 @@
         <item quantity="other">%1$d mandos vinculados a %2$s</item>
     </plurals>
     <string name="dish_controls">Controles</string>
-    <string name="dish_no_controls">Sin controles</string>
     <string name="dish_gamepad">Mando</string>
     <string name="dish_mouse">Ratón</string>
     <string name="dish_still_running">Sigue abierta</string>

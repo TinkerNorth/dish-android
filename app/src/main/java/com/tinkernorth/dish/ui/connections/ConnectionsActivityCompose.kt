@@ -347,7 +347,7 @@ private fun ConnectionsActivityScreenContent(
         onResolveMenuItems = if (isTv) null else resolveMenu,
         onCardMenuAction = { id, actionId -> holder.dispatchContextMenu(id, actionId, state) },
         statusSuffix = { connectionId -> PcStatusTelemetryLeaf(connectionId = connectionId, connections = viewModel) },
-        sessionTelemetry = if (isTv) null else { card -> PcSessionTelemetryLeaf(card = card, connections = viewModel) },
+        sessionTelemetry = { card -> PcSessionTelemetryLeaf(card = card, connections = viewModel) },
         showTitle = false,
         extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
         detailPane = { showBack, animatedConnectionId ->

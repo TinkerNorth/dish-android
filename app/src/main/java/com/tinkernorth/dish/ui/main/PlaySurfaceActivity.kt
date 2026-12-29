@@ -138,6 +138,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         binding = ActivityPlaySurfaceBinding.inflate(layoutInflater)
         setContentView(binding.root)
         installBaseScaffolding()
+        setPointerCaptureArbiter(::reconcilePointerCapture)
 
         val initialMode = resolveInitialPlayMode(savedInstanceState)
         installOverlay(legacyLayerForMode(initialMode))
@@ -225,8 +226,10 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         inputBridge = stack.inputBridge
         layers = stack.layers
         chromeController = stack.chromeController
+        overlay.setComposeQuickPillOwned(chromeController != null)
         layers.install(initialMode)
         chromeController?.install(initialMode)
+        syncUiAdpfFrameLoop()
     }
 
     private fun resolveInitialPlayMode(savedInstanceState: Bundle?): PlayControlMode {
@@ -455,7 +458,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         layers.setMode(mode)
         overlay.onLayerChanged(layers.activeLayer)
         chromeController?.updateActiveMode(mode)
+        syncUiAdpfFrameLoop()
         if (persist) controlModeStore.setModeFor(connectionId, currentActiveAppId(), mode)
+    }
+
+    private fun syncUiAdpfFrameLoop() {
+        val interactiveUiActive =
+            (::layers.isInitialized && layers.activeMode != PlayControlMode.NONE) ||
+                isAnyBlockingChromeOpen()
+        setUiAdpfFrameLoopEnabled(interactiveUiActive)
     }
 
     private fun setPadArranging(enabled: Boolean) = layers.setArranging(enabled)
@@ -496,7 +507,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val transition =
             captureArbiter.reconcile(
                 windowHasFocus = windowFocused,
-                padTouchpadNeedsCapture = false,
+                padTouchpadNeedsCapture = padTouchpadNeedsCapture(),
                 hardwareMouseConnected = gamepadRegistry.hasHardwareMouse.value,
                 chromeOrImeBlocking = isAnyBlockingChromeOpen(),
             )
@@ -505,6 +516,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             CaptureTransition.RELEASE -> binding.root.releasePointerCapture()
             CaptureTransition.NONE -> Unit
         }
+        syncUiAdpfFrameLoop()
     }
 
     private fun installPictureGround() {

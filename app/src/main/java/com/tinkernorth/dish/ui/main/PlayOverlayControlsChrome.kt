@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ModifierLatchState
@@ -215,11 +217,13 @@ private fun PlayQuickPillCollapsedHandle(
     modifier: Modifier = Modifier,
 ) {
     val colors = DishTheme.colors
+    val summonDescription = stringResource(id = R.string.play_overlay_summon_handle)
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier =
             modifier
                 .size(width = QUICK_PILL_HIT_W, height = QUICK_PILL_HIT_H)
+                .semantics { contentDescription = summonDescription }
                 .clickable(onClick = onExpand),
     ) {
         Box(

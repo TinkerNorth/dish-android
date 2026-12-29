@@ -7,6 +7,7 @@ import android.content.Context
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.DishPlatformPolicy
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.connections.BtRowUi
@@ -45,10 +46,12 @@ internal fun satelliteKnownCardUiForPlatform(
     includeLiveTelemetry: Boolean = true,
     isTelevision: Boolean = false,
 ): DishPcCardUi {
+    val policy = DishPlatformPolicy(isTelevision = isTelevision)
     val display = mapSatelliteKnownCard(row)
     val online = row.summary.live == LinkState.Connected
+    val showSlotsAndPointer = policy.showsPcCardSlotsAndPointer
     val filteredAction =
-        if (isTelevision && display.action?.kind == PcActionKind.OPEN_MOUSE) {
+        if (!showSlotsAndPointer && display.action?.kind == PcActionKind.OPEN_MOUSE) {
             null
         } else {
             display.action
@@ -60,14 +63,14 @@ internal fun satelliteKnownCardUiForPlatform(
             context = context,
             id = row.summary.id,
             display = adjustedDisplay,
-            ownSlots = if (isTelevision) 0 else row.summary.registeredSlotIds.size,
-            otherSlots = if (isTelevision) 0 else row.otherSlots,
-            maxSlots = if (isTelevision) 0 else row.maxSlots,
-            showSlotMeter = !isTelevision && online && row.maxSlots > 0,
+            ownSlots = if (showSlotsAndPointer) row.summary.registeredSlotIds.size else 0,
+            otherSlots = if (showSlotsAndPointer) row.otherSlots else 0,
+            maxSlots = if (showSlotsAndPointer) row.maxSlots else 0,
+            showSlotMeter = showSlotsAndPointer && online && row.maxSlots > 0,
             selected = selected,
             includeLiveTelemetry = includeLiveTelemetry,
         )
-    return if (isTelevision && online) {
+    return if (!showSlotsAndPointer && online) {
         base.copy(sessionFact = DishFactRowUi(label = "", value = ""))
     } else {
         base

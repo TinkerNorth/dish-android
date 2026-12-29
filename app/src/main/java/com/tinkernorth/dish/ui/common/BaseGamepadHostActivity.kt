@@ -108,6 +108,16 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
         gamepadHost?.clearPictureTargetMode()
     }
 
+    protected fun setPointerCaptureArbiter(onChange: (() -> Unit)?) {
+        gamepadHost?.setPointerCaptureArbiter(onChange)
+    }
+
+    protected fun padTouchpadNeedsCapture(): Boolean = gamepadHost?.padTouchpadNeedsCapture() == true
+
+    protected fun setUiAdpfFrameLoopEnabled(enabled: Boolean) {
+        gamepadHost?.setUiAdpfFrameLoopEnabled(enabled)
+    }
+
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)
 
     protected fun openExternalUrl(

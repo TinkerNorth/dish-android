@@ -24,7 +24,7 @@
     </FrameLayout>
 
     <!-- Zero-latency View touch layers switched live without recreating the SurfaceView. -->
-    <FrameLayout
+    <com.tinkernorth.dish.ui.main.HybridTouchSplitLayout
         android:id="@+id/layerContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
@@ -194,7 +194,7 @@
                     app:layout_constraintTop_toTopOf="parent" />
             </androidx.constraintlayout.widget.ConstraintLayout>
         </LinearLayout>
-    </FrameLayout>
+    </com.tinkernorth.dish.ui.main.HybridTouchSplitLayout>
 
     <!-- D-96 Opt-in 2 Hz Live Telemetry HUD: strictly non-interactive pointer-passthrough capsule. -->
     <LinearLayout

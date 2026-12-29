@@ -16,6 +16,18 @@ import com.tinkernorth.dish.hotpath.overlay.MOUSE_GESTURE_TOGGLE_KEYBOARD
 import com.tinkernorth.dish.hotpath.overlay.MOUSE_GESTURE_ZOOM_CHANGED
 import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_LEFT
 import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_RIGHT
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_BTN_BARREL1
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_BTN_BARREL2
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_BTN_INVERTED
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_BTN_TIP
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_CANCEL
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_DOWN
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_HOVER
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_LEAVE
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_MOVE
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_TOOL_ERASER
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_TOOL_PEN
+import com.tinkernorth.dish.hotpath.overlay.ROUTER_PEN_UP
 import com.tinkernorth.dish.hotpath.overlay.ScreenMouseTouchEngine
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -71,6 +83,16 @@ class PlayMouseTouchCanvasView
             super.onDetachedFromWindow()
         }
 
+        override fun onHoverEvent(event: MotionEvent): Boolean {
+            val activeEngine = engine ?: return false
+            val idx = event.actionIndex
+            val toolType = if (idx in 0 until event.pointerCount) event.getToolType(idx) else MotionEvent.TOOL_TYPE_UNKNOWN
+            if (toolType != MotionEvent.TOOL_TYPE_STYLUS && toolType != MotionEvent.TOOL_TYPE_ERASER) {
+                return super.onHoverEvent(event)
+            }
+            return handleStylusEvent(activeEngine, event, event.actionMasked, idx, toolType)
+        }
+
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val activeEngine = engine ?: return false
             val action = event.actionMasked
@@ -85,6 +107,50 @@ class PlayMouseTouchCanvasView
             applyGestureFlags(flags)
             if (action == MotionEvent.ACTION_UP) performClick()
             return true
+        }
+
+        internal fun dispatchSplitPointerDown(
+            pointerId: Int,
+            x: Float,
+            y: Float,
+            nowMs: Long,
+            nowUs: Long,
+        ) {
+            val activeEngine = engine ?: return
+            applyGestureFlags(activeEngine.onPointerDown(pointerId, x, y, nowMs, nowUs))
+        }
+
+        internal fun dispatchSplitPointerMove(
+            pointerId: Int,
+            x: Float,
+            y: Float,
+            nowMs: Long,
+            nowUs: Long,
+        ) {
+            val activeEngine = engine ?: return
+            applyGestureFlags(activeEngine.onPointerMove(pointerId, x, y, nowMs, nowUs))
+        }
+
+        internal fun dispatchSplitPointerUp(
+            pointerId: Int,
+            x: Float,
+            y: Float,
+            nowMs: Long,
+            nowUs: Long,
+        ) {
+            val activeEngine = engine ?: return
+            applyGestureFlags(activeEngine.onPointerUp(pointerId, x, y, nowMs, nowUs))
+        }
+
+        internal fun dispatchSplitCancel(nowUs: Long) {
+            engine?.onCancel(nowUs)
+        }
+
+        internal fun dispatchSplitStylus(event: MotionEvent): Boolean {
+            val activeEngine = engine ?: return false
+            val idx = event.actionIndex
+            val toolType = if (idx in 0 until event.pointerCount) event.getToolType(idx) else MotionEvent.TOOL_TYPE_UNKNOWN
+            return handleStylusEvent(activeEngine, event, event.actionMasked, idx, toolType)
         }
 
         override fun performClick(): Boolean {
@@ -155,36 +221,45 @@ class PlayMouseTouchCanvasView
             idx: Int,
             toolType: Int,
         ): Boolean {
-            val evType =
-                when (action) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> PEN_EVENT_DOWN
-                    MotionEvent.ACTION_MOVE -> PEN_EVENT_MOVE
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> PEN_EVENT_UP
-                    MotionEvent.ACTION_HOVER_MOVE -> PEN_EVENT_HOVER
-                    else -> return false
-                }
+            val evType = stylusEventTypeFor(action)
+            if (evType == 0) return false
             val isEraser = toolType == MotionEvent.TOOL_TYPE_ERASER
-            val barrel = (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
-            val toolAndBtns = (if (isEraser) PEN_TOOL_ERASER else PEN_TOOL_PEN) or (if (barrel) PEN_BTN_BARREL else 0)
+            val tipDown = evType == ROUTER_PEN_DOWN || evType == ROUTER_PEN_MOVE
+            val barrel1 = (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+            val barrel2 = (event.buttonState and MotionEvent.BUTTON_STYLUS_SECONDARY) != 0
+            var toolAndBtns = if (isEraser) ROUTER_PEN_TOOL_ERASER else ROUTER_PEN_TOOL_PEN
+            if (tipDown) toolAndBtns = toolAndBtns or ROUTER_PEN_BTN_TIP
+            if (barrel1) toolAndBtns = toolAndBtns or ROUTER_PEN_BTN_BARREL1
+            if (barrel2) toolAndBtns = toolAndBtns or ROUTER_PEN_BTN_BARREL2
+            if (isEraser) toolAndBtns = toolAndBtns or ROUTER_PEN_BTN_INVERTED
             val tilt = event.getAxisValue(MotionEvent.AXIS_TILT, idx)
             val orient = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, idx)
             val tiltDeg = Math.toDegrees(tilt.toDouble())
             val tiltX = (sin(orient.toDouble()) * tiltDeg).roundToInt().coerceIn(-MAX_TILT_DEG, MAX_TILT_DEG)
             val tiltY = (cos(orient.toDouble()) * tiltDeg).roundToInt().coerceIn(-MAX_TILT_DEG, MAX_TILT_DEG)
-            val sent =
-                activeEngine.onPenEvent(
-                    eventType = evType,
-                    toolAndBtns = toolAndBtns,
-                    x = event.getX(idx),
-                    y = event.getY(idx),
-                    pressure = event.getPressure(idx),
-                    tiltXDeg = tiltX,
-                    tiltYDeg = tiltY,
-                    rotationDeg = 0,
-                    eventTimeUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US,
-                )
-            return sent
+            return activeEngine.onPenEvent(
+                eventType = evType,
+                toolAndBtns = toolAndBtns,
+                x = event.getX(idx),
+                y = event.getY(idx),
+                pressure = event.getPressure(idx),
+                tiltXDeg = tiltX,
+                tiltYDeg = tiltY,
+                rotationDeg = 0,
+                eventTimeUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US,
+            )
         }
+
+        private fun stylusEventTypeFor(action: Int): Int =
+            when (action) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> ROUTER_PEN_DOWN
+                MotionEvent.ACTION_MOVE -> ROUTER_PEN_MOVE
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> ROUTER_PEN_UP
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> ROUTER_PEN_HOVER
+                MotionEvent.ACTION_HOVER_EXIT -> ROUTER_PEN_LEAVE
+                MotionEvent.ACTION_CANCEL -> ROUTER_PEN_CANCEL
+                else -> 0
+            }
 
         private fun applyGestureFlags(flags: Int) {
             if (flags == 0) return
@@ -212,13 +287,6 @@ class PlayMouseTouchCanvasView
         private companion object {
             const val TAP_PULSE_RELEASE_MS = 35L
             const val NS_PER_US = 1_000L
-            const val PEN_EVENT_HOVER = 0
-            const val PEN_EVENT_DOWN = 1
-            const val PEN_EVENT_MOVE = 2
-            const val PEN_EVENT_UP = 3
-            const val PEN_TOOL_PEN = 0x01
-            const val PEN_TOOL_ERASER = 0x02
-            const val PEN_BTN_BARREL = 0x10
             const val MAX_TILT_DEG = 90
         }
     }

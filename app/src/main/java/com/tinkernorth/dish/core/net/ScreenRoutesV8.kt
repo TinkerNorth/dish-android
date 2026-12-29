@@ -7,10 +7,14 @@ import com.tinkernorth.dish.core.model.CastOverlayRequestDto
 import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.DisplaysCatalogDto
 import com.tinkernorth.dish.core.model.RosterPanicMuteRequestDto
+import com.tinkernorth.dish.core.model.StreamCreateOffer
+import com.tinkernorth.dish.core.model.StreamCreateReplyDto
 import com.tinkernorth.dish.core.model.StreamCreateRequestDto
 import com.tinkernorth.dish.core.model.StreamInputPolicyRequestDto
+import com.tinkernorth.dish.core.model.StreamMutationOkDto
 import com.tinkernorth.dish.core.model.StreamPatchRequestDto
 import com.tinkernorth.dish.core.model.displaysCatalogOf
+import com.tinkernorth.dish.core.model.streamCreateOfferOf
 import kotlinx.serialization.json.Json
 
 internal fun streamCreateBody(req: StreamCreateRequestDto): String =
@@ -30,3 +34,26 @@ internal fun displaysCatalogAnswer(
     json: Json,
     reply: HttpReply,
 ): ScreenAnswer<DisplaysCatalog> = screenAnswerOf(json, reply, DisplaysCatalogDto.serializer(), ::displaysCatalogOf)
+
+internal fun streamCreateAnswer(
+    json: Json,
+    reply: HttpReply,
+): ScreenAnswer<StreamCreateOffer> =
+    screenAnswerWithStatus(
+        json = json,
+        reply = reply,
+        body = StreamCreateReplyDto.serializer(),
+        acceptCreated = true,
+        read = ::streamCreateOfferOf,
+    )
+
+internal fun mutationOkAnswer(
+    json: Json,
+    reply: HttpReply,
+): ScreenAnswer<Unit> =
+    screenAnswerWithStatus(
+        json = json,
+        reply = reply,
+        body = StreamMutationOkDto.serializer(),
+        acceptCreated = true,
+    ) { if (it.ok) Unit else null }

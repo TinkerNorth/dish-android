@@ -551,8 +551,17 @@ internal class PlaySurfacePillController(
         }
     }
 
+    @Volatile private var useComposeQuickPill: Boolean = false
+
+    fun setComposeQuickPillOwned(owned: Boolean) {
+        useComposeQuickPill = owned
+        renderSummonHandle()
+    }
+
     private fun renderSummonHandle() {
-        binding.playSummonHandle.isVisible = shouldShowPlaySummonHandle(isTelevision, currentLayer, overlayOpen)
+        binding.playSummonHandle.isVisible =
+            !useComposeQuickPill &&
+            shouldShowPlaySummonHandle(isTelevision, currentLayer, overlayOpen)
     }
 
     private fun renderBanner() {

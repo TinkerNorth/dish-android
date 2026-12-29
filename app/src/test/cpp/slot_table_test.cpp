@@ -910,3 +910,39 @@ TEST_F(Slots, DesktopModeSuppressesGamepadWireAndPublishesSeqlockSnapshotForUsbA
     slots->setPlayInterceptFlags(true, false, false);
     EXPECT_FALSE(slots->readDesktopPadSnapshot(snap));
 }
+
+TEST_F(Slots, PollPlayChordZeroTimestampUsesUnifiedMonotonicClockAndFlushDoesNotLeakStart) {
+    g_testClockNs.store(10'000'000'000ULL);
+    slots->setClockNsForTest(&readTestClockNs);
+    slots->prewarmDevice(1);
+    slots->bindSatellite(1, handle, 0);
+    slots->setPlayInterceptFlags(/*active=*/true, /*desktopMode=*/false, /*overlayOpen=*/false);
+    (void)sentBytes();
+
+    // Pressing Start and polling with nowNs=0 uses SlotTable's unified monotonic clock (never
+    // CLOCK_BOOTTIME skew), so a 16 ms poll never misfires TOGGLE_MODE.
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_START));
+    EXPECT_TRUE(sentButtons().empty());
+    g_testClockNs.store(10'016'000'000ULL);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(0ULL), 0U);
+    EXPECT_TRUE(sentButtons().empty());
+
+    // Releasing Start after 80 ms emits the synthetic 40 ms XUSB_START tap pulse.
+    g_testClockNs.store(10'080'000'000ULL);
+    slots->applyUsbReport(1, buttons(0));
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{gamepad::XUSB_START}));
+
+    // Advancing past the 40 ms pulse with nowNs=0 flushes cleanly to neutral (0) via
+    // publishInterceptedIfChanged without leaking any newly held Start bit.
+    g_testClockNs.store(10'125'000'000ULL);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(0ULL), 0U);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0}));
+
+    // Re-pressing Start right after pulse expiry must still be intercepted (zero wire leak).
+    g_testClockNs.store(10'130'000'000ULL);
+    slots->applyUsbReport(1, buttons(gamepad::XUSB_START));
+    EXPECT_TRUE(sentButtons().empty());
+    g_testClockNs.store(10'930'000'000ULL);
+    EXPECT_EQ(slots->pollPlayChordAndTimers(0ULL), dish_slots::CHORD_EVENT_TOGGLE_MODE);
+    slots->setPlayInterceptFlags(false, false, false);
+}

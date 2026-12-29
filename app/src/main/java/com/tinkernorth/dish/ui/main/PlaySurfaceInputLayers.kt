@@ -98,6 +98,7 @@ internal class PlaySurfaceInputLayers(
     fun install(initialMode: PlayControlMode) {
         wireGamepadLayer()
         binding.playMouseTouchCanvas.attach(deps.mouseEngine, mouseCanvasCallback)
+        binding.layerContainer.bindHybridChildren(binding.playGamepadLayer, binding.playMouseTouchCanvas)
         // Legacy opaque split layers stay permanently hidden on PlaySurface (standalone activities untouched).
         binding.playTouchpadLayer.isVisible = false
         binding.playMouseLayer.isVisible = false
@@ -109,6 +110,7 @@ internal class PlaySurfaceInputLayers(
     fun setMode(mode: PlayControlMode) {
         val wasPointer = isPointerMode(activeMode)
         activeMode = mode
+        binding.layerContainer.hybridSplitEnabled = mode == PlayControlMode.HYBRID
         val showGamepad = mode == PlayControlMode.GAMEPAD || mode == PlayControlMode.HYBRID
         val showMouseCanvas =
             mode == PlayControlMode.TRACKPAD ||

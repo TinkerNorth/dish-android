@@ -281,7 +281,6 @@
         <item quantity="other">%1$d controllers bound to %2$s</item>
     </plurals>
     <string name="dish_controls">Controls</string>
-    <string name="dish_no_controls">No controls</string>
     <string name="dish_gamepad">Gamepad</string>
     <string name="dish_mouse">Mouse</string>
     <string name="dish_still_running">Still running</string>

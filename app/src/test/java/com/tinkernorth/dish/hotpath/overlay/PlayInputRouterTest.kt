@@ -20,7 +20,9 @@ private class RecordingSatelliteSink : PlaySatelliteSink {
     var absCalls = 0
     var lastAbsFlags = 0
     var touchCalls = 0
+    var lastTouchEvent = 0
     var penCalls = 0
+    var lastPenEventAndTool = 0
     var keyCalls = 0
     var lastKeyMods = 0
     var textCalls = 0
@@ -84,6 +86,7 @@ private class RecordingSatelliteSink : PlaySatelliteSink {
         packedContacts: IntArray,
     ): Boolean {
         touchCalls += 1
+        if (count > 0 && packedContacts.size >= 2) lastTouchEvent = packedContacts[1] and 0xFF
         return true
     }
 
@@ -98,6 +101,7 @@ private class RecordingSatelliteSink : PlaySatelliteSink {
         eventTimeUs: Long,
     ): Boolean {
         penCalls += 1
+        lastPenEventAndTool = eventTypeAndTool
         return true
     }
 
@@ -134,7 +138,10 @@ private class RecordingMoonlightSink : PlayMoonlightSink {
     var scrollCalls = 0
     var hScrollCalls = 0
     var touchCalls = 0
+    var lastTouchEvent = -1
     var penCalls = 0
+    var lastPenEvent = -1
+    var lastPenToolAndBtns = -1
     var keyCalls = 0
     var lastKeyMods = 0
     var textCalls = 0
@@ -195,6 +202,7 @@ private class RecordingMoonlightSink : PlayMoonlightSink {
         radius: Float,
     ) {
         touchCalls += 1
+        lastTouchEvent = eventType
     }
 
     override fun sendPen(
@@ -208,6 +216,8 @@ private class RecordingMoonlightSink : PlayMoonlightSink {
         rotationDeg: Int,
     ) {
         penCalls += 1
+        lastPenEvent = eventType
+        lastPenToolAndBtns = toolAndBtns
     }
 
     override fun sendKey(
@@ -339,6 +349,60 @@ class PlayInputRouterTest {
             ),
         )
         assertEquals(0x02, sink.lastKeyMods)
+    }
+
+    @Test
+    fun `native touch and stylus pen wire codes match Satellite types-h and Moonlight control-hpp`() {
+        val satSink = RecordingSatelliteSink()
+        val mlSink = RecordingMoonlightSink()
+        val satRouter = PlayInputRouter(isMoonlight = false, satellite = satSink, moonlight = null)
+        val mlRouter = PlayInputRouter(isMoonlight = true, satellite = null, moonlight = mlSink)
+        val contacts = IntArray(4)
+
+        contacts[1] = ROUTER_TOUCH_MOVE
+        satRouter.sendNativeTouch(0, 1, contacts)
+        mlRouter.sendNativeTouch(0, 1, contacts)
+        assertEquals(2, satSink.lastTouchEvent)
+        assertEquals(3, mlSink.lastTouchEvent)
+
+        contacts[1] = ROUTER_TOUCH_UP
+        satRouter.sendNativeTouch(0, 1, contacts)
+        mlRouter.sendNativeTouch(0, 1, contacts)
+        assertEquals(3, satSink.lastTouchEvent)
+        assertEquals(2, mlSink.lastTouchEvent)
+
+        val downToolAndBtns = ROUTER_PEN_TOOL_PEN or ROUTER_PEN_BTN_TIP or ROUTER_PEN_BTN_BARREL1
+        val downPacked = ROUTER_PEN_DOWN or (downToolAndBtns shl 8)
+        satRouter.sendPen(downPacked, 1000, 2000, 32768, 0, 0, 0, 100L)
+        mlRouter.sendPen(downPacked, 1000, 2000, 32768, 0, 0, 0, 100L)
+        assertEquals(1, satSink.lastPenEventAndTool and 0xFF)
+        assertEquals(0x31, (satSink.lastPenEventAndTool ushr 8) and 0xFF)
+        assertEquals(1, mlSink.lastPenEvent)
+        assertEquals(0x11, mlSink.lastPenToolAndBtns)
+
+        val movePacked = ROUTER_PEN_MOVE or ((ROUTER_PEN_TOOL_PEN or ROUTER_PEN_BTN_TIP) shl 8)
+        satRouter.sendPen(movePacked, 1000, 2000, 32768, 0, 0, 0, 200L)
+        mlRouter.sendPen(movePacked, 1000, 2000, 32768, 0, 0, 0, 200L)
+        assertEquals(2, satSink.lastPenEventAndTool and 0xFF)
+        assertEquals(3, mlSink.lastPenEvent)
+
+        val upPacked = ROUTER_PEN_UP or (ROUTER_PEN_TOOL_PEN shl 8)
+        satRouter.sendPen(upPacked, 1000, 2000, 0, 0, 0, 0, 300L)
+        mlRouter.sendPen(upPacked, 1000, 2000, 0, 0, 0, 0, 300L)
+        assertEquals(3, satSink.lastPenEventAndTool and 0xFF)
+        assertEquals(2, mlSink.lastPenEvent)
+
+        val hoverPacked = ROUTER_PEN_HOVER or (ROUTER_PEN_TOOL_PEN shl 8)
+        satRouter.sendPen(hoverPacked, 1000, 2000, 0, 0, 0, 0, 400L)
+        mlRouter.sendPen(hoverPacked, 1000, 2000, 0, 0, 0, 0, 400L)
+        assertEquals(4, satSink.lastPenEventAndTool and 0xFF)
+        assertEquals(0, mlSink.lastPenEvent)
+
+        val leavePacked = ROUTER_PEN_LEAVE or (ROUTER_PEN_TOOL_ERASER shl 8)
+        satRouter.sendPen(leavePacked, 1000, 2000, 0, 0, 0, 0, 500L)
+        mlRouter.sendPen(leavePacked, 1000, 2000, 0, 0, 0, 0, 500L)
+        assertEquals(5, satSink.lastPenEventAndTool and 0xFF)
+        assertEquals(7, mlSink.lastPenEvent)
     }
 
     @Test

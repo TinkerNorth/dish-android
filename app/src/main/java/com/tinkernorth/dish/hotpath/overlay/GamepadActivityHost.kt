@@ -65,6 +65,7 @@ class GamepadActivityHost(
     private var useSustainedPerformance = false
     private var adpfSession: PerformanceHintManager.Session? = null
     private var adpfTargetDurationNs: Long = adpfTargetWorkDurationNsForFps(null)
+    private var uiAdpfFrameLoopEnabled = true
     private var adpfFrameLoopActive = false
     private val adpfFrameCallback = AdpfUiFrameCallback(::onAdpfChoreographerFrame)
     private val screenHold = MutableStateFlow(false)
@@ -94,6 +95,30 @@ class GamepadActivityHost(
     /** Enables or disables steady sustained clocks; only full-screen play surfaces opt in (D-82). */
     fun setSustainedPerformance(enabled: Boolean) {
         useSustainedPerformance = enabled
+    }
+
+    /**
+     * Delegates pointer-capture transitions on [rootView] to a unified host arbiter (e.g.
+     * `PointerCaptureArbiter` on `PlaySurfaceActivity`) so DualSense touchpad capture and
+     * hardware mouse capture never cancel each other.
+     */
+    fun setPointerCaptureArbiter(onChange: (() -> Unit)?) {
+        padTouchpad.externalCaptureArbiter = onChange
+    }
+
+    /** Live DualSense/PS4 touchpad capture requirement for [PointerCaptureArbiter]. */
+    fun padTouchpadNeedsCapture(): Boolean = padTouchpad.needsCapture()
+
+    /**
+     * Controls whether the UI-thread `Choreographer` ADPF frame loop runs while ADPF is active.
+     * On `PlaySurfaceActivity` passive video-only streaming (`PlayControlMode.NONE`), native
+     * `adpf_hint.h` on the picture thread already drives ADPF, so pausing the UI-thread loop avoids
+     * idle 60–120 Hz main-thread wakeups.
+     */
+    fun setUiAdpfFrameLoopEnabled(enabled: Boolean) {
+        if (uiAdpfFrameLoopEnabled == enabled) return
+        uiAdpfFrameLoopEnabled = enabled
+        if (enabled) startAdpfFrameLoop() else stopAdpfFrameLoop()
     }
 
     fun install(notifications: DishNotifications? = null) {
@@ -312,7 +337,8 @@ class GamepadActivityHost(
     }
 
     private fun startAdpfFrameLoop() {
-        if (adpfFrameLoopActive || !useSustainedPerformance || adpfSession == null) return
+        val canRun = useSustainedPerformance && uiAdpfFrameLoopEnabled && adpfSession != null
+        if (adpfFrameLoopActive || !canRun) return
         adpfFrameLoopActive = true
         Choreographer.getInstance().postFrameCallback(adpfFrameCallback)
     }

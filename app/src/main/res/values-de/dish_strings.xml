@@ -251,7 +251,6 @@
         <item quantity="other">%1$d Controller an %2$s zugewiesen</item>
     </plurals>
     <string name="dish_controls">Steuerung</string>
-    <string name="dish_no_controls">Keine Steuerung</string>
     <string name="dish_gamepad">Gamepad</string>
     <string name="dish_mouse">Maus</string>
     <string name="dish_still_running">Läuft noch</string>

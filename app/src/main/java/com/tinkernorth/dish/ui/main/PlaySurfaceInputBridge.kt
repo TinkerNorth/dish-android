@@ -342,19 +342,7 @@ internal class PlaySurfaceInputBridge(
             )
         }
         if (!overlayOrDialogOpen) {
-            val events = runCatching { PhysicalSlotNative.pollPlayChordAndTimers(SystemClock.elapsedRealtimeNanos()) }.getOrDefault(0)
-            if ((events and NATIVE_CHORD_EVENT_OVERLAY) != 0) {
-                callbacks.onSummonOverlay()
-                return
-            }
-            if ((events and NATIVE_CHORD_EVENT_TOGGLE_MODE) != 0) {
-                val next = toggleSessionMode()
-                callbacks.onSessionModeChanged(next, true)
-                return
-            }
-            if (virtualMouse.sessionMode == SessionMode.DESKTOP) {
-                pollDesktopPadSnapshot()
-            }
+            if (handleNativePlayChordsAndDesktop()) return
         }
         if (isMoonlight) return
         val handle = satellite.get(connectionId)?.handle ?: -1
@@ -381,8 +369,37 @@ internal class PlaySurfaceInputBridge(
         }
     }
 
+    private fun handleNativePlayChordsAndDesktop(): Boolean {
+        // Pass 0L so C++ SlotTable reads its own steady_clock (CLOCK_MONOTONIC), matching the
+        // exact clock domain stamped during evaluatePlayIntercept (never mixing CLOCK_BOOTTIME).
+        val events =
+            try {
+                PhysicalSlotNative.pollPlayChordAndTimers(0L)
+            } catch (_: UnsatisfiedLinkError) {
+                0
+            }
+        if ((events and NATIVE_CHORD_EVENT_OVERLAY) != 0) {
+            callbacks.onSummonOverlay()
+            return true
+        }
+        if ((events and NATIVE_CHORD_EVENT_TOGGLE_MODE) != 0) {
+            val next = toggleSessionMode()
+            callbacks.onSessionModeChanged(next, true)
+            return true
+        }
+        if (virtualMouse.sessionMode == SessionMode.DESKTOP) {
+            pollDesktopPadSnapshot()
+        }
+        return false
+    }
+
     private fun pollDesktopPadSnapshot() {
-        val ok = runCatching { PhysicalSlotNative.readDesktopPadSnapshot(nativePadScratch) }.getOrDefault(false)
+        val ok =
+            try {
+                PhysicalSlotNative.readDesktopPadSnapshot(nativePadScratch)
+            } catch (_: UnsatisfiedLinkError) {
+                false
+            }
         if (!ok) return
         val nowMs = SystemClock.uptimeMillis()
         val dtMs = if (lastNativePollMs > 0L) (nowMs - lastNativePollMs).coerceIn(1L, 50L) else 16L

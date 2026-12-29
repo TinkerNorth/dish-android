@@ -43,12 +43,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * End-to-end Google TV / Android TV / Fire TV instrumented tests (D-92):
- * - First launch skips Setup and lands on empty Home (`A0`); drawer has 3 places only.
+ * End-to-end Google TV / Android TV / Fire TV instrumented tests (D-97 / D-108):
+ * - First launch skips Setup and lands on empty Home (`A0`); drawer exposes all 4 places
+ *   (`Home`, `Controllers`, `Connections`, `Settings`).
  * - External links open the in-app QR and web address screen without launching a browser.
- * - Home Play lane launches `PlaySurfaceActivity` on black with live H.264 decode, swallows
- *   gamepad buttons with a one-time notice, opens a focusable TV pill menu without Controls,
- *   closes menu on Back, and stops picture on Back even when sourced from `SOURCE_GAMEPAD`.
+ * - Home Play lane launches `PlaySurfaceActivity` on black with live H.264 decode, forwards
+ *   gamepad buttons natively (without closing the surface or showing the retired phone-only note),
+ *   opens a focusable TV pill menu without Controls, closes menu on Back, and stops picture on
+ *   confirming Leave stream.
  * - Leaving Dish on TV stops both picture and sound and never starts background sound or
  *   posts streaming/sound notifications.
  */
@@ -92,7 +94,7 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
     }
 
     @Test
-    fun firstLaunchSkipsSetupLandsOnEmptyHomeAndDrawerHasThreePlacesOnly() {
+    fun firstLaunchSkipsSetupLandsOnEmptyHomeAndDrawerHasFourPlaces() {
         assumeTrue("runs on Google TV / Android TV devices only", context.isTelevision())
         val prefs = context.getSharedPreferences("user_preferences", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("onboarding_welcome_completed", false).commit()
@@ -107,18 +109,14 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
                             hasUiText(context.getString(R.string.dish_add_a_connection))
                     },
                 )
-                assertFalse(
-                    "Controllers place must not exist on TV",
-                    hasUiText(context.getString(R.string.nav_controllers)),
-                )
                 openTvSettingsViaDrawer()
                 assertTrue(
                     "Settings on TV should show This TV",
                     await { hasUiText(context.getString(R.string.dish_this_tv)) },
                 )
                 assertFalse("Leaving Dish must be omitted on TV", hasUiText(context.getString(R.string.settings_leave_title)))
-                assertFalse(
-                    "Forwarded features must be omitted on TV",
+                assertTrue(
+                    "Forwarded features must be shown on TV (D-97)",
                     hasUiText(context.getString(R.string.settings_section_forwarded_features)),
                 )
                 assertTrue(
@@ -179,7 +177,7 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
     }
 
     @Test
-    fun tvPlaySurfaceDecodesPictureSwallowsGamepadOpensFocusableMenuAndStopsBothOnBack() {
+    fun tvPlaySurfaceDecodesPictureForwardsGamepadOpensFocusableMenuAndStopsBothOnBack() {
         assumeTrue("runs on Google TV / Android TV devices only", context.isTelevision())
         assumeTrue("this TV emulator needs a hardware video decoder", hasHardwareVideoDecoder())
         val (satellite, session, id) = pairScreenSatellite()
@@ -189,7 +187,7 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
                 openSteamPlaySurfaceOnTv(id)
                 val playActivity = resumedScreens().filterIsInstance<PlaySurfaceActivity>().first()
                 assertTvPlaySurfaceChrome(playActivity)
-                verifyGamepadSwallowedWithOneTimeNotice(playActivity)
+                verifyGamepadDoesNotCloseSurfaceOrShowRetiredNotice(playActivity)
                 verifyTvPillMenuAndBackRouting(playActivity, session)
             }
         } finally {
@@ -233,12 +231,15 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
     private fun openTvSettingsViaDrawer() {
         shell("input keyevent KEYCODE_DPAD_LEFT")
         assertTrue(
-            "drawer should show Connections and Settings",
+            "drawer should show Controllers, Connections, and Settings",
             await {
-                hasUiText(context.getString(R.string.nav_connections)) &&
+                hasUiText(context.getString(R.string.nav_controllers)) &&
+                    hasUiText(context.getString(R.string.nav_connections)) &&
                     hasUiText(context.getString(R.string.nav_settings))
             },
         )
+        // 4-place TV drawer order (D-97): Home -> Controllers -> Connections -> Settings.
+        shell("input keyevent KEYCODE_DPAD_DOWN")
         shell("input keyevent KEYCODE_DPAD_DOWN")
         shell("input keyevent KEYCODE_DPAD_DOWN")
         shell("input keyevent KEYCODE_DPAD_CENTER")
@@ -246,11 +247,10 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
 
     private fun assertTvHomeLaneShown() {
         assertTrue(
-            "TV Home should display Den PC lane, Steam tile, and phone controller note",
+            "TV Home should display Den PC lane and Steam tile",
             await {
                 hasUiText("Den PC") &&
-                    hasUiText("Steam Big Picture") &&
-                    hasUiText(context.getString(R.string.dish_controllers_connect_through_dish_on_your_phone))
+                    hasUiText("Steam Big Picture")
             },
         )
         assertFalse("TV Home must not show Sound here button", hasUiText(context.getString(R.string.dish_sound_here)))
@@ -290,12 +290,12 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
         assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playMouseLayer).visibility)
     }
 
-    private fun verifyGamepadSwallowedWithOneTimeNotice(playActivity: PlaySurfaceActivity) {
+    private fun verifyGamepadDoesNotCloseSurfaceOrShowRetiredNotice(playActivity: PlaySurfaceActivity) {
         dispatchKeyOnMain(playActivity, KeyEvent.KEYCODE_BUTTON_B, InputDevice.SOURCE_GAMEPAD)
         assertTrue("KEYCODE_BUTTON_B must not close PlaySurfaceActivity", resumedScreens().any { it is PlaySurfaceActivity })
-        assertTrue(
-            "first gamepad button press should reveal the one-time notice",
-            await { bannerMessageText(playActivity) == context.getString(R.string.dish_controllers_connect_through_dish_on_your_phone) },
+        assertFalse(
+            "D-97 TV PlaySurface must not show retired phone-only controller banner",
+            bannerMessageText(playActivity) == context.getString(R.string.dish_controllers_connect_through_dish_on_your_phone),
         )
     }
 

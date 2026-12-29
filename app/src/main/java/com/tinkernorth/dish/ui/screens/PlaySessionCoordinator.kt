@@ -17,6 +17,7 @@ import com.tinkernorth.dish.composer.soundEndedMessageFor
 import com.tinkernorth.dish.composer.undoPlayAutoBind
 import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
+import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
@@ -24,6 +25,7 @@ import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
+import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.core.net.WOL_POLL_BUDGET_MS
 import com.tinkernorth.dish.core.net.sendWakeOnLan
 import com.tinkernorth.dish.source.screen.PcScreen
@@ -431,7 +433,6 @@ class PlaySessionCoordinator internal constructor(
                     height = height.takeIf { it > 0 },
                     refreshHz = refreshHz.takeIf { it > 0 },
                     hdr10 = hdr10,
-                    persistentIdentity = true,
                 ),
             requestedInputMode = InputControlMode.INTERACTIVE,
             takeOver = false,
@@ -701,6 +702,12 @@ class PlaySessionCoordinator internal constructor(
                     ),
             )
         }
+        scope.launch { refreshMultiStreamJoinDisplays(connectionId) }
+    }
+
+    private suspend fun refreshMultiStreamJoinDisplays(connectionId: String) {
+        val catalog = (screenController.fetchDisplays(connectionId) as? ScreenAnswer.Ok)?.value ?: return
+        _state.update { current -> mergeDisplaysCatalogIntoJoinState(current, connectionId, catalog) }
     }
 
     private fun showTvTakeoverPrompt(
@@ -780,4 +787,27 @@ class PlaySessionCoordinator internal constructor(
         val PENDING_WAIT_LINK_STATES =
             setOf(PlayCardLinkState.ONLINE, PlayCardLinkState.NOT_CONNECTED, PlayCardLinkState.CONNECTING)
     }
+}
+
+private fun mergeDisplaysCatalogIntoJoinState(
+    current: PlaySessionUiState,
+    connectionId: String,
+    catalog: DisplaysCatalog,
+): PlaySessionUiState {
+    val prompt = current.pendingMultiStreamJoin
+    if (prompt == null || prompt.connectionId != connectionId) return current
+    val activeDisplay =
+        prompt.activeDisplayId.ifBlank {
+            catalog.displays
+                .firstOrNull { it.active }
+                ?.id
+                .orEmpty()
+        }
+    return current.copy(
+        pendingMultiStreamJoin =
+            prompt.copy(
+                activeDisplayId = activeDisplay,
+                canCreateVirtual = catalog.virtualDisplayDriver.canCreateVirtual,
+            ),
+    )
 }

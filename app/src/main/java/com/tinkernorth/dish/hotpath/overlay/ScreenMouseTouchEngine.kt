@@ -711,10 +711,10 @@ private const val ACCEL_HIGH_DP_PER_SEC = 900f
 private const val ACCEL_MIN_GAIN = 1.0f
 private const val ACCEL_MAX_GAIN = 2.6f
 private const val WHEEL_NOTCH_120_F = 120f
-private const val TOUCH_EVENT_DOWN = 1
-private const val TOUCH_EVENT_UP = 2
-private const val TOUCH_EVENT_MOVE = 3
-private const val TOUCH_EVENT_CANCEL = 4
+private const val TOUCH_EVENT_DOWN = ROUTER_TOUCH_DOWN
+private const val TOUCH_EVENT_MOVE = ROUTER_TOUCH_MOVE
+private const val TOUCH_EVENT_UP = ROUTER_TOUCH_UP
+private const val TOUCH_EVENT_CANCEL = ROUTER_TOUCH_CANCEL
 private const val TOUCH_ROT_UNKNOWN = 0xFF
 private const val DEFAULT_CONTACT_RADIUS = 16
 

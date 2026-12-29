@@ -212,6 +212,7 @@ class SlotTable {
     uint64_t nowMs() const noexcept;
     ChordOutcome evaluatePlayIntercept(size_t index, HotSlot& slot);
     void publishDesktopPad(const gamepad::DeviceState& s, uint16_t wireButtons) noexcept;
+    void clearDesktopPad() noexcept;
     void flushExpiredStartPulse(size_t index);
 
     void publishIfChanged(HotSlot& slot);

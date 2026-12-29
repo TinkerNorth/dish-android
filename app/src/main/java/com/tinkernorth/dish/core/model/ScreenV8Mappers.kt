@@ -3,74 +3,91 @@
 
 package com.tinkernorth.dish.core.model
 
-internal fun virtualDisplayDriverOf(dto: VirtualDisplayDriverDto): VirtualDisplayDriverInfo =
-    VirtualDisplayDriverInfo(
-        available = dto.available,
-        driverName = dto.driverName?.takeIf(String::isNotBlank),
-        maxVirtualDisplays = dto.maxVirtualDisplays,
-        activeVirtualDisplays = dto.activeVirtualDisplays,
-    )
-
 internal fun displaySourceOf(dto: DisplaySourceDto): DisplaySourceInfo =
     DisplaySourceInfo(
         id = dto.id,
-        name = dto.name,
-        virtual = dto.virtual,
+        name = dto.friendlyName?.takeIf(String::isNotBlank) ?: dto.label.ifBlank { dto.id },
+        virtual = dto.kind.equals("virtual", ignoreCase = true),
         width = dto.width,
         height = dto.height,
         refreshHz = dto.refreshHz,
         hdr10 = dto.hdr10,
-        active = dto.active,
+        active = dto.attachCount > 0,
     )
 
 internal fun displaysCatalogOf(dto: DisplaysCatalogDto): DisplaysCatalog =
     DisplaysCatalog(
         displays = dto.displays.filter { it.id.isNotEmpty() }.map(::displaySourceOf),
-        virtualDisplayDriver = virtualDisplayDriverOf(dto.virtualDisplayDriver),
+        virtualDisplayDriver =
+            VirtualDisplayDriverInfo(
+                available = dto.virtualDisplayDriver.installed,
+                driverName = dto.virtualDisplayDriver.id?.takeIf(String::isNotBlank),
+                maxVirtualDisplays = dto.maxVirtualDisplays,
+                activeVirtualDisplays = dto.activeVirtualDisplays,
+            ),
     )
 
-internal fun multiStreamMetaOf(dto: MultiStreamMetaDto): MultiStreamMeta =
-    MultiStreamMeta(
-        supported = dto.supported,
-        callerRole = dto.callerRole,
-        panicMuted = dto.panicMuted,
-        virtualDisplayDriver = virtualDisplayDriverOf(dto.virtualDisplayDriver),
-    )
+internal fun multiStreamParsedOf(
+    dto: MultiStreamMetaDto,
+    selfDeviceId: String? = null,
+    selfStreamId: Long? = null,
+): MultiStreamParsed {
+    val displays = dto.displays.filter { it.id.isNotEmpty() }.map(::displaySourceOf)
+    val displayNames = displays.associate { it.id to it.name }
+    val validStreams = dto.streams.filter { it.streamId > 0L }
+    val callerIsAdmin =
+        dto.streams.any { it.deviceId.isNotBlank() } ||
+            dto.displays.any { !it.friendlyName.isNullOrBlank() } ||
+            validStreams.any { it.ownerRole.equals("admin", ignoreCase = true) && it.deviceId.isBlank() }
+    val activeStreams =
+        validStreams.map { entry ->
+            activeStreamInfoOf(entry, displayNames, selfDeviceId, selfStreamId)
+        }
+    val roster =
+        validStreams.map { entry ->
+            rosterMemberInfoOf(entry, displayNames, selfDeviceId, selfStreamId)
+        }
+    val meta =
+        MultiStreamMeta(
+            supported = true,
+            callerRole = if (callerIsAdmin) "admin" else "guest",
+            panicMuted = dto.panicMutedGuests,
+            virtualDisplayDriver =
+                VirtualDisplayDriverInfo(
+                    available = dto.maxVirtualDisplays > 0,
+                    maxVirtualDisplays = dto.maxVirtualDisplays,
+                    activeVirtualDisplays = dto.activeVirtualDisplays,
+                ),
+        )
+    val capacity =
+        StreamCapacity(
+            activeStreams = validStreams.size,
+            maxStreams = dto.maxStreams.coerceAtLeast(1),
+            encoderSessionsUsed = validStreams.count { it.hasVideo },
+            encoderSessionsMax = dto.maxStreams.coerceAtLeast(1),
+            activeVirtualDisplays = dto.activeVirtualDisplays,
+            maxVirtualDisplays = dto.maxVirtualDisplays,
+        )
+    return MultiStreamParsed(meta, capacity, displays, activeStreams, roster)
+}
 
-internal fun streamCapacityOf(dto: StreamCapacityDto): StreamCapacity =
-    StreamCapacity(
-        activeStreams = dto.activeStreams,
-        maxStreams = dto.maxStreams,
-        encoderSessionsUsed = dto.encoderSessionsUsed,
-        encoderSessionsMax = dto.encoderSessionsMax,
-        activeVirtualDisplays = dto.activeVirtualDisplays,
-        maxVirtualDisplays = dto.maxVirtualDisplays,
+internal fun streamCreateOfferOf(dto: StreamCreateReplyDto): StreamCreateOffer? {
+    val entry = dto.stream ?: return null
+    if (!dto.ok || entry.streamId <= 0L) return null
+    return StreamCreateOffer(
+        streamId = entry.streamId,
+        port = dto.port,
+        saltHex = dto.salt,
+        viewerTag = dto.viewerTag,
+        aead = dto.aead?.takeIf(String::isNotBlank),
+        video = entry.video?.let(::streamVideoOf),
+        hasSound = entry.hasAudio && entry.audioChannels > 0,
+        audioChannels = entry.audioChannels,
+        soundStrategy = hostSoundStrategyOf(entry.soundStrategy),
+        reportEveryFrames = dto.reportEveryFrames,
+        maxFrameBytes = dto.maxFrameBytes,
     )
-
-internal fun activeStreamInfoOf(dto: ActiveStreamInfoDto): ActiveStreamInfo =
-    ActiveStreamInfo(
-        id = dto.id,
-        deviceId = dto.deviceId,
-        deviceName = dto.deviceName,
-        displayId = dto.displayId,
-        displayName = dto.displayName,
-        inputMode = inputControlModeOf(dto.inputMode),
-        isSelf = dto.isSelf,
-        videoSummary = dto.videoSummary,
-    )
-
-internal fun rosterMemberInfoOf(dto: RosterMemberDto): RosterMemberInfo =
-    RosterMemberInfo(
-        streamId = dto.streamId,
-        deviceId = dto.deviceId,
-        deviceName = dto.deviceName,
-        role = dto.role,
-        displayId = dto.displayId,
-        displayName = dto.displayName,
-        inputMode = inputControlModeOf(dto.inputMode),
-        isSelf = dto.isSelf,
-        videoSummary = dto.videoSummary,
-    )
+}
 
 internal fun nativeDishTvMatchOf(dto: NativeDishTvMatchDto?): NativeDishTvMatch? {
     val d = dto ?: return null
@@ -82,3 +99,52 @@ internal fun nativeDishTvMatchOf(dto: NativeDishTvMatchDto?): NativeDishTvMatch?
         platform = d.platform,
     )
 }
+
+private fun isSelfStream(
+    entry: ActiveStreamInfoDto,
+    selfDeviceId: String?,
+    selfStreamId: Long?,
+): Boolean =
+    (selfStreamId != null && entry.streamId == selfStreamId) ||
+        (!selfDeviceId.isNullOrBlank() && entry.deviceId == selfDeviceId)
+
+private fun videoSummaryOf(video: StreamVideoDto?): String {
+    val v = video ?: return ""
+    if (v.height <= 0 || v.fps <= 0) return ""
+    return "${v.height}p ${v.fps}fps"
+}
+
+private fun activeStreamInfoOf(
+    dto: ActiveStreamInfoDto,
+    displayNames: Map<String, String>,
+    selfDeviceId: String?,
+    selfStreamId: Long?,
+): ActiveStreamInfo =
+    ActiveStreamInfo(
+        id = dto.streamId,
+        deviceId = dto.deviceId,
+        deviceName = dto.deviceName,
+        displayId = dto.displaySourceId,
+        displayName = displayNames[dto.displaySourceId] ?: dto.displaySourceId,
+        inputMode = inputControlModeOf(dto.inputPolicy),
+        isSelf = isSelfStream(dto, selfDeviceId, selfStreamId),
+        videoSummary = videoSummaryOf(dto.video),
+    )
+
+private fun rosterMemberInfoOf(
+    dto: ActiveStreamInfoDto,
+    displayNames: Map<String, String>,
+    selfDeviceId: String?,
+    selfStreamId: Long?,
+): RosterMemberInfo =
+    RosterMemberInfo(
+        streamId = dto.streamId,
+        deviceId = dto.deviceId,
+        deviceName = dto.deviceName,
+        role = dto.ownerRole,
+        displayId = dto.displaySourceId,
+        displayName = displayNames[dto.displaySourceId] ?: dto.displaySourceId,
+        inputMode = inputControlModeOf(dto.inputPolicy),
+        isSelf = isSelfStream(dto, selfDeviceId, selfStreamId),
+        videoSummary = videoSummaryOf(dto.video),
+    )

@@ -393,6 +393,40 @@ class GamepadTouchView
             if (isADown) requestUnbufferedDispatch(event)
         }
 
+        internal fun hitsHybridLeftControl(
+            x: Float,
+            y: Float,
+        ): Boolean {
+            val l = layout ?: return false
+            val hit = l.visibleControlAt(x, y)
+            if (hit != null && !isRightSideHybridControl(hit)) return true
+            return overPicture &&
+                stickBehavior == StickBehavior.FLOATING_TETHERED &&
+                floatingLeftPointerId == NO_POINTER &&
+                x >= leftStickTracker.zoneLeft &&
+                x <= leftStickTracker.zoneRight &&
+                y >= leftStickTracker.zoneTop &&
+                y <= leftStickTracker.zoneBottom
+        }
+
+        internal fun onHybridSplitTouchEvent(event: MotionEvent): Boolean {
+            val l = layout ?: return false
+            if (arranging) {
+                arrangeWith(event)
+                return true
+            }
+            requestUnbufferedOnFirstDown(event)
+            val consumedByFloating =
+                overPicture &&
+                    stickBehavior == StickBehavior.FLOATING_TETHERED &&
+                    handleFloatingStickTouch(event, l)
+            if (!consumedByFloating) {
+                recognizer.onTouchEvent(event, l, onGamepadSampleApplied)
+            }
+            invalidate()
+            return true
+        }
+
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val l = layout ?: return false
             if (arranging) {
@@ -454,8 +488,15 @@ class GamepadTouchView
             val px = event.getX(idx)
             val py = event.getY(idx)
             val hit = l.visibleControlAt(px, py)
+            val inLeftFloatZone =
+                hybridLeftOnly &&
+                    hit == null &&
+                    px >= leftStickTracker.zoneLeft &&
+                    px <= leftStickTracker.zoneRight &&
+                    py >= leftStickTracker.zoneTop &&
+                    py <= leftStickTracker.zoneBottom
             return when {
-                hit == PadControl.LEFT_STICK && floatingLeftPointerId == NO_POINTER -> {
+                (hit == PadControl.LEFT_STICK || inLeftFloatZone) && floatingLeftPointerId == NO_POINTER -> {
                     floatingLeftPointerId = event.getPointerId(idx)
                     leftStickTracker.onDown(px, py, floating = true, outAxes2 = stickAxesScratch)
                     applyTrackerAxes(isLeft = true)

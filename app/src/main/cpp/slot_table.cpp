@@ -385,6 +385,24 @@ void SlotTable::publishDesktopPad(const DeviceState& s, const uint16_t wireButto
     intercept_.desktopPadSeq.store(seq + 2U, std::memory_order_release);
 }
 
+void SlotTable::clearDesktopPad() noexcept {
+    uint32_t seq = intercept_.desktopPadSeq.load(std::memory_order_relaxed);
+    for (;;) {
+        if ((seq & 1U) != 0U) {
+            std::this_thread::yield();
+            seq = intercept_.desktopPadSeq.load(std::memory_order_relaxed);
+            continue;
+        }
+        if (intercept_.desktopPadSeq.compare_exchange_weak(seq, seq + 1U, std::memory_order_acq_rel,
+                                                           std::memory_order_relaxed)) {
+            break;
+        }
+    }
+    intercept_.desktopPadWord0.store(0ULL, std::memory_order_release);
+    intercept_.desktopPadWord1.store(0ULL, std::memory_order_release);
+    intercept_.desktopPadSeq.store(seq + 2U, std::memory_order_release);
+}
+
 SlotTable::ChordOutcome SlotTable::evaluatePlayIntercept(const size_t index, HotSlot& slot) {
     const uint32_t flags = intercept_.flags.load(std::memory_order_acquire);
     const uint16_t rawButtons = slot.state.wButtons;
@@ -489,12 +507,7 @@ void SlotTable::flushExpiredStartPulse(const size_t index) {
     HotSlot& slot = slots_[index];
     const ColdWrite write(slot);
     if (!slot.held || !slot.hasState) return;
-    const uint32_t flags = intercept_.flags.load(std::memory_order_acquire);
-    if ((flags & PLAY_INTERCEPT_ACTIVE) != 0U && (flags & PLAY_INTERCEPT_DESKTOP) != 0U &&
-        (flags & PLAY_INTERCEPT_OVERLAY_OPEN) == 0U) {
-        return;
-    }
-    publishIfChanged(slot);
+    publishInterceptedIfChanged(index, slot);
 }
 
 void SlotTable::setPlayInterceptFlags(const bool active, const bool desktopMode,
@@ -526,12 +539,12 @@ void SlotTable::setPlayInterceptFlags(const bool active, const bool desktopMode,
         }
     }
     if (!isDesktop) {
-        intercept_.desktopPadWord1.store(0ULL, std::memory_order_release);
+        clearDesktopPad();
     }
 }
 
 uint32_t SlotTable::pollPlayChordAndTimers(const uint64_t nowNs) {
-    const uint64_t now = nowNs / 1'000'000ULL;
+    const uint64_t now = nowNs == 0ULL ? nowMs() : (nowNs / 1'000'000ULL);
     const uint32_t flags = intercept_.flags.load(std::memory_order_acquire);
     const bool interceptEnabled =
         (flags & PLAY_INTERCEPT_ACTIVE) != 0U && (flags & PLAY_INTERCEPT_OVERLAY_OPEN) == 0U;
@@ -566,6 +579,11 @@ uint32_t SlotTable::pollPlayChordAndTimers(const uint64_t nowNs) {
 }
 
 bool SlotTable::readDesktopPadSnapshot(DesktopPadSnapshot& out) const noexcept {
+    const uint32_t flags = intercept_.flags.load(std::memory_order_acquire);
+    if ((flags & (PLAY_INTERCEPT_ACTIVE | PLAY_INTERCEPT_DESKTOP)) !=
+        (PLAY_INTERCEPT_ACTIVE | PLAY_INTERCEPT_DESKTOP)) {
+        return false;
+    }
     for (int attempt = 0; attempt < 8; ++attempt) {
         const uint32_t before = intercept_.desktopPadSeq.load(std::memory_order_acquire);
         if ((before & 1U) != 0U) {

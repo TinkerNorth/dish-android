@@ -10,6 +10,9 @@ import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_MIDDLE
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_RIGHT
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_X1
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_X2
+import com.tinkernorth.dish.core.net.moonlight.TOUCH_EVENT_DOWN
+import com.tinkernorth.dish.core.net.moonlight.TOUCH_EVENT_MOVE
+import com.tinkernorth.dish.core.net.moonlight.TOUCH_EVENT_UP
 import com.tinkernorth.dish.core.net.moonlight.hidUsageToWin32Vk
 
 // Protocol v7 MSG_POINTER_ABS (0x001B) mandatory non-zero flags (Errata §1.5.A).
@@ -31,6 +34,30 @@ const val ROUTER_MOUSE_BTN_X2 = 0x10
 
 const val KEYBOARD_FLAG_DOWN = 0x01
 const val KEYBOARD_FLAG_AUTO_REPEAT = 0x02
+
+// Canonical internal touch event codes (aligned with Satellite Protocol v7 types.h:339;
+// PlayInputRouter translates to Moonlight LI_TOUCH_EVENT_* when routing to Moonlight).
+const val ROUTER_TOUCH_DOWN = 1
+const val ROUTER_TOUCH_MOVE = 2
+const val ROUTER_TOUCH_UP = 3
+const val ROUTER_TOUCH_CANCEL = 4
+const val ROUTER_TOUCH_HOVER = 5
+
+// Canonical internal stylus pen event codes & tool/button bits (aligned with Satellite types.h:350;
+// PlayInputRouter translates to Moonlight LI_TOUCH_EVENT_* and LI_PEN_BUTTON_* on Moonlight hosts).
+const val ROUTER_PEN_DOWN = 1
+const val ROUTER_PEN_MOVE = 2
+const val ROUTER_PEN_UP = 3
+const val ROUTER_PEN_HOVER = 4
+const val ROUTER_PEN_LEAVE = 5
+const val ROUTER_PEN_CANCEL = 6
+
+const val ROUTER_PEN_TOOL_PEN = 0x01
+const val ROUTER_PEN_TOOL_ERASER = 0x02
+const val ROUTER_PEN_BTN_TIP = 0x10
+const val ROUTER_PEN_BTN_BARREL1 = 0x20
+const val ROUTER_PEN_BTN_BARREL2 = 0x40
+const val ROUTER_PEN_BTN_INVERTED = 0x80
 
 /**
  * Primitive zero-allocation Satellite transport sink decoupled from JNI (`SlotReportNative`) so
@@ -303,14 +330,15 @@ class PlayInputRouter(
         while (i < clampedCount) {
             val base = i * PACKED_CONTACT_INTS
             val pointerId = packedContacts[base]
-            val eventType = packedContacts[base + 1] and 0xFF
+            val canonicalEvent = packedContacts[base + 1] and 0xFF
+            val mlEventType = translateTouchEventForMoonlight(canonicalEvent)
             val xy = packedContacts[base + 2]
             val pr = packedContacts[base + 3]
             val nx = (xy and 0xFFFF).toFloat() / MAX_NORM_F
             val ny = ((xy ushr 16) and 0xFFFF).toFloat() / MAX_NORM_F
             val pressure = (pr and 0xFFFF).toFloat() / MAX_NORM_F
             val radius = ((pr ushr 16) and 0xFFFF).toFloat()
-            ml.sendTouchContact(eventType, pointerId, nx, ny, pressure, radius)
+            ml.sendTouchContact(mlEventType, pointerId, nx, ny, pressure, radius)
             i += 1
         }
         return true
@@ -333,9 +361,11 @@ class PlayInputRouter(
             return satellite?.sendPenV7(eventTypeAndTool, cx, cy, cp, tiltXDeg, tiltYDeg, rotationDeg, eventTimeUs) == true
         }
         val ml = moonlight ?: return false
+        val canonicalEvent = eventTypeAndTool and 0xFF
+        val canonicalToolAndBtns = (eventTypeAndTool ushr 8) and 0xFF
         ml.sendPen(
-            eventType = eventTypeAndTool and 0xFF,
-            toolAndBtns = (eventTypeAndTool ushr 8) and 0xFF,
+            eventType = translatePenEventForMoonlight(canonicalEvent),
+            toolAndBtns = translatePenToolAndBtnsForMoonlight(canonicalToolAndBtns),
             normX = cx.toFloat() / MAX_NORM_F,
             normY = cy.toFloat() / MAX_NORM_F,
             pressure = cp.toFloat() / MAX_NORM_F,
@@ -423,11 +453,44 @@ class PlayInputRouter(
         if (wasDown != isDown) ml.sendMouseButton(isDown, mlButton)
     }
 
+    private fun translateTouchEventForMoonlight(canonicalEvent: Int): Int =
+        when (canonicalEvent) {
+            ROUTER_TOUCH_DOWN -> TOUCH_EVENT_DOWN
+            ROUTER_TOUCH_MOVE -> TOUCH_EVENT_MOVE
+            ROUTER_TOUCH_UP -> TOUCH_EVENT_UP
+            ROUTER_TOUCH_CANCEL -> ML_TOUCH_EVENT_CANCEL
+            ROUTER_TOUCH_HOVER -> ML_TOUCH_EVENT_HOVER
+            else -> ML_TOUCH_EVENT_CANCEL
+        }
+
+    private fun translatePenEventForMoonlight(canonicalEvent: Int): Int =
+        when (canonicalEvent) {
+            ROUTER_PEN_DOWN -> TOUCH_EVENT_DOWN
+            ROUTER_PEN_MOVE -> TOUCH_EVENT_MOVE
+            ROUTER_PEN_UP -> TOUCH_EVENT_UP
+            ROUTER_PEN_HOVER -> ML_TOUCH_EVENT_HOVER
+            ROUTER_PEN_LEAVE -> ML_TOUCH_EVENT_HOVER_LEAVE
+            else -> ML_TOUCH_EVENT_CANCEL
+        }
+
+    private fun translatePenToolAndBtnsForMoonlight(canonicalToolAndBtns: Int): Int {
+        val tool = canonicalToolAndBtns and 0x0F
+        var mlBtnsShifted = 0
+        if ((canonicalToolAndBtns and ROUTER_PEN_BTN_BARREL1) != 0) mlBtnsShifted = mlBtnsShifted or ML_PEN_BTN_PRIMARY_SHIFTED
+        if ((canonicalToolAndBtns and ROUTER_PEN_BTN_BARREL2) != 0) mlBtnsShifted = mlBtnsShifted or ML_PEN_BTN_SECONDARY_SHIFTED
+        return tool or mlBtnsShifted
+    }
+
     private companion object {
         const val DEFAULT_MOONLIGHT_REF = 32_767
         const val MAX_NORM = 65_535
         const val MAX_NORM_F = 65_535f
         const val US_PER_MS = 1_000L
         const val PACKED_CONTACT_INTS = 4
+        const val ML_TOUCH_EVENT_HOVER = 0x00
+        const val ML_TOUCH_EVENT_CANCEL = 0x04
+        const val ML_TOUCH_EVENT_HOVER_LEAVE = 0x07
+        const val ML_PEN_BTN_PRIMARY_SHIFTED = 0x10
+        const val ML_PEN_BTN_SECONDARY_SHIFTED = 0x20
     }
 }

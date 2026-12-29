@@ -91,6 +91,8 @@ internal class PcScreenSession(
 
     @Volatile private var userLocalMuted: Boolean = false
 
+    @Volatile private var activeV8Stream: ScreenStream? = null
+
     private val screen: PcScreen? get() = links.screens.screenOf(id)
 
     private val openStream: ScreenStream? get() = stage.held?.open
@@ -183,30 +185,26 @@ internal class PcScreenSession(
             stage.held?.viewer?.setPicturePacing(resolved.effective.pacing.nativeCode)
             val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
             val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
-            val answer =
-                if (screen?.state?.multiStream?.supported == true) {
-                    val patch = buildStreamPatchRequest(viewer = description, resolved = resolved)
-                    links.api.patchStream(id, open.id, patch)
-                } else {
-                    val body =
-                        ScreenWriteDto(
-                            video = if (open.video != null) PLACE_SELF else null,
-                            keep = open.id,
-                            viewer = description,
-                            sessionMode = resolved.effective.sessionMode.wire,
-                            quickSettings = resolved.toWireQuickSettings(includeAutoResets = true),
-                        )
-                    links.api.write(id, body)
-                }
-            putRightAfter(settle(answer))
+            if (screen?.state?.multiStream?.supported == true) {
+                val patch = buildStreamPatchRequest(resolved = resolved)
+                return@withLock putRightAfter(settleMutation(links.api.patchStream(id, open.id, patch)))
+            }
+            val body =
+                ScreenWriteDto(
+                    video = if (open.video != null) PLACE_SELF else null,
+                    keep = open.id,
+                    viewer = description,
+                    sessionMode = resolved.effective.sessionMode.wire,
+                    quickSettings = resolved.toWireQuickSettings(includeAutoResets = true),
+                )
+            putRightAfter(settle(links.api.write(id, body)))
         }
 
     suspend fun switchStreamDisplay(displayId: String): ScreenResult =
         turn.withLock {
             val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
-            val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
-            val patch = buildStreamPatchRequest(displayId = displayId, viewer = description)
-            putRightAfter(settle(links.api.patchStream(id, open.id, patch)))
+            val patch = buildStreamPatchRequest(displayId = displayId)
+            putRightAfter(settleMutation(links.api.patchStream(id, open.id, patch)))
         }
 
     suspend fun createMultiStream(
@@ -227,8 +225,26 @@ internal class PcScreenSession(
             if (resolved != null) activePacing = resolved.effective.pacing
             val req = buildStreamCreateRequest(app, displayTarget, requestedInputMode, takeOver, audioRoute, description, resolved)
             val answer = links.api.createStream(id, req)
-            val result = settle(answer)
-            if (openStream == null) releaseUnopened()
+            if (answer is ScreenAnswer.Ok) {
+                val v8Stream = answer.value.toScreenStream(description)
+                if (v8Stream == null) {
+                    releaseUnopened()
+                    return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
+                }
+                activeV8Stream = v8Stream
+                followTheStream(v8Stream)
+                val opened = openStream != null
+                if (!opened) {
+                    activeV8Stream = null
+                    releaseUnopened()
+                    return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
+                }
+                val fresh = links.api.read(id)
+                if (fresh is ScreenAnswer.Ok) adopt(fresh.value)
+                return@withLock MultiStreamCreateOutcome(ScreenResult.DONE)
+            }
+            releaseUnopened()
+            val result = screenResultForFailure(answer)
             when (answer) {
                 is ScreenAnswer.VirtualDisplayLimitReached ->
                     MultiStreamCreateOutcome(result, answer.maxVirtualDisplays, answer.fallbackDisplayId)
@@ -240,9 +256,10 @@ internal class PcScreenSession(
         turn.withLock {
             val open = openStream
             if (screen?.state?.multiStream?.supported == true && open != null) {
-                val res = settle(links.api.deleteStream(id, open.id, stopApp))
+                activeV8Stream = null
+                val answer = links.api.deleteStream(id, open.id, stopApp)
                 letGo()
-                return@withLock res
+                return@withLock settleMutation(answer)
             }
             val state = screen?.state ?: return@withLock ScreenResult.DONE
             putRightAfter(write(screenWishFor(state, ScreenAsk.StopThePicture, holdsViewer = open != null)))
@@ -251,12 +268,12 @@ internal class PcScreenSession(
     suspend fun setStreamInputPolicy(
         streamId: Long,
         mode: InputControlMode,
-    ): ScreenResult = turn.withLock { settle(links.api.setStreamInputPolicy(id, streamId, mode)) }
+    ): ScreenResult = turn.withLock { settleMutation(links.api.setStreamInputPolicy(id, streamId, mode)) }
 
     suspend fun removeViewerStream(streamId: Long): ScreenResult =
-        turn.withLock { settle(links.api.deleteStream(id, streamId, stopApp = false)) }
+        turn.withLock { settleMutation(links.api.deleteStream(id, streamId, stopApp = false)) }
 
-    suspend fun setRosterPanicMute(muted: Boolean): ScreenResult = turn.withLock { settle(links.api.setRosterPanicMute(id, muted)) }
+    suspend fun setRosterPanicMute(muted: Boolean): ScreenResult = turn.withLock { settleMutation(links.api.setRosterPanicMute(id, muted)) }
 
     private suspend fun write(
         wish: ScreenWish,
@@ -363,13 +380,27 @@ internal class PcScreenSession(
             is ScreenAnswer.Refused -> ScreenResult.REFUSED
         }
 
+    private suspend fun settleMutation(answer: ScreenAnswer<Unit>): ScreenResult =
+        when (answer) {
+            is ScreenAnswer.Ok -> {
+                val fresh = links.api.read(id)
+                if (fresh is ScreenAnswer.Ok) adopt(fresh.value)
+                ScreenResult.DONE
+            }
+            ScreenAnswer.UnknownApp -> rereadAfter(ScreenResult.UNKNOWN_APP)
+            ScreenAnswer.UnknownTarget -> rereadAfter(ScreenResult.UNKNOWN_TARGET)
+            else -> screenResultForFailure(answer)
+        }
+
     private suspend fun rereadAfter(result: ScreenResult): ScreenResult {
         val fresh = links.api.read(id)
         if (fresh is ScreenAnswer.Ok) adopt(fresh.value)
         return result
     }
 
-    private fun adopt(state: ScreenState) {
+    private fun adopt(rawState: ScreenState) {
+        val (state, keptV8) = reconcileV8ScreenState(rawState, activeV8Stream)
+        activeV8Stream = keptV8
         lastEpoch = state.epoch
         val now = access
         if (now != null && now.grant.granted) links.native.setScreenEpoch(now.handle, true, state.epoch)
@@ -578,6 +609,7 @@ internal class PcScreenSession(
     }
 
     private fun letGo() {
+        activeV8Stream = null
         activeLiveOverride = StreamSettingsOverride.EMPTY
         transientLocalMuted = false
         userLocalMuted = false

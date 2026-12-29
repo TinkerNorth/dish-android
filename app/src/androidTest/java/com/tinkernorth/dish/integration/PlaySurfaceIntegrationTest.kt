@@ -239,26 +239,33 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
         playActivity: PlaySurfaceActivity,
         surfaceBefore: Surface,
     ) {
-        selectControlsLayer(playActivity, R.string.dish_gamepad)
-        assertLayerVisibility(playActivity, gamepad = true, touchpad = false, mouse = false, surfaceBefore)
+        selectControlsMode(playActivity, R.string.play_mode_gamepad)
+        assertLayerVisibility(playActivity, gamepad = true, mouseCanvas = false, surfaceBefore)
 
-        selectControlsLayer(playActivity, R.string.dish_touchpad)
-        assertLayerVisibility(playActivity, gamepad = false, touchpad = true, mouse = false, surfaceBefore)
+        selectControlsMode(playActivity, R.string.play_mode_trackpad)
+        assertLayerVisibility(playActivity, gamepad = false, mouseCanvas = true, surfaceBefore)
 
-        selectControlsLayer(playActivity, R.string.dish_mouse)
-        assertLayerVisibility(playActivity, gamepad = false, touchpad = false, mouse = true, surfaceBefore)
+        selectControlsMode(playActivity, R.string.play_mode_direct)
+        assertLayerVisibility(playActivity, gamepad = false, mouseCanvas = true, surfaceBefore)
 
-        selectControlsLayer(playActivity, R.string.dish_no_controls)
-        assertLayerVisibility(playActivity, gamepad = false, touchpad = false, mouse = false, surfaceBefore)
+        selectControlsMode(playActivity, R.string.play_mode_hybrid)
+        assertLayerVisibility(playActivity, gamepad = true, mouseCanvas = true, surfaceBefore)
+
+        selectControlsMode(playActivity, R.string.play_mode_none)
+        assertLayerVisibility(playActivity, gamepad = false, mouseCanvas = false, surfaceBefore)
     }
 
-    private fun selectControlsLayer(
+    private fun selectControlsMode(
         playActivity: PlaySurfaceActivity,
         optionRes: Int,
     ) {
-        instrumentation.runOnMainSync { summonOverlayOnMain(playActivity) }
-        instrumentation.waitForIdleSync()
-        instrumentation.runOnMainSync { openControlsMenuOnMain(playActivity) }
+        if (!hasUiText(context.getString(optionRes))) {
+            instrumentation.runOnMainSync { summonOverlayOnMain(playActivity) }
+            instrumentation.waitForIdleSync()
+            if (playActivity.findViewById<View>(R.id.playCommandOverlay).visibility == View.VISIBLE) {
+                instrumentation.runOnMainSync { openControlsMenuOnMain(playActivity) }
+            }
+        }
         clickUiLabel(context.getString(optionRes))
     }
 
@@ -278,26 +285,24 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
     private fun assertLayerVisibility(
         playActivity: PlaySurfaceActivity,
         gamepad: Boolean,
-        touchpad: Boolean,
-        mouse: Boolean,
+        mouseCanvas: Boolean,
         surfaceBefore: Surface,
     ) {
         assertTrue(
-            "layer visibility should match gamepad=$gamepad touchpad=$touchpad mouse=$mouse",
-            await { layerMatchesOnMain(playActivity, gamepad, touchpad, mouse, surfaceBefore) },
+            "layer visibility should match gamepad=$gamepad mouseCanvas=$mouseCanvas",
+            await { layerMatchesOnMain(playActivity, gamepad, mouseCanvas, surfaceBefore) },
         )
     }
 
     private fun layerMatchesOnMain(
         playActivity: PlaySurfaceActivity,
         gamepad: Boolean,
-        touchpad: Boolean,
-        mouse: Boolean,
+        mouseCanvas: Boolean,
         surfaceBefore: Surface,
     ): Boolean {
         val matched = AtomicReference(false)
         instrumentation.runOnMainSync {
-            matched.set(checkLayerOnMain(playActivity, gamepad, touchpad, mouse, surfaceBefore))
+            matched.set(checkLayerOnMain(playActivity, gamepad, mouseCanvas, surfaceBefore))
         }
         return matched.get()
     }
@@ -305,16 +310,16 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
     private fun checkLayerOnMain(
         playActivity: PlaySurfaceActivity,
         gamepad: Boolean,
-        touchpad: Boolean,
-        mouse: Boolean,
+        mouseCanvas: Boolean,
         surfaceBefore: Surface,
     ): Boolean {
         val gp = playActivity.findViewById<View>(R.id.playGamepadLayer).visibility == View.VISIBLE
-        val tp = playActivity.findViewById<View>(R.id.playTouchpadLayer).visibility == View.VISIBLE
-        val ms = playActivity.findViewById<View>(R.id.playMouseLayer).visibility == View.VISIBLE
+        val mc = playActivity.findViewById<View>(R.id.playMouseTouchCanvas).visibility == View.VISIBLE
+        val legacyTp = playActivity.findViewById<View>(R.id.playTouchpadLayer).visibility == View.GONE
+        val legacyMs = playActivity.findViewById<View>(R.id.playMouseLayer).visibility == View.GONE
         val current = playActivity.findViewById<SurfaceView>(R.id.pictureSurfaceView).holder.surface
         assertSame("SurfaceView must not be recreated when switching layers", surfaceBefore, current)
-        return gp == gamepad && tp == touchpad && ms == mouse
+        return gp == gamepad && mc == mouseCanvas && legacyTp && legacyMs
     }
 
     private fun verifySoundAloneAndLeavePause(id: String) {
