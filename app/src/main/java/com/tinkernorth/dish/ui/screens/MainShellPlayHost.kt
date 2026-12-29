@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tinkernorth.dish.composer.activeLocalEndingFor
 import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.HostFeatureSet
@@ -29,23 +30,23 @@ import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun PlayPendingReconcilerLeaf(sources: MainShellComposeSources) {
-    val playSession = sources.controller.playSession ?: return
+    val playSheets = sources.controller.playSheets ?: return
     val screenController = sources.controller.screenController ?: return
     val hasPendingFlow =
-        remember(playSession) {
-            playSession.state
+        remember(playSheets) {
+            playSheets.state
                 .map { it.pendingPlays.isNotEmpty() }
                 .distinctUntilChanged()
         }
     val initialHasPending =
-        remember(playSession) {
-            playSession.state.value.pendingPlays
+        remember(playSheets) {
+            playSheets.state.value.pendingPlays
                 .isNotEmpty()
         }
     val hasPending by hasPendingFlow.collectAsStateWithLifecycle(initialValue = initialHasPending)
-    LaunchedEffect(hasPending, playSession, screenController) {
+    LaunchedEffect(hasPending, playSheets, screenController) {
         if (!hasPending) return@LaunchedEffect
-        reconcilePendingPlaysStream(sources, playSession, screenController)
+        reconcilePendingPlaysStream(sources, playSheets, screenController)
     }
 }
 
@@ -57,11 +58,11 @@ internal fun rememberHomePlayCards(
     hostFeatures: Map<String, HostFeatureSet>,
 ): DishList<DishPlayCardUi> {
     val screenController = sources.controller.screenController
-    val playSession = sources.controller.playSession
+    val playSheets = sources.controller.playSheets
     val screensFlow = remember(screenController) { screenController?.screens?.state ?: MutableStateFlow(emptyMap()) }
     val grantsFlow = remember(screenController) { screenController?.rememberedGrants ?: MutableStateFlow(emptyMap()) }
     val appsFlow = remember(screenController) { screenController?.rememberedApps ?: MutableStateFlow(emptyMap()) }
-    val sessionFlow = remember(playSession) { playSession?.state ?: MutableStateFlow(PlaySessionUiState()) }
+    val sessionFlow = remember(playSheets) { playSheets?.state ?: MutableStateFlow(PlaySessionUiState()) }
     val pcScreens by screensFlow.collectAsStateWithLifecycle()
     val rememberedGrants by grantsFlow.collectAsStateWithLifecycle()
     val rememberedApps by appsFlow.collectAsStateWithLifecycle()
@@ -81,8 +82,8 @@ internal fun rememberHomePlayCards(
             )
         }
     val visiblePlayIds = remember(playCards) { playCards.mapTo(hashSetOf()) { it.id } }
-    LaunchedEffect(visiblePlayIds, playSession) {
-        playSession?.notePlayCardsVisible(visiblePlayIds)
+    LaunchedEffect(visiblePlayIds, playSheets) {
+        playSheets?.notePlayCardsVisible(visiblePlayIds)
     }
     return playCards
 }
@@ -108,7 +109,7 @@ internal fun rememberResolvePlayMenu(
                     emptyDishList()
                 } else {
                     val sc = sources.controller.screenController
-                    val ps = sources.controller.playSession
+                    val ps = sources.controller.playSheets
                     val savedApps = sc?.rememberedApps?.value?.get(connectionId)
                     val playState = ps?.state?.value
                     val input =
@@ -251,11 +252,11 @@ private fun rememberPcScreenAndSoundInput(
     scrollToScreenAndSoundToken: Int,
 ): PcScreenAndSoundInput? {
     val screenController = sources.controller.screenController ?: return null
-    val playSession = sources.controller.playSession ?: return null
+    val playSheets = sources.controller.playSheets ?: return null
     val pcScreens by screenController.screens.state.collectAsStateWithLifecycle()
     val rememberedApps by screenController.rememberedApps.collectAsStateWithLifecycle()
     val hostFeatures by sources.hostFeatures.state.collectAsStateWithLifecycle()
-    val playState by playSession.state.collectAsStateWithLifecycle()
+    val playState by playSheets.state.collectAsStateWithLifecycle()
     val showOnPickerOpen = animatedConnectionId != null && playState.showOnPickerConnectionId == animatedConnectionId
     val (searchingTvs, castTargets) = rememberCastTargetsWhilePickerOpen(screenController, animatedConnectionId, showOnPickerOpen)
     val satRow = remember(connUi, animatedConnectionId) { knownSatelliteRowForPlay(animatedConnectionId, connUi) }

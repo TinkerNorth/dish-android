@@ -37,6 +37,39 @@ class UiDisciplineRulesTest {
     }
 
     @Test
+    fun `rule N4 prohibits concrete Activity parameters on non-Activity ui controllers`() {
+        val uiFiles =
+            layout
+                .productionKotlinFiles()
+                .filter { file -> layout.relativePath(file).contains("/dish/ui/") }
+        assertTrue("expected to scan ui kotlin files", uiFiles.size > MIN_UI_FILES)
+        val findings = uiFiles.flatMap(::activityParamFindingsInFile)
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `rule N4 catches concrete Activity parameter in ui controller while allowing Context and Activity classes`() {
+        val bad =
+            """
+            package com.tinkernorth.dish.ui.main
+            internal class BadController(private val activity: PlaySurfaceActivity)
+            """.trimIndent()
+        assertEquals(
+            listOf(UiViolationKind.ACTIVITY_PARAM_ON_CONTROLLER),
+            scanActivityParameters("app/src/main/java/com/tinkernorth/dish/ui/main/BadController.kt", bad).map(UiFinding::kind),
+        )
+        val good =
+            """
+            package com.tinkernorth.dish.ui.main
+            internal class GoodBinder(private val context: Context)
+            """.trimIndent()
+        assertEquals(
+            emptyList<UiFinding>(),
+            scanActivityParameters("app/src/main/java/com/tinkernorth/dish/ui/main/GoodBinder.kt", good),
+        )
+    }
+
+    @Test
     fun `programmatic view construction is caught while inheritance and findViewById are allowed`() {
         val bad =
             """
@@ -157,6 +190,13 @@ class UiDisciplineRulesTest {
         }
     }
 
+    private fun activityParamFindingsInFile(file: File): List<String> {
+        val path = layout.relativePath(file)
+        return scanActivityParameters(path, file.readText()).map { finding ->
+            "$path:${finding.line} [${finding.kind}] ${finding.context}"
+        }
+    }
+
     private companion object {
         const val MIN_UI_FILES = 20
     }
@@ -167,6 +207,7 @@ internal enum class UiViolationKind {
     RAW_DENSITY_MATH,
     DIRECT_ACTIVITY_NAV,
     REVERSED_WIDTH_CAP,
+    ACTIVITY_PARAM_ON_CONTROLLER,
 }
 
 internal data class UiFinding(
@@ -246,7 +287,12 @@ private fun isSupertypeDelegation(
         val tok = tokens[i]
         when {
             tok.kind == TokKind.RPAREN -> parenDepth++
-            tok.kind == TokKind.LPAREN && parenDepth > 0 -> parenDepth--
+            tok.kind == TokKind.LPAREN ->
+                if (parenDepth > 0) {
+                    parenDepth--
+                } else {
+                    return false
+                }
             parenDepth > 0 -> Unit
             tok.kind == TokKind.COLON -> return isPrecededByClassHeader(tokens, i - 1)
             tok.kind == TokKind.COMMA -> Unit
@@ -433,4 +479,72 @@ private val ACTIVITY_NAV_ALLOWLIST =
     setOf(
         "app/src/main/java/com/tinkernorth/dish/ui/common/DishNavigator.kt",
         "app/src/main/java/com/tinkernorth/dish/source/notification/OpenDish.kt",
+    )
+
+internal fun scanActivityParameters(
+    relativePath: String,
+    source: String,
+): List<UiFinding> {
+    if (relativePath in ACTIVITY_PARAM_ALLOWLIST || relativePath.endsWith("Activity.kt")) return emptyList()
+    val tokens = tokenizeKotlin(source)
+    val findings = mutableListOf<UiFinding>()
+    for (i in 0 until tokens.size - 1) {
+        if (tokens[i].kind != TokKind.COLON) continue
+        val typeIdx = nextSignificant(tokens, i + 1) ?: continue
+        val typeTok = tokens[typeIdx]
+        val isAndroidActivityType =
+            typeTok.kind == TokKind.WORD &&
+                typeTok.text.endsWith("Activity") &&
+                typeTok.text !in NON_ANDROID_ACTIVITY_TYPES
+        if (isAndroidActivityType && !isClassInheritanceColon(tokens, i)) {
+            findings.add(UiFinding(typeTok.line, UiViolationKind.ACTIVITY_PARAM_ON_CONTROLLER, ": ${typeTok.text}"))
+        }
+    }
+    return findings
+}
+
+private fun isClassInheritanceColon(
+    tokens: List<Tok>,
+    colonIdx: Int,
+): Boolean {
+    var i = colonIdx - 1
+    var parenDepth = 0
+    var result: Boolean? = null
+    while (i >= 0 && result == null) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.RPAREN -> parenDepth++
+            tok.kind == TokKind.LPAREN -> if (parenDepth > 0) parenDepth-- else result = false
+            parenDepth > 0 -> Unit
+            tok.kind == TokKind.LBRACE || tok.kind == TokKind.RBRACE || tok.kind == TokKind.SEMI -> result = false
+            tok.kind == TokKind.WORD && tok.text in CLASS_DECL_KEYWORDS -> result = true
+            tok.kind == TokKind.WORD && tok.text == "fun" -> result = false
+        }
+        i--
+    }
+    return result == true
+}
+
+private val CLASS_DECL_KEYWORDS = setOf("class", "interface", "object")
+private val NON_ANDROID_ACTIVITY_TYPES = setOf("FeedbackActivity")
+
+// Explicit thin Activity-hook allowlist (Rule N4); ZERO PlaySurface or MainShell controllers permitted.
+private val ACTIVITY_PARAM_ALLOWLIST =
+    setOf(
+        "app/src/main/java/com/tinkernorth/dish/ui/common/ActivityExtensions.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/DishNavigator.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/FoldAwareSession.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/ImmersiveFrame.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/LowPowerDim.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/MicChipController.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/NotificationsAsk.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/NotificationsOffer.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/StreamTileController.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/connections/BluetoothHostPairingFlow.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/connections/ConnectionsRowListeners.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/connections/SatellitePairingHost.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/main/ConfigureBindingsDialogs.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/setup/SetupErrorDialog.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/system/DishStreamTileService.kt",
+        "app/src/play/java/com/tinkernorth/dish/ui/donate/DonateViewModel.kt",
     )

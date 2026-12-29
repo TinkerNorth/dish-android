@@ -924,6 +924,7 @@ abstract class VerifyComposeMetricsTask : DefaultTask() {
         val CLASS_TARGET_PREFIXES =
             listOf(
                 "com.tinkernorth.dish.ui.kit.",
+                "com.tinkernorth.dish.ui.main.overlay.",
                 "com.tinkernorth.dish.ui.screens.",
                 "com.tinkernorth.dish.ui.theme.",
             )

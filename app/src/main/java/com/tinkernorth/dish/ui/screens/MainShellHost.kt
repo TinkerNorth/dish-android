@@ -158,11 +158,11 @@ internal class MainShellController(
     internal val deps: MainShellDeps,
     internal val navViewModel: MainShellNavigationViewModel,
     internal val hooks: MainShellActivityHooks,
-    internal val playSession: PlaySessionCoordinator? = null,
+    internal val playSheets: PlaySheetsViewModel? = null,
+    internal val screenController: ScreenController? = null,
     internal val streamSettings: StreamSettingsRepository? = null,
     internal val viewerDeviceSource: ViewerDeviceSource? = null,
 ) {
-    internal val screenController: ScreenController? get() = playSession?.screenController
     private val _scrollToTopEvents =
         MutableSharedFlow<DishPlace>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val scrollToTopEvents: SharedFlow<DishPlace> = _scrollToTopEvents.asSharedFlow()
@@ -645,7 +645,7 @@ internal class MainShellController(
 
     internal fun notifyPlayNavigationChanged() {
         val current = state.value
-        playSession?.onNavigationChanged(
+        playSheets?.onNavigationChanged(
             place = current.place,
             selectedConnectionId = current.selectedConnectionId,
             editingBinding = current.editingBindingSlotId != null,

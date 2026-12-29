@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.PlayAutoBindContext
 import com.tinkernorth.dish.core.model.SeparateScreenReason
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow

@@ -47,6 +47,7 @@ import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
 import com.tinkernorth.dish.composer.PlayAutoBindUndoToken
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.PlayDomainEvent
 import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.initialPlayLayerFor
 import com.tinkernorth.dish.core.model.DishNotification
@@ -115,11 +116,11 @@ import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellStreamDeps
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
-import com.tinkernorth.dish.ui.screens.PlaySessionCoordinator
-import com.tinkernorth.dish.ui.screens.PlayUiEvent
+import com.tinkernorth.dish.ui.screens.PlaySheetsViewModel
 import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
 import com.tinkernorth.dish.ui.screens.buildDishKeyboardShortcutGroups
+import com.tinkernorth.dish.ui.screens.formatPlayNotice
 import com.tinkernorth.dish.ui.screens.soundEndedStringRes
 import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
 import dagger.hilt.android.AndroidEntryPoint
@@ -140,6 +141,7 @@ class MainActivity :
     private val detailViewModel: ControllerDetailViewModel by viewModels()
     private val settingsViewModel: DishSettingsViewModel by viewModels()
     private val shellNavViewModel: MainShellNavigationViewModel by viewModels()
+    private val playSheetsViewModel: PlaySheetsViewModel by viewModels()
 
     private val shellViewModels by lazy {
         MainShellViewModels(
@@ -205,8 +207,6 @@ class MainActivity :
     @Inject lateinit var benchFixtureSeeder: BenchFixtureSeeder
 
     @Inject lateinit var screenController: ScreenController
-
-    @Inject lateinit var playSession: PlaySessionCoordinator
 
     @Inject lateinit var tvFormFactor: TvFormFactor
 
@@ -296,26 +296,7 @@ class MainActivity :
         enableDishEdgeToEdge()
         ViewCompat.setOnApplyWindowInsetsListener(binding.lowPowerChipContainer, ::padMainCountdownOverlay)
         applyDishActivityTransitions()
-        val shellController =
-            MainShellController(
-                deps =
-                    MainShellDeps(
-                        context = this,
-                        viewModels = shellViewModels,
-                        satellite = satellite,
-                        moonlight = moonlight,
-                        btRegistry = btRegistry,
-                        hub = hub,
-                        notifications = notifications,
-                        nav = nav,
-                        localNetworkNeedsPermission = foregroundDiscovery.localNetworkNeedsPermission,
-                    ),
-                navViewModel = shellNavViewModel,
-                hooks = this,
-                playSession = playSession,
-                streamSettings = streamSettingsRepository,
-                viewerDeviceSource = viewerDeviceSource,
-            )
+        val shellController = createMainShellController()
         val runtime =
             MainDashboardRuntime(
                 binding = binding,
@@ -332,6 +313,28 @@ class MainActivity :
         takeDishDeepLink(intent = intent, isRecreated = isRecreated)?.let(shellController::queuePendingDeepLink)
         splashHandler.postDelayed(releaseSplashHold, SPLASH_HOLD_MAX_MS)
     }
+
+    private fun createMainShellController(): MainShellController =
+        MainShellController(
+            deps =
+                MainShellDeps(
+                    context = this,
+                    viewModels = shellViewModels,
+                    satellite = satellite,
+                    moonlight = moonlight,
+                    btRegistry = btRegistry,
+                    hub = hub,
+                    notifications = notifications,
+                    nav = nav,
+                    localNetworkNeedsPermission = foregroundDiscovery.localNetworkNeedsPermission,
+                ),
+            navViewModel = shellNavViewModel,
+            hooks = this,
+            playSheets = playSheetsViewModel,
+            screenController = screenController,
+            streamSettings = streamSettingsRepository,
+            viewerDeviceSource = viewerDeviceSource,
+        )
 
     private fun installComposeShell(runtime: MainDashboardRuntime) {
         val sources =
@@ -446,20 +449,20 @@ class MainActivity :
             }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { playSession.events.collect(::handlePlayUiEvent) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { playSheetsViewModel.events.collect(::handlePlayDomainEvent) }
         }
         if (policy.supportsSoundAlone) {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    screenController.screens.state.collect(playSession::flushSoundEndedMessagesWhileInView)
+                    screenController.screens.state.collect(playSheetsViewModel::flushSoundEndedMessagesWhileInView)
                 }
             }
         }
     }
 
-    private fun handlePlayUiEvent(event: PlayUiEvent) {
+    private fun handlePlayDomainEvent(event: PlayDomainEvent) {
         when (event) {
-            is PlayUiEvent.OpenPlaySurface ->
+            is PlayDomainEvent.OpenPlaySurface ->
                 nav.toPlaySurface(
                     connectionId = event.connectionId,
                     initialLayer =
@@ -469,16 +472,12 @@ class MainActivity :
                             initialPlayLayerFor(event.connectionId, hub.bindings.value)
                         },
                 )
-            is PlayUiEvent.AutoBoundControllers -> showAutoBindUndoSnackbar(event.token)
-            PlayUiEvent.ShowSoundFailed -> showNoticeSnackbar(R.string.dish_couldn_t_play_the_sound)
-            is PlayUiEvent.ShowSoundEnded -> if (!tvFormFactor.isTelevision) showNoticeSnackbar(soundEndedStringRes(event.message))
-            is PlayUiEvent.ShowNotice -> {
-                val message =
-                    if (!event.arg.isNullOrBlank()) {
-                        getString(event.messageRes, event.arg)
-                    } else {
-                        getString(event.messageRes)
-                    }
+            is PlayDomainEvent.AutoBoundControllers -> showAutoBindUndoSnackbar(event.token)
+            PlayDomainEvent.ShowSoundFailed -> showNoticeSnackbar(R.string.dish_couldn_t_play_the_sound)
+            is PlayDomainEvent.ShowSoundEnded ->
+                if (!tvFormFactor.isTelevision) showNoticeSnackbar(soundEndedStringRes(event.message))
+            is PlayDomainEvent.ShowNotice -> {
+                val message = formatPlayNotice(this, event.notice)
                 lifecycleScope.launch { snackbarHostState.showSnackbar(message) }
             }
         }
@@ -501,7 +500,7 @@ class MainActivity :
                     duration = SnackbarDuration.Short,
                 )
             if (result == SnackbarResult.ActionPerformed) {
-                playSession.undoAutoBind(token)
+                playSheetsViewModel.undoAutoBind(token)
             }
         }
     }
@@ -552,7 +551,7 @@ class MainActivity :
         shellStarted = false
         if (rt != null) {
             foregroundDiscovery.setMainActivityShellState(started = false, onConnectionsTab = false)
-            playSession.onAppLeftForeground()
+            playSheetsViewModel.onAppLeftForeground()
         }
         super.onStop()
         rt?.gamepadHost?.cancelDimOnStop()

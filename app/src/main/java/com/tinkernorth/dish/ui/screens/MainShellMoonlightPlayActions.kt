@@ -18,7 +18,7 @@ internal fun MainShellController.handleWakePc(
 ) {
     val mac = deps.connectionsViewModel.rememberedMacFor(connectionId) ?: return
     val ip = knownSatelliteRowForPlay(connectionId, connectionsUi)?.summary?.detail?.substringBefore(':')
-    playSession?.wakePc(connectionId, mac, ip)
+    playSheets?.wakePc(connectionId, mac, ip)
 }
 
 internal fun MainShellController.launchMoonlightHomeApp(
@@ -70,7 +70,7 @@ internal fun MainShellController.togglePlaySoundHereFromMenu(connectionId: Strin
         screen?.viewing != null &&
             state?.audio?.route == SoundRoute.ONE_DEVICE &&
             state.audio.on == ScreenPlace.Here
-    playSession?.onSoundHereToggle(connectionId, currentlyOn = currentlyOn)
+    playSheets?.onSoundHereToggle(connectionId, currentlyOn = currentlyOn)
 }
 
 internal fun knownSatelliteRowForPlay(

@@ -60,7 +60,6 @@ import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
-import javax.inject.Singleton
 
 // The tile's face and the microphone beside it, painted together.
 internal data class TilePaint(
@@ -80,7 +79,6 @@ internal fun tilePulseAfter(
 ): TilePulse = TilePulse(counts, hasSentInputSince(last.counts, counts))
 
 // What a screen needs to float as a tile, gathered once so each screen asks for one thing.
-@Singleton
 class StreamTiles
     @Inject
     constructor(

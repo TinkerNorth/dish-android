@@ -11,29 +11,30 @@ import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
 
 internal fun handlePlayTvOverlayKey(
     event: KeyEvent,
-    overlay: PlaySurfacePillController,
+    commandBar: PlaySurfaceCommandBarBinder,
+    onDismissOverlay: () -> Unit,
     onLeave: () -> Unit,
     onPassThrough: () -> Boolean,
 ): Boolean {
     val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
     return when (classifyTvMenuKey(event.keyCode)) {
         TvMenuKeyAction.CLOSE_MENU -> {
-            if (firstDown) overlay.dismissOverlay()
+            if (firstDown) onDismissOverlay()
             true
         }
         TvMenuKeyAction.LEAVE_SURFACE -> {
             if (firstDown) {
-                overlay.dismissOverlay()
+                onDismissOverlay()
                 onLeave()
             }
             true
         }
         TvMenuKeyAction.ACTIVATE -> {
-            if (firstDown) overlay.activateFocusedTvAction()
+            if (firstDown) commandBar.activateFocusedTvAction()
             true
         }
         TvMenuKeyAction.MOVE_FOCUS -> {
-            if (event.action == KeyEvent.ACTION_DOWN) overlay.handleTvOverlayDpad(event.keyCode)
+            if (event.action == KeyEvent.ACTION_DOWN) commandBar.handleTvOverlayDpad(event.keyCode)
             true
         }
         TvMenuKeyAction.PASS_THROUGH -> onPassThrough()
@@ -42,7 +43,7 @@ internal fun handlePlayTvOverlayKey(
 
 internal fun handlePlayTvKey(
     event: KeyEvent,
-    overlay: PlaySurfacePillController,
+    onSummonOverlay: () -> Unit,
     onLeave: () -> Unit,
     onPassThrough: () -> Boolean,
 ): Boolean {
@@ -54,7 +55,7 @@ internal fun handlePlayTvKey(
             true
         }
         TvPlayKeyAction.SUMMON_OVERLAY -> {
-            if (firstDown) overlay.summonOverlay()
+            if (firstDown) onSummonOverlay()
             true
         }
         TvPlayKeyAction.FORWARD_GAMEPAD -> onPassThrough()

@@ -66,9 +66,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
 class SettingsStores {
     val deviceName: DeviceNameStore
     val theme: ThemePreferenceStore
@@ -120,7 +118,6 @@ class SettingsStores {
     }
 }
 
-@Singleton
 class SettingsPlatformServices
     @Inject
     constructor(

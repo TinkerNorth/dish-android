@@ -33,8 +33,8 @@ import com.tinkernorth.dish.ui.kit.toDishList
 @Composable
 internal fun ShellPlayOverlaysLeaf(sources: MainShellComposeSources) {
     val controller = sources.controller
-    val playSession = controller.playSession ?: return
-    val playState by playSession.state.collectAsStateWithLifecycle()
+    val playSheets = controller.playSheets ?: return
+    val playState by playSheets.state.collectAsStateWithLifecycle()
     val navState by controller.state.collectAsStateWithLifecycle()
 
     val takeover = playState.pendingTakeoverPrompt
@@ -42,14 +42,14 @@ internal fun ShellPlayOverlaysLeaf(sources: MainShellComposeSources) {
         val placeLabel = takeover.currentPlaceLabel.ifBlank { stringResource(id = R.string.dish_on_another_device) }
         TvTakeoverConfirmDialog(
             prompt = takeover.copy(currentPlaceLabel = placeLabel),
-            onConfirmTakeOver = playSession::confirmTvTakeover,
-            onDismiss = playSession::dismissTvTakeover,
+            onConfirmTakeOver = playSheets::confirmTvTakeover,
+            onDismiss = playSheets::dismissTvTakeover,
         )
     }
 
     val joinPrompt = playState.pendingMultiStreamJoin
     if (joinPrompt != null) {
-        ShellMultiStreamJoinLeaf(joinPrompt = joinPrompt, playSession = playSession)
+        ShellMultiStreamJoinLeaf(joinPrompt = joinPrompt, playSheets = playSheets)
     }
 
     val pickerId = playState.showOnPickerConnectionId
@@ -65,7 +65,7 @@ internal fun ShellPlayOverlaysLeaf(sources: MainShellComposeSources) {
         HomePlayDestinationSheetLeaf(
             connectionId = pickerId,
             sources = sources,
-            playSession = playSession,
+            playSheets = playSheets,
             removedCastIds = removedIds,
         )
     }
@@ -75,7 +75,7 @@ internal fun ShellPlayOverlaysLeaf(sources: MainShellComposeSources) {
         ShellCastCompanionLeaf(
             connectionId = companionId,
             sources = sources,
-            playSession = playSession,
+            playSheets = playSheets,
             tvOverlayMode = playState.tvOverlayModes[companionId] ?: CastOverlayMode.INTRO,
         )
     }
@@ -85,7 +85,7 @@ internal fun ShellPlayOverlaysLeaf(sources: MainShellComposeSources) {
         ShellStreamRosterLeaf(
             rosterId = rosterId,
             sources = sources,
-            playSession = playSession,
+            playSheets = playSheets,
         )
     }
 }
@@ -93,7 +93,7 @@ internal fun ShellPlayOverlaysLeaf(sources: MainShellComposeSources) {
 @Composable
 private fun ShellMultiStreamJoinLeaf(
     joinPrompt: MultiStreamJoinPromptUi,
-    playSession: PlaySessionCoordinator,
+    playSheets: PlaySheetsViewModel,
 ) {
     val streamDeps = LocalMainShellStreamDeps.current
     val panel =
@@ -110,17 +110,17 @@ private fun ShellMultiStreamJoinLeaf(
         }
     MultiStreamJoinSheet(
         ui = joinPrompt.copy(virtualLimitError = limitText),
-        onWatchTogether = playSession::joinWatchTogether,
+        onWatchTogether = playSheets::joinWatchTogether,
         onCreateVirtualScreen = {
-            playSession.joinCreateVirtualScreen(
+            playSheets.joinCreateVirtualScreen(
                 width = panel?.width ?: 1920,
                 height = panel?.height ?: 1080,
                 refreshHz = panel?.refreshHz ?: 60,
                 hdr10 = panel?.hdr10 == true,
             )
         },
-        onTakeOver = playSession::joinTakeOver,
-        onDismiss = playSession::dismissMultiStreamJoin,
+        onTakeOver = playSheets::joinTakeOver,
+        onDismiss = playSheets::dismissMultiStreamJoin,
     )
 }
 
@@ -128,7 +128,7 @@ private fun ShellMultiStreamJoinLeaf(
 private fun ShellStreamRosterLeaf(
     rosterId: String,
     sources: MainShellComposeSources,
-    playSession: PlaySessionCoordinator,
+    playSheets: PlaySheetsViewModel,
 ) {
     val controller = sources.controller
     val screenController = controller.screenController ?: return
@@ -162,10 +162,10 @@ private fun ShellStreamRosterLeaf(
         )
     StreamRosterSheet(
         ui = ui,
-        onCyclePolicy = { streamId, next -> playSession.setStreamInputPolicy(rosterId, streamId, next) },
-        onRemoveViewer = { streamId -> playSession.removeViewerStream(rosterId, streamId) },
-        onTogglePanicMute = { muted -> playSession.setRosterPanicMute(rosterId, muted) },
-        onDismiss = playSession::closeStreamRoster,
+        onCyclePolicy = { streamId, next -> playSheets.setStreamInputPolicy(rosterId, streamId, next) },
+        onRemoveViewer = { streamId -> playSheets.removeViewerStream(rosterId, streamId) },
+        onTogglePanicMute = { muted -> playSheets.setRosterPanicMute(rosterId, muted) },
+        onDismiss = playSheets::closeStreamRoster,
     )
 }
 
@@ -173,7 +173,7 @@ private fun ShellStreamRosterLeaf(
 private fun HomePlayDestinationSheetLeaf(
     connectionId: String,
     sources: MainShellComposeSources,
-    playSession: PlaySessionCoordinator,
+    playSheets: PlaySheetsViewModel,
     removedCastIds: DishList<String>,
 ) {
     val controller = sources.controller
@@ -223,15 +223,15 @@ private fun HomePlayDestinationSheetLeaf(
                     }.toDishList(),
         )
     val actions =
-        remember(connectionId, connUi, controller, playSession, pollState.targets) {
-            HomeDestinationActionHandler(connectionId, connUi, controller, playSession, pollState.targets)
+        remember(connectionId, connUi, controller, playSheets, pollState.targets) {
+            HomeDestinationActionHandler(connectionId, connUi, controller, playSheets, pollState.targets)
         }
     PlayDestinationSheet(
         ui = sheetUi,
         onSelectOff = actions::selectOff,
         onSelectThisDevice = actions::selectThisDevice,
         onSelectCast = actions::selectCast,
-        onDismiss = playSession::closeShowOnPicker,
+        onDismiss = playSheets::closeShowOnPicker,
     )
 }
 
@@ -259,22 +259,22 @@ private class HomeDestinationActionHandler(
     private val connectionId: String,
     private val connUi: com.tinkernorth.dish.ui.connections.ConnectionsUiState,
     private val controller: MainShellController,
-    private val playSession: PlaySessionCoordinator,
+    private val playSheets: PlaySheetsViewModel,
     private val targets: List<CastTarget>,
 ) {
     fun selectOff() {
-        playSession.closeShowOnPicker()
-        playSession.onStopPicture(connectionId)
+        playSheets.closeShowOnPicker()
+        playSheets.onStopPicture(connectionId)
     }
 
     fun selectThisDevice() {
-        playSession.closeShowOnPicker()
-        playSession.onShowHere(connectionId, controller.buildPlayAutoBindContext(connectionId, connUi))
+        playSheets.closeShowOnPicker()
+        playSheets.onShowHere(connectionId, controller.buildPlayAutoBindContext(connectionId, connUi))
     }
 
     fun selectCast(targetId: String) {
         val targetName = targets.firstOrNull { it.id == targetId }?.name
-        playSession.onShowOnCast(
+        playSheets.onShowOnCast(
             connectionId = connectionId,
             targetId = targetId,
             bindContext = controller.buildPlayAutoBindContext(connectionId, connUi),
@@ -287,7 +287,7 @@ private class HomeDestinationActionHandler(
 private fun ShellCastCompanionLeaf(
     connectionId: String,
     sources: MainShellComposeSources,
-    playSession: PlaySessionCoordinator,
+    playSheets: PlaySheetsViewModel,
     tvOverlayMode: CastOverlayMode,
 ) {
     val context = LocalContext.current
@@ -329,8 +329,8 @@ private fun ShellCastCompanionLeaf(
             apps = appsUi,
         )
     val callbacks =
-        remember(connectionId, connUi, controller, playSession) {
-            createCastCompanionCallbacks(connectionId, connUi, controller, playSession)
+        remember(connectionId, connUi, controller, playSheets) {
+            createCastCompanionCallbacks(connectionId, connUi, controller, playSheets)
         }
     CastCompanionSheet(ui = ui, callbacks = callbacks)
 }
@@ -362,9 +362,9 @@ private fun createCastCompanionCallbacks(
     connectionId: String,
     connUi: com.tinkernorth.dish.ui.connections.ConnectionsUiState,
     controller: MainShellController,
-    playSession: PlaySessionCoordinator,
+    playSheets: PlaySheetsViewModel,
 ): CastCompanionCallbacks {
-    val handler = CastCompanionActionHandler(connectionId, connUi, controller, playSession)
+    val handler = CastCompanionActionHandler(connectionId, connUi, controller, playSheets)
     return CastCompanionCallbacks(
         onSetPrivateListening = handler::setPrivateListening,
         onOpenGamepad = handler::openGamepad,
@@ -374,7 +374,7 @@ private fun createCastCompanionCallbacks(
         onPullHere = handler::pullHere,
         onStopCasting = handler::stopCasting,
         onCloseApp = handler::closeApp,
-        onDismiss = playSession::closeCastCompanion,
+        onDismiss = playSheets::closeCastCompanion,
     )
 }
 
@@ -382,13 +382,13 @@ private class CastCompanionActionHandler(
     private val connectionId: String,
     private val connUi: com.tinkernorth.dish.ui.connections.ConnectionsUiState,
     private val controller: MainShellController,
-    private val playSession: PlaySessionCoordinator,
+    private val playSheets: PlaySheetsViewModel,
 ) {
     fun setPrivateListening(enable: Boolean) {
         if (enable) {
-            playSession.onSoundHereToggle(connectionId, currentlyOn = false)
+            playSheets.onSoundHereToggle(connectionId, currentlyOn = false)
         } else {
-            playSession.onSoundWithScreen(connectionId)
+            playSheets.onSoundWithScreen(connectionId)
         }
     }
 
@@ -401,7 +401,7 @@ private class CastCompanionActionHandler(
     }
 
     fun selectTvTelemetry(mode: CastOverlayMode) {
-        playSession.setCastTvOverlay(connectionId, mode)
+        playSheets.setCastTvOverlay(connectionId, mode)
     }
 
     fun switchApp(appId: String) {
@@ -409,14 +409,14 @@ private class CastCompanionActionHandler(
     }
 
     fun pullHere() {
-        playSession.onShowHere(connectionId, controller.buildPlayAutoBindContext(connectionId, connUi))
+        playSheets.onShowHere(connectionId, controller.buildPlayAutoBindContext(connectionId, connUi))
     }
 
     fun stopCasting() {
-        playSession.onStopPicture(connectionId)
+        playSheets.onStopPicture(connectionId)
     }
 
     fun closeApp(appId: String) {
-        playSession.onCloseApp(connectionId, appId)
+        playSheets.onCloseApp(connectionId, appId)
     }
 }

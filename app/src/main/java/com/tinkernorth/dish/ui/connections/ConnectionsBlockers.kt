@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
-import javax.inject.Singleton
 
 internal const val BLOCKER_NETWORK_NONE = "network-none"
 internal const val BLOCKER_NETWORK_CELLULAR = "network-cellular"
@@ -184,7 +183,6 @@ private fun isNetworkBlockedState(network: NetworkState): Boolean = networkBanne
  * Exposes live connection prerequisites (Wi-Fi availability, Bluetooth adapter, nearby permissions,
  * and stale Bluetooth bonds) for both the in-shell Connections tab and standalone ConnectionsActivity.
  */
-@Singleton
 class ConnectionsBlockerFeed
     internal constructor(
         @ApplicationContext private val context: Context,

@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.PlayLayer
+import com.tinkernorth.dish.composer.activeLocalEndingFor
 import com.tinkernorth.dish.composer.shouldShowPlayCardFor
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.HostFeatureSet
@@ -31,7 +32,7 @@ import kotlinx.coroutines.flow.combine
 
 internal suspend fun reconcilePendingPlaysStream(
     sources: MainShellComposeSources,
-    playSession: PlaySessionCoordinator,
+    playSheets: PlaySheetsViewModel,
     screenController: ScreenController,
 ) {
     combine(
@@ -40,13 +41,13 @@ internal suspend fun reconcilePendingPlaysStream(
         sources.hostFeatures.state,
         ::Triple,
     ).collect { (connUi, screens, features) ->
-        reconcilePendingPlaysSnapshot(sources.controller, playSession, connUi, screens, features)
+        reconcilePendingPlaysSnapshot(sources.controller, playSheets, connUi, screens, features)
     }
 }
 
 private fun reconcilePendingPlaysSnapshot(
     controller: MainShellController,
-    playSession: PlaySessionCoordinator,
+    playSheets: PlaySheetsViewModel,
     connUi: ConnectionsUiState,
     screens: Map<String, PcScreen>,
     features: Map<String, HostFeatureSet>,
@@ -55,7 +56,7 @@ private fun reconcilePendingPlaysSnapshot(
         connUi.satelliteRows
             .filterIsInstance<SatelliteRow.Known>()
             .associate { it.summary.id to playCardLinkStateFor(it) }
-    playSession.reconcilePendingPlays(
+    playSheets.reconcilePendingPlays(
         linkStates = linkStates,
         screens = screens,
         hostFeatures = features,

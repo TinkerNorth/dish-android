@@ -5,6 +5,8 @@ package com.tinkernorth.dish.ui.main
 
 import android.os.SystemClock
 import androidx.core.view.isVisible
+import androidx.lifecycle.LifecycleOwner
+import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.core.model.Feature
@@ -60,6 +62,7 @@ internal class PlaySurfacePadStores(
 internal class PlaySurfaceLayerDeps(
     val hub: ConnectionCoordinator,
     val satellite: SatelliteConnectionManager,
+    val capabilityComposer: CapabilityComposer,
     val router: PlayInputRouter,
     val moonlightSink: MoonlightPlayInputSink?,
     val mouseEngine: ScreenMouseTouchEngine,
@@ -72,7 +75,7 @@ internal class PlaySurfaceLayerDeps(
  * Routes BOTH Satellite AND Moonlight overlay input through [PlayInputRouter].
  */
 internal class PlaySurfaceInputLayers(
-    private val activity: PlaySurfaceActivity,
+    private val owner: LifecycleOwner,
     private val binding: ActivityPlaySurfaceBinding,
     private val connectionId: String,
     private val deps: PlaySurfaceLayerDeps,
@@ -206,10 +209,10 @@ internal class PlaySurfaceInputLayers(
         val arrangements =
             combine(deps.stores.padArrangements.state, deps.stores.lastPadSkin.state, padOrientation, ::resolveArrangement)
                 .distinctUntilChanged()
-        activity.observeWhileStarted(arrangements) { binding.playGamepadLayer.arrangement = it }
-        activity.observeWhileStarted(deps.stores.virtualFeedback.state, ::applyVirtualFeedback)
-        activity.observeWhileStarted(deps.stores.micMute.state, ::applyMicMuteState)
-        activity.observeWhileStarted(activity.capabilityComposer.state, ::applySlotCapabilities)
+        owner.observeWhileStarted(arrangements) { binding.playGamepadLayer.arrangement = it }
+        owner.observeWhileStarted(deps.stores.virtualFeedback.state, ::applyVirtualFeedback)
+        owner.observeWhileStarted(deps.stores.micMute.state, ::applyMicMuteState)
+        owner.observeWhileStarted(deps.capabilityComposer.state, ::applySlotCapabilities)
     }
 
     private fun resolveArrangement(
@@ -223,7 +226,7 @@ internal class PlaySurfaceInputLayers(
     }
 
     private fun observeControlPreferences() {
-        activity.observeWhileStarted(deps.stores.controlModeStore.state, ::applyControlPreferences)
+        owner.observeWhileStarted(deps.stores.controlModeStore.state, ::applyControlPreferences)
     }
 
     private fun applyControlPreferences(prefs: PlayControlPreferences) {

@@ -18,7 +18,6 @@ import com.tinkernorth.dish.source.notification.STREAMING_CHANNEL
 import com.tinkernorth.dish.source.notification.hasNotificationPrompt
 import com.tinkernorth.dish.source.store.NotificationAskStore
 import javax.inject.Inject
-import javax.inject.Singleton
 
 // Where turning Dish's notifications on goes from here: Android's prompt, Dish's page of
 // notification settings, or the streaming channel's own page.
@@ -68,7 +67,6 @@ internal fun streamingChannelSettings(context: Context): Intent =
     }
 
 // Hands a screen the way to turn Dish's notifications on that Android still allows there.
-@Singleton
 class NotificationsAsks
     @Inject
     constructor(

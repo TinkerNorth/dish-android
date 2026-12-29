@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Quick Settings tile showing live Dish streaming status. Tapping while streaming stops play
@@ -177,7 +176,6 @@ private object NoOpTileAddConsumer : java.util.function.Consumer<Int> {
  * Requests Android Quick Settings tile refreshes strictly on distinct state transitions so
  * active tiles reflect streaming and microphone changes without polling or 500 ms telemetry churn.
  */
-@Singleton
 class DishTileStateObserver
     @Inject
     constructor(

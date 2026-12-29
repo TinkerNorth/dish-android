@@ -7,6 +7,8 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ALL_APPS_TILE_ID
 import com.tinkernorth.dish.composer.AutoBindCandidate
 import com.tinkernorth.dish.composer.PcLiveActionKind
+import com.tinkernorth.dish.composer.PendingPlayOrigin
+import com.tinkernorth.dish.composer.PlayAutoBindContext
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SCREEN
@@ -21,28 +23,28 @@ internal fun MainShellController.handlePcDetailPlayIntent(
 ) {
     when (intent) {
         is PcDetailIntent.PlayApp -> handlePcDetailPlayApp(connectionId, intent.appId, connectionsUi)
-        is PcDetailIntent.CloseApp -> playSession?.onCloseApp(connectionId, intent.appId)
-        PcDetailIntent.OpenShowOnPicker -> playSession?.openShowOnPicker(connectionId)
-        PcDetailIntent.CloseShowOnPicker -> playSession?.closeShowOnPicker()
+        is PcDetailIntent.CloseApp -> playSheets?.onCloseApp(connectionId, intent.appId)
+        PcDetailIntent.OpenShowOnPicker -> playSheets?.openShowOnPicker(connectionId)
+        PcDetailIntent.CloseShowOnPicker -> playSheets?.closeShowOnPicker()
         PcDetailIntent.SelectShowOnOff -> {
-            playSession?.closeShowOnPicker()
-            playSession?.onStopPicture(connectionId)
+            playSheets?.closeShowOnPicker()
+            playSheets?.onStopPicture(connectionId)
         }
         PcDetailIntent.SelectShowOnThisPhone -> {
-            playSession?.closeShowOnPicker()
-            playSession?.onShowHere(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+            playSheets?.closeShowOnPicker()
+            playSheets?.onShowHere(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
         }
         is PcDetailIntent.SelectShowOnCast ->
-            playSession?.onShowOnCast(connectionId, intent.targetId, buildPlayAutoBindContext(connectionId, connectionsUi))
-        PcDetailIntent.SelectSoundWithScreen -> playSession?.onSoundWithScreen(connectionId)
-        PcDetailIntent.SelectSoundThisPhone -> playSession?.onSoundHereToggle(connectionId, currentlyOn = false)
-        PcDetailIntent.SelectSoundOff -> playSession?.onSoundOff(connectionId)
+            playSheets?.onShowOnCast(connectionId, intent.targetId, buildPlayAutoBindContext(connectionId, connectionsUi))
+        PcDetailIntent.SelectSoundWithScreen -> playSheets?.onSoundWithScreen(connectionId)
+        PcDetailIntent.SelectSoundThisPhone -> playSheets?.onSoundHereToggle(connectionId, currentlyOn = false)
+        PcDetailIntent.SelectSoundOff -> playSheets?.onSoundOff(connectionId)
         PcDetailIntent.OpenAppLibrary -> openAppLibrary(connectionId)
         PcDetailIntent.OpenStreamQuality -> openPcStreamQuality(connectionId)
-        PcDetailIntent.OpenStreamRoster -> playSession?.openStreamRoster(connectionId)
-        PcDetailIntent.OpenCastCompanion -> playSession?.openCastCompanion(connectionId)
+        PcDetailIntent.OpenStreamRoster -> playSheets?.openStreamRoster(connectionId)
+        PcDetailIntent.OpenCastCompanion -> playSheets?.openCastCompanion(connectionId)
         PcDetailIntent.WakePc -> handleWakePc(connectionId, connectionsUi)
-        PcDetailIntent.SleepPc -> playSession?.sleepPc(connectionId)
+        PcDetailIntent.SleepPc -> playSheets?.sleepPc(connectionId)
         else -> Unit
     }
 }
@@ -61,7 +63,7 @@ internal fun MainShellController.handlePlayTile(
         return
     }
     val row = knownSatelliteRowForPlay(connectionId, connectionsUi) ?: return
-    playSession?.onTileOrAppPlay(
+    playSheets?.onTileOrAppPlay(
         connectionId = connectionId,
         appId = appId,
         linkState = playCardLinkStateFor(row),
@@ -74,7 +76,7 @@ internal fun MainShellController.handlePlaySoundToggle(
     connectionId: String,
     currentlyOn: Boolean,
 ) {
-    playSession?.onSoundHereToggle(connectionId, currentlyOn)
+    playSheets?.onSoundHereToggle(connectionId, currentlyOn)
 }
 
 internal fun MainShellController.handleOpenPlayDestination(connectionId: String) {
@@ -86,9 +88,9 @@ internal fun MainShellController.handleOpenPlayDestination(connectionId: String)
             ?.state
             ?.video
     if (video is ScreenPlace.Cast) {
-        playSession?.openCastCompanion(connectionId)
+        playSheets?.openCastCompanion(connectionId)
     } else {
-        playSession?.openShowOnPicker(connectionId)
+        playSheets?.openShowOnPicker(connectionId)
     }
 }
 
@@ -97,7 +99,7 @@ internal fun MainShellController.handlePlayStop(connectionId: String) {
         deps.moonlight.disconnect(connectionId)
         return
     }
-    playSession?.onStopPicture(connectionId)
+    playSheets?.onStopPicture(connectionId)
 }
 
 internal fun MainShellController.handlePlayLiveAction(
@@ -108,7 +110,7 @@ internal fun MainShellController.handlePlayLiveAction(
     val action = PcLiveActionKind.entries.firstOrNull { it.name == actionId } ?: return
     when (action) {
         PcLiveActionKind.JOIN_STREAM ->
-            playSession?.onJoinActiveStream(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+            playSheets?.onJoinActiveStream(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
         PcLiveActionKind.START_NEW_SCREEN -> {
             val panel = viewerDeviceSource?.panel()
             val resolved =
@@ -126,7 +128,7 @@ internal fun MainShellController.handlePlayLiveAction(
                     com.tinkernorth.dish.core.model.StreamHdrPreference.ON -> true
                     else -> panel?.hdr10 == true
                 }
-            playSession?.onStartNewScreen(
+            playSheets?.onStartNewScreen(
                 connectionId = connectionId,
                 bindContext = buildPlayAutoBindContext(connectionId, connectionsUi),
                 width = targetWidth,
@@ -135,12 +137,12 @@ internal fun MainShellController.handlePlayLiveAction(
                 hdr10 = targetHdr,
             )
         }
-        PcLiveActionKind.RETURN_TO_STREAM -> playSession?.onReturnToStream(connectionId)
-        PcLiveActionKind.LEAVE_STREAM -> playSession?.onLeaveStream(connectionId)
-        PcLiveActionKind.OPEN_REMOTE -> playSession?.openCastCompanion(connectionId)
+        PcLiveActionKind.RETURN_TO_STREAM -> playSheets?.onReturnToStream(connectionId)
+        PcLiveActionKind.LEAVE_STREAM -> playSheets?.onLeaveStream(connectionId)
+        PcLiveActionKind.OPEN_REMOTE -> playSheets?.openCastCompanion(connectionId)
         PcLiveActionKind.PULL_TO_THIS_DEVICE ->
-            playSession?.onShowHere(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
-        PcLiveActionKind.STOP_CASTING -> playSession?.onStopPicture(connectionId)
+            playSheets?.onShowHere(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+        PcLiveActionKind.STOP_CASTING -> playSheets?.onStopPicture(connectionId)
         PcLiveActionKind.PLAY -> openAppLibrary(connectionId)
     }
 }
@@ -203,10 +205,10 @@ internal fun MainShellController.handlePlayContextMenu(
         MENU_PLAY_OPEN -> requestSelectConnection(connectionId)
         MENU_PLAY_FIX -> handlePlayFix(connectionId, connectionsUi)
         MENU_PLAY_SHOW_HERE ->
-            playSession?.onShowHere(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+            playSheets?.onShowHere(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
         MENU_PLAY_SOUND_HERE -> togglePlaySoundHereFromMenu(connectionId)
-        MENU_PLAY_SOUND_WITH_SCREEN -> playSession?.onSoundWithScreen(connectionId)
-        MENU_PLAY_STOP -> playSession?.onStopPicture(connectionId)
+        MENU_PLAY_SOUND_WITH_SCREEN -> playSheets?.onSoundWithScreen(connectionId)
+        MENU_PLAY_STOP -> playSheets?.onStopPicture(connectionId)
     }
 }
 
@@ -242,7 +244,7 @@ private fun MainShellController.handlePcDetailPlayApp(
     connectionsUi: ConnectionsUiState,
 ) {
     val row = knownSatelliteRowForPlay(connectionId, connectionsUi) ?: return
-    playSession?.onTileOrAppPlay(
+    playSheets?.onTileOrAppPlay(
         connectionId = connectionId,
         appId = appId,
         linkState = playCardLinkStateFor(row),

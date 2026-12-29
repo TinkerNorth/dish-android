@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import javax.inject.Singleton
 
 // The offer is made once: the first time a Direct pad plays while Dish cannot show the notification
 // that says so.
@@ -60,7 +59,6 @@ internal fun offerAnswerIn(result: Bundle): OfferAnswer {
 }
 
 // What a screen needs to make the offer, gathered once so each screen asks for one thing.
-@Singleton
 class NotificationsOffers
     @Inject
     constructor(

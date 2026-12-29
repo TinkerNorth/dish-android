@@ -27,6 +27,31 @@ class PackageBoundaryRulesTest {
     }
 
     @Test
+    fun `rule N3 prohibits raw Native JNI objects outside core jni, hotpath, di, and native adapters`() {
+        val files = layout.productionKotlinFiles()
+        assertTrue("expected to scan production kotlin files", files.size > MIN_PROD_FILES)
+        val findings = files.flatMap(::nativeJniFindingsInFile)
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `rule N3 catches raw Native object usage in ui and composer while allowing core jni and hotpath`() {
+        val bad =
+            """
+            package com.tinkernorth.dish.ui.main
+            import com.tinkernorth.dish.core.jni.SlotReportNative
+            fun send() { SlotReportNative.sendText(1, 0, ByteArray(0)) }
+            """.trimIndent()
+        assertTrue(scanRawNativeCalls("app/src/main/java/com/tinkernorth/dish/ui/main/Bad.kt", bad).isNotEmpty())
+        val good =
+            """
+            package com.tinkernorth.dish.core.jni
+            fun send() { SlotReportNative.sendText(1, 0, ByteArray(0)) }
+            """.trimIndent()
+        assertEquals(emptyList<String>(), scanRawNativeCalls("app/src/main/java/com/tinkernorth/dish/core/jni/Good.kt", good))
+    }
+
+    @Test
     fun `jvm unit tests never import Robolectric or Hilt test infrastructure`() {
         val testDirs = layout.unitTestSourceDirs()
         assertTrue("expected to scan unit test source sets", testDirs.isNotEmpty())
@@ -90,6 +115,8 @@ class PackageBoundaryRulesTest {
     }
 
     private fun productionFindingsInFile(file: File): List<String> = scanProductionBoundaries(layout.relativePath(file), file.readText())
+
+    private fun nativeJniFindingsInFile(file: File): List<String> = scanRawNativeCalls(layout.relativePath(file), file.readText())
 
     private fun unitTestFindingsInFile(file: File): List<String> = scanUnitTestBoundaries(layout.relativePath(file), file.readText())
 
@@ -282,3 +309,51 @@ private val HOTPATH_COLD_LOG_ALLOWLIST =
     )
 
 private const val QUALIFIED_LOG_TAIL_LEN = 4
+
+internal fun scanRawNativeCalls(
+    relativePath: String,
+    source: String,
+): List<String> {
+    val pkg = extractPackageName(source) ?: return emptyList()
+    if (isAllowedRawNativeLocation(relativePath, pkg)) return emptyList()
+    val tokens = tokenizeKotlin(source)
+    val findings = mutableListOf<String>()
+    for (tok in tokens) {
+        if (tok.kind == TokKind.WORD && tok.text in FORBIDDEN_RAW_NATIVE_OBJECTS) {
+            findings.add("$relativePath:${tok.line}: [N3] must not reference raw ${tok.text} outside core/jni, hotpath, or di")
+        }
+    }
+    return findings
+}
+
+private fun isAllowedRawNativeLocation(
+    relativePath: String,
+    pkg: String,
+): Boolean =
+    pkg.startsWith("com.tinkernorth.dish.core.jni") ||
+        pkg.startsWith("com.tinkernorth.dish.hotpath") ||
+        pkg.startsWith("com.tinkernorth.dish.di") ||
+        relativePath in RAW_NATIVE_ADAPTER_ALLOWLIST
+
+private val FORBIDDEN_RAW_NATIVE_OBJECTS =
+    setOf(
+        "SessionNative",
+        "SlotReportNative",
+        "PhysicalSlotNative",
+        "UsbDirectNative",
+        "ModelTableNative",
+        "InstrumentationNative",
+        "ScreenNative",
+        "MoonlightNative",
+    )
+
+// Non-UI JNI-backing adapters outside core/jni and hotpath; zero ui/ or composer/ entries permitted.
+private val RAW_NATIVE_ADAPTER_ALLOWLIST =
+    setOf(
+        "app/src/main/java/com/tinkernorth/dish/core/net/DiscoveryGateway.kt",
+        "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlPacket.kt",
+        "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightHotSealer.kt",
+        "app/src/main/java/com/tinkernorth/dish/source/screen/NativeScreenViewers.kt",
+        "app/src/main/java/com/tinkernorth/dish/source/connection/moonlight/NativeMoonlightViewer.kt",
+        "app/src/main/java/com/tinkernorth/dish/bench/HotPathBenchController.kt",
+    )

@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Lightweight native Android home-screen widget (0 extra dependencies, `updatePeriodMillis = 0`).
@@ -64,7 +63,6 @@ class DishWidgetProvider : AppWidgetProvider() {
  * Event-driven widget publisher observing session state and pushing [RemoteViews] strictly when
  * at least one Dish widget is placed on the launcher.
  */
-@Singleton
 class DishWidgetUpdater
     @Inject
     constructor(

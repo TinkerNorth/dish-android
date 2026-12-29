@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.ContinuationInterceptor
 
 private data class LiveInputs(
@@ -141,7 +140,6 @@ class DbSources
         }
     }
 
-@Singleton
 class DiagnosticsSources
     @Inject
     constructor(

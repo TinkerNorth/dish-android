@@ -5,11 +5,9 @@ package com.tinkernorth.dish.ui.main
 
 import android.os.Build
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
 import com.tinkernorth.dish.composer.ModifierLatchState
 import com.tinkernorth.dish.composer.PlayVirtualMouseController
 import com.tinkernorth.dish.composer.SoftKeyboardModifierState
@@ -17,9 +15,7 @@ import com.tinkernorth.dish.composer.StickyModifierKey
 import com.tinkernorth.dish.composer.VirtualMouseFrame
 import com.tinkernorth.dish.core.jni.NATIVE_CHORD_EVENT_OVERLAY
 import com.tinkernorth.dish.core.jni.NATIVE_CHORD_EVENT_TOGGLE_MODE
-import com.tinkernorth.dish.core.jni.PhysicalSlotNative
-import com.tinkernorth.dish.core.jni.SessionNative
-import com.tinkernorth.dish.core.jni.SlotReportNative
+import com.tinkernorth.dish.core.jni.PlayInterceptNativeGateway
 import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.inputOwnershipPolicyFor
 import com.tinkernorth.dish.core.model.sessionModeOfCode
@@ -32,39 +28,52 @@ import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_RIGHT
 import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_X1
 import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_X2
 import com.tinkernorth.dish.hotpath.overlay.ViewportCoordinateMapper
-import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.screen.HardwareCursorState
-import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
 import kotlin.math.roundToInt
+
+/** Narrow host seam decoupling [PlaySurfaceInputBridge] from `SatelliteConnectionManager`/`ScreenController`. */
+internal interface PlaySessionHandleSource {
+    fun sessionHandle(connectionId: String): Int
+
+    fun screenEpoch(connectionId: String): Long
+
+    fun readCursorInto(
+        connectionId: String,
+        into: HardwareCursorState,
+        rgbaScratch: ByteArray,
+    ): Boolean
+}
 
 internal class PlayInputBridgeCallbacks(
     val onSummonOverlay: () -> Unit,
     val onSessionModeChanged: (SessionMode, Boolean) -> Unit,
     val onRequestToggleKeyboard: () -> Unit,
     val onModifierStateChanged: (SoftKeyboardModifierState) -> Unit,
+    val onPerformContextClickHaptic: () -> Unit = {},
+)
+
+internal class PlayBridgeClocks(
+    val elapsedNanos: () -> Long = SystemClock::elapsedRealtimeNanos,
+    val uptimeMs: () -> Long = SystemClock::uptimeMillis,
 )
 
 /**
  * Bridges D-97/D-99/D-100/D-106 Play surface input features cleanly out of [PlaySurfaceActivity]
- * across BOTH Satellite (Protocol 7/8 with mandatory non-zero flags) AND Moonlight/Sunshine/Apollo/Wolf:
- * - Unified lock-free C++ `SlotTable` chords & Desktop Virtual Mouse (`DesktopPadSnapshot` seqlock)
- *   for BOTH USB-Direct AND Framework pads (zero `ACTION_DOWN` leak, zero USB-Direct blindness).
- * - Hardware keyboard forwarding + overlay chords (`Ctrl+Alt+Shift+O`/`Q`/`M`).
- * - Captured (`SOURCE_MOUSE_RELATIVE`) & uncaptured (`SOURCE_MOUSE`) hardware mouse routing.
- * - [PlayImeInputListener] soft-keyboard text/key/sticky-modifier bridge.
+ * across BOTH Satellite (Protocol 7/8) AND Moonlight/Sunshine/Apollo/Wolf via [PlayInterceptNativeGateway]
+ * (0 raw `*Native` imports, 0 `UnsatisfiedLinkError` catches, 100% JVM-testable).
  */
 internal class PlaySurfaceInputBridge(
     private val connectionId: String,
-    private val isTelevision: Boolean,
-    private val rootView: View,
-    private val cursorOverlay: PlayCursorOverlayView,
+    isTelevision: Boolean,
+    private val cursorSink: PlayCursorSink,
     private val mapper: ViewportCoordinateMapper,
     val router: PlayInputRouter,
-    private val satellite: SatelliteConnectionManager,
-    private val screenController: ScreenController,
+    private val nativeGateway: PlayInterceptNativeGateway,
+    private val sessionSource: PlaySessionHandleSource,
     private val callbacks: PlayInputBridgeCallbacks,
+    private val clocks: PlayBridgeClocks = PlayBridgeClocks(),
 ) : PlayImeInputListener {
     private val isMoonlight: Boolean = connectionId.startsWith(MoonlightConnection.ID_PREFIX)
     private val inputPolicy = inputOwnershipPolicyFor(isTelevision)
@@ -110,16 +119,12 @@ internal class PlaySurfaceInputBridge(
 
     fun toggleSessionMode(): SessionMode {
         val next = virtualMouse.toggleSessionMode()
-        rootView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        callbacks.onPerformContextClickHaptic()
         if (!isMoonlight) {
-            val handle = satellite.get(connectionId)?.handle ?: -1
+            val handle = sessionSource.sessionHandle(connectionId)
             if (handle >= 0) {
-                val epoch =
-                    screenController.screens
-                        .screenOf(connectionId)
-                        ?.state
-                        ?.epoch ?: 0L
-                val sent = SlotReportNative.sendSessionMode(handle, next.wireCode, SESSION_MODE_REASON_USER, 0, epoch)
+                val epoch = sessionSource.screenEpoch(connectionId)
+                val sent = nativeGateway.sendSessionMode(handle, next.wireCode, SESSION_MODE_REASON_USER, 0, epoch)
                 if (sent) Unit
             }
         }
@@ -129,10 +134,10 @@ internal class PlaySurfaceInputBridge(
             overlayOpen = lastInterceptOverlayOpen,
         )
         if (next == SessionMode.DESKTOP) {
-            cursorOverlay.updateVirtualMouse(true, virtualMouse.normX, virtualMouse.normY)
+            cursorSink.updateVirtualMouse(true, virtualMouse.normX, virtualMouse.normY)
         } else {
             router.resetButtonEdges()
-            cursorOverlay.clearCursor()
+            cursorSink.clearCursor()
         }
         return next
     }
@@ -151,7 +156,7 @@ internal class PlaySurfaceInputBridge(
         val buttons = androidMouseButtonMask(event.buttonState)
         val scrollV = (event.getAxisValue(MotionEvent.AXIS_VSCROLL) * WHEEL_NOTCH).roundToInt()
         val scrollH = (event.getAxisValue(MotionEvent.AXIS_HSCROLL) * WHEEL_NOTCH).roundToInt()
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         return if (isRel) {
             sendCapturedMouseMotion(event, isCaptured, buttons, scrollV, scrollH, nowUs)
         } else {
@@ -212,7 +217,7 @@ internal class PlaySurfaceInputBridge(
         if (!isKeyboard || isGamepadButtonKeyCode(event.keyCode) || !isKeyAction) return false
         if (tryHandleHardwareKeyboardChord(event, isDown)) return true
         val hidUsage = androidKeyCodeToHidUsage(event.keyCode)
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         return hidUsage != 0 &&
             router.sendKey(
                 down = isDown,
@@ -224,7 +229,6 @@ internal class PlaySurfaceInputBridge(
             )
     }
 
-    // Intercept mobile/tablet hardware keyboard overlay chords without leaking to PC (Errata §1.4).
     private fun tryHandleHardwareKeyboardChord(
         event: KeyEvent,
         isDown: Boolean,
@@ -250,7 +254,7 @@ internal class PlaySurfaceInputBridge(
         val before = modifierState.stateOf(key)
         modifierState = modifierState.tap(key)
         val after = modifierState.stateOf(key)
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         val latchedOn = before == ModifierLatchState.OFF && after != ModifierLatchState.OFF
         val latchedOff = before != ModifierLatchState.OFF && after == ModifierLatchState.OFF
         if (latchedOn) {
@@ -267,7 +271,7 @@ internal class PlaySurfaceInputBridge(
         val active = modifierState.activeKeys()
         if (active.isEmpty()) return
         modifierState = SoftKeyboardModifierState()
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         for (key in active) {
             val sent = router.sendKey(false, key.hidUsage, 0, 0, false, nowUs)
             if (sent) Unit
@@ -276,7 +280,7 @@ internal class PlaySurfaceInputBridge(
     }
 
     fun sendSpecialKeyTap(hidUsage: Int) {
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         val satMods = modifierState.satelliteMask
         val mlMods = modifierState.moonlightMask
         val downSent = router.sendKey(true, hidUsage, satMods, mlMods, false, nowUs)
@@ -290,7 +294,7 @@ internal class PlaySurfaceInputBridge(
         satMods: Int,
         mlMods: Int,
     ) {
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         val downSent = router.sendKey(true, hidUsage, satMods, mlMods, false, nowUs)
         val upSent = router.sendKey(false, hidUsage, satMods, mlMods, false, nowUs + KEY_TAP_STEP_US)
         if (downSent || upSent) Unit
@@ -299,7 +303,7 @@ internal class PlaySurfaceInputBridge(
     override fun onImeCommitText(text: CharSequence) {
         val raw = text.toString()
         if (raw.isEmpty()) return
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         if (modifierState.hasAnyActive && raw.length == 1) {
             val hid = asciiCharToHidUsage(raw[0])
             if (hid != 0) {
@@ -344,13 +348,15 @@ internal class PlaySurfaceInputBridge(
                 overlayOpen = overlayOrDialogOpen,
             )
         }
-        if (!overlayOrDialogOpen) {
-            if (handleNativePlayChordsAndDesktop()) return
-        }
+        if (!overlayOrDialogOpen && handleNativePlayChordsAndDesktop()) return
         if (isMoonlight) return
-        val handle = satellite.get(connectionId)?.handle ?: -1
+        pollHostSessionModeAndCursor(overlayOrDialogOpen)
+    }
+
+    private fun pollHostSessionModeAndCursor(overlayOrDialogOpen: Boolean) {
+        val handle = sessionSource.sessionHandle(connectionId)
         if (handle >= 0) {
-            val packedMode = SessionNative.getPackedSessionMode(handle)
+            val packedMode = nativeGateway.getPackedSessionMode(handle)
             if (packedMode != 0L && packedMode != lastPackedSessionMode) {
                 lastPackedSessionMode = packedMode
                 val nextMode = sessionModeOfCode(((packedMode ushr 48) and 0xFFL).toInt())
@@ -366,21 +372,14 @@ internal class PlaySurfaceInputBridge(
             }
         }
         if (virtualMouse.sessionMode != SessionMode.DESKTOP &&
-            screenController.readCursorInto(connectionId, cursorState, cursorRgbaScratch)
+            sessionSource.readCursorInto(connectionId, cursorState, cursorRgbaScratch)
         ) {
-            cursorOverlay.updateHardwareCursor(cursorState)
+            cursorSink.updateHardwareCursor(cursorState)
         }
     }
 
     private fun handleNativePlayChordsAndDesktop(): Boolean {
-        // Pass 0L so C++ SlotTable reads its own steady_clock (CLOCK_MONOTONIC), matching the
-        // exact clock domain stamped during evaluatePlayIntercept (never mixing CLOCK_BOOTTIME).
-        val events =
-            try {
-                PhysicalSlotNative.pollPlayChordAndTimers(0L)
-            } catch (_: UnsatisfiedLinkError) {
-                0
-            }
+        val events = nativeGateway.pollPlayChordAndTimers(0L)
         if ((events and NATIVE_CHORD_EVENT_OVERLAY) != 0) {
             callbacks.onSummonOverlay()
             return true
@@ -397,14 +396,8 @@ internal class PlaySurfaceInputBridge(
     }
 
     private fun pollDesktopPadSnapshot() {
-        val ok =
-            try {
-                PhysicalSlotNative.readDesktopPadSnapshot(nativePadScratch)
-            } catch (_: UnsatisfiedLinkError) {
-                false
-            }
-        if (!ok) return
-        val nowMs = SystemClock.uptimeMillis()
+        if (!nativeGateway.readDesktopPadSnapshot(nativePadScratch)) return
+        val nowMs = clocks.uptimeMs()
         val dtMs = if (lastNativePollMs > 0L) (nowMs - lastNativePollMs).coerceIn(1L, 50L) else 16L
         lastNativePollMs = nowMs
         val frame =
@@ -422,11 +415,9 @@ internal class PlaySurfaceInputBridge(
     }
 
     private fun dispatchVirtualMouseFrame(frame: VirtualMouseFrame) {
-        cursorOverlay.updateVirtualMouse(true, frame.normX, frame.normY)
-        if (frame.toggleOsk) {
-            callbacks.onRequestToggleKeyboard()
-        }
-        val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        cursorSink.updateVirtualMouse(true, frame.normX, frame.normY)
+        if (frame.toggleOsk) callbacks.onRequestToggleKeyboard()
+        val nowUs = clocks.elapsedNanos() / NS_PER_US
         val sent =
             router.sendPointerAbs(
                 normX = frame.normX,
@@ -446,9 +437,7 @@ internal class PlaySurfaceInputBridge(
         if (before == after) return
         modifierState = after
         for (key in StickyModifierKey.entries) {
-            if (before.stateOf(key) == ModifierLatchState.ARMED &&
-                after.stateOf(key) == ModifierLatchState.OFF
-            ) {
+            if (before.stateOf(key) == ModifierLatchState.ARMED && after.stateOf(key) == ModifierLatchState.OFF) {
                 val sent = router.sendKey(false, key.hidUsage, after.satelliteMask, after.moonlightMask, false, eventTimeUs)
                 if (sent) Unit
             }
@@ -467,8 +456,7 @@ internal class PlaySurfaceInputBridge(
                 sessionMode = if (desktopMode) SessionMode.DESKTOP else SessionMode.GAME,
                 overlayOpen = overlayOpen,
             )
-        val result = runCatching { PhysicalSlotNative.setPlayInterceptFlags(flags.active, flags.desktopMode, flags.overlayOpen) }
-        if (result.isFailure) Unit
+        nativeGateway.setPlayInterceptFlags(flags.active, flags.desktopMode, flags.overlayOpen)
     }
 
     private fun androidMouseButtonMask(buttonState: Int): Int {

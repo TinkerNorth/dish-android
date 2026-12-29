@@ -16,6 +16,19 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.screen.HardwareCursorState
 import java.nio.ByteBuffer
 
+/** Narrow seam over cursor rendering so [PlaySurfaceInputBridge] is 100% JVM-testable without Android Views. */
+interface PlayCursorSink {
+    fun updateHardwareCursor(state: HardwareCursorState)
+
+    fun updateVirtualMouse(
+        visible: Boolean,
+        xNorm: Int,
+        yNorm: Int,
+    )
+
+    fun clearCursor()
+}
+
 /**
  * Lightweight pointer-passthrough overlay rendering either the Protocol 7 hardware cursor (`0x07`)
  * or the Desktop Mode Controller Virtual Mouse cursor directly over the video surface with zero
@@ -26,7 +39,8 @@ class PlayCursorOverlayView
     constructor(
         context: Context,
         attrs: AttributeSet? = null,
-    ) : View(context, attrs) {
+    ) : View(context, attrs),
+        PlayCursorSink {
         private val fillPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = ContextCompat.getColor(context, R.color.dish_touch_cursor_reticle)
@@ -69,7 +83,7 @@ class PlayCursorOverlayView
             sourceVideoHeight = videoHeight
         }
 
-        fun updateHardwareCursor(state: HardwareCursorState) {
+        override fun updateHardwareCursor(state: HardwareCursorState) {
             if (state.updateSeq == lastUpdateSeq) return
             lastUpdateSeq = state.updateSeq
             cursorVisible = state.visible
@@ -101,7 +115,7 @@ class PlayCursorOverlayView
             invalidate()
         }
 
-        fun updateVirtualMouse(
+        override fun updateVirtualMouse(
             visible: Boolean,
             xNorm: Int,
             yNorm: Int,
@@ -118,7 +132,7 @@ class PlayCursorOverlayView
             invalidate()
         }
 
-        fun clearCursor() {
+        override fun clearCursor() {
             if (!cursorVisible) return
             cursorVisible = false
             invalidate()

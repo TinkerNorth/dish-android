@@ -298,7 +298,7 @@ private fun ConnectionsPlaceHost(
         statusSuffix = actions.statusSuffix,
         sessionTelemetry = if (isTv) null else actions.sessionTelemetry,
         detailPane = { showBack, animatedConnectionId ->
-            if (sources.controller.playSession != null) {
+            if (sources.controller.playSheets != null) {
                 ConnectionsDetailPaneWithScreenLeaf(sources, connUi, animatedConnectionId, canPinShortcut, scrollToken, showBack, onIntent)
             } else {
                 CompositionLocalProvider(LocalActivePairingState provides activePairing) {

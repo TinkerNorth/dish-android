@@ -55,7 +55,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
-import javax.inject.Singleton
 
 data class UnboundUndoToken(
     val slotId: String,
@@ -64,7 +63,6 @@ data class UnboundUndoToken(
 )
 
 @Stable
-@Singleton
 class OnScreenPadStores
     @Inject
     constructor(

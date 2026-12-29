@@ -16,9 +16,15 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.CrashReportingController
 import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.LocalEndingStore
 import com.tinkernorth.dish.composer.LocalNetworkProbe
+import com.tinkernorth.dish.composer.MultiStreamJoinCoordinator
+import com.tinkernorth.dish.composer.PendingPlayOrigin
+import com.tinkernorth.dish.composer.PlayAutoBindContext
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.PlayDomainEvent
+import com.tinkernorth.dish.composer.PlayLaunchCoordinator
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.composer.SoundAloneCoordinator
 import com.tinkernorth.dish.composer.SoundAloneState
@@ -36,6 +42,9 @@ import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.fakes.FakeBindingOrchestrator
+import com.tinkernorth.dish.fakes.FakeScreenControlPort
+import com.tinkernorth.dish.fakes.FakeWakeOnLanPort
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
@@ -43,7 +52,6 @@ import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.PcScreenStore
 import com.tinkernorth.dish.source.screen.ScreenController
-import com.tinkernorth.dish.source.screen.ScreenResult
 import com.tinkernorth.dish.source.screen.Viewing
 import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.source.system.isTelevisionDevice
@@ -61,15 +69,10 @@ import com.tinkernorth.dish.ui.main.PlaySurfacePipAction
 import com.tinkernorth.dish.ui.main.dashboardRedirect
 import com.tinkernorth.dish.ui.main.playSurfacePipActionFor
 import com.tinkernorth.dish.ui.screens.DishPlace
-import com.tinkernorth.dish.ui.screens.PendingPlayOrigin
-import com.tinkernorth.dish.ui.screens.PlayAutoBindContext
-import com.tinkernorth.dish.ui.screens.PlaySessionCoordinator
-import com.tinkernorth.dish.ui.screens.PlayUiEvent
 import com.tinkernorth.dish.ui.screens.TvDrawerBackAction
 import com.tinkernorth.dish.ui.screens.isDeepLinkAllowedOnTv
 import com.tinkernorth.dish.ui.screens.isTvShellDetailOpen
 import com.tinkernorth.dish.ui.screens.tvDrawerBackActionFor
-import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -402,21 +405,15 @@ class TvFormFactorAndPolicyTest {
     }
 
     @Test
-    fun `PlaySessionCoordinator on TV calls playHere, auto-binds physical controllers, and rejects sound alone`() =
+    fun `PlayLaunchCoordinator on TV calls playHere, auto-binds physical controllers, and rejects sound alone`() =
         runTest {
-            val screenStore = tvPcScreenStoreWithCastPicture()
-            val screenController =
-                mockk<ScreenController>(relaxed = true) {
-                    every { screens } returns screenStore
-                    coEvery { playHere("pc-1", "desktop") } returns ScreenResult.DONE
-                }
-            val hub =
-                mockk<ConnectionCoordinator>(relaxed = true) {
-                    every { bindings } returns MutableStateFlow(emptyMap())
-                    every { satTypes } returns MutableStateFlow(emptyMap())
-                }
-            val coordinator = PlaySessionCoordinator(screenController, hub, this, { 1000L }, isTelevision = true)
-            val emitted = mutableListOf<PlayUiEvent>()
+            val screens = FakeScreenControlPort(store = tvPcScreenStoreWithCastPicture())
+            val hub = FakeBindingOrchestrator()
+            val wake = FakeWakeOnLanPort()
+            val endings = LocalEndingStore(scope = this, clockMs = { 1000L })
+            val join = MultiStreamJoinCoordinator(screens, hub, endings, scope = this)
+            val coordinator = PlayLaunchCoordinator(screens, hub, endings, join, wake, this, isTelevision = true)
+            val emitted = mutableListOf<PlayDomainEvent>()
             val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { coordinator.events.collect(emitted::add) }
             runCurrent()
 
@@ -431,25 +428,25 @@ class TvFormFactorAndPolicyTest {
             advanceUntilIdle()
 
             // AND-P1-4: TV must confirm before taking over a stream currently showing on a Cast TV.
-            assertTrue(coordinator.state.value.pendingTakeoverPrompt != null)
-            coVerify(exactly = 0) { screenController.playHere(any(), any()) }
+            assertTrue(coordinator.pendingTakeoverPrompt.value != null)
+            assertTrue(screens.playHereCalls.isEmpty())
 
             coordinator.confirmTvTakeover()
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { screenController.playHere("pc-1", "desktop") }
-            coVerify(exactly = 0) { screenController.play(any(), any()) }
-            verify(exactly = 1) { hub.bind("pad-1", "pc-1", any()) }
-            assertEquals(listOf(PlayUiEvent.OpenPlaySurface("pc-1")), emitted)
+            assertEquals(listOf("pc-1" to "desktop"), screens.playHereCalls)
+            assertTrue(screens.playCalls.isEmpty())
+            assertEquals(1, hub.bindCalls.size)
+            assertEquals("pad-1", hub.bindCalls.single().slotId)
+            assertEquals(listOf(PlayDomainEvent.OpenPlaySurface("pc-1")), emitted)
 
             coordinator.onSoundHereToggle("pc-1", currentlyOn = false)
             advanceUntilIdle()
-            coVerify(exactly = 0) { screenController.takeTheSoundHere(any()) }
+            assertTrue(screens.takeTheSoundHereCalls.isEmpty())
 
-            coEvery { screenController.playOnCast("pc-1", "tv-2") } returns ScreenResult.DONE
             coordinator.onShowOnCast("pc-1", "tv-2", PlayAutoBindContext("Den PC", listOf(pad), usedSlots = 0, maxSlots = 16))
             advanceUntilIdle()
-            verify(exactly = 2) { hub.bind("pad-1", "pc-1", any()) }
+            assertEquals(2, hub.bindCalls.size)
             collector.cancel()
         }
 

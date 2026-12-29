@@ -59,7 +59,7 @@ fun planPlayAutoBind(
  * controller was actually bound.
  */
 fun applyPlayAutoBind(
-    hub: ConnectionCoordinator,
+    hub: BindingOrchestratorPort,
     connectionId: String,
     pcName: String,
     candidates: List<AutoBindCandidate>,
@@ -87,7 +87,7 @@ fun applyPlayAutoBind(
  * leaving pre-existing or re-targeted bindings untouched.
  */
 fun undoPlayAutoBind(
-    hub: ConnectionCoordinator,
+    hub: BindingOrchestratorPort,
     token: PlayAutoBindUndoToken,
 ) {
     val currentBindings = hub.bindings.value

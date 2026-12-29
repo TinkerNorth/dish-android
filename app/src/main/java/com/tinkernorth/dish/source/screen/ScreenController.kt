@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.screen
 import android.os.Build
 import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
+import com.tinkernorth.dish.composer.ScreenControlPort
 import com.tinkernorth.dish.composer.willPlayLandOnThisDevice
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.CastOverlayMode
@@ -162,7 +163,7 @@ class ScreenController
         private val work: ScreenControllerWork,
         val screens: PcScreenStore,
         private val memory: RememberedScreenMemory,
-    ) {
+    ) : ScreenControlPort {
         internal constructor(
             api: SatelliteScreenApi,
             facts: SatelliteScreenFacts,
@@ -210,6 +211,10 @@ class ScreenController
         ) : this(api, facts, viewers, device, satellites, native, work, screens, RememberedScreenMemory(remembered))
 
         private val scope: CoroutineScope get() = work.scope
+
+        override val screenStates: StateFlow<Map<String, PcScreen>> get() = screens.state
+
+        override fun screenOf(id: String): PcScreen? = screens.screenOf(id)
 
         // What each PC last answered when it was asked for its screen, from before any of them answers
         // in this run. The live answer is [PcScreen.grant].
@@ -270,39 +275,39 @@ class ScreenController
 
         // What a tile does: the app becomes the current one and the picture stays where it is. Only a
         // picture that is nowhere comes to this device.
-        suspend fun play(
+        override suspend fun play(
             id: String,
             app: String,
         ): ScreenResult = perform(id, ScreenAsk.Play(app))
 
-        suspend fun playHere(
+        override suspend fun playHere(
             id: String,
             app: String,
         ): ScreenResult = perform(id, ScreenAsk.PlayHere(app))
 
-        suspend fun showHere(id: String): ScreenResult = perform(id, ScreenAsk.ShowHere)
+        override suspend fun showHere(id: String): ScreenResult = perform(id, ScreenAsk.ShowHere)
 
-        suspend fun playOnCast(
+        override suspend fun playOnCast(
             id: String,
             target: String,
         ): ScreenResult = perform(id, ScreenAsk.PlayOnCast(target))
 
-        suspend fun stopThePicture(id: String): ScreenResult = perform(id, ScreenAsk.StopThePicture)
+        override suspend fun stopThePicture(id: String): ScreenResult = perform(id, ScreenAsk.StopThePicture)
 
         // Stops the picture on the process scope so leaving a play surface never races its
         // Activity lifecycle destruction. Uses non-destructive v8 DELETE /streams/:id?stopApp=false
         // when the host supports multi-stream so sibling viewers and the running game stay alive.
-        fun stopThePictureAsync(id: String) {
+        override fun stopThePictureAsync(id: String) {
             scope.launch { onSession(id) { it.leaveStream(stopApp = false) } }
         }
 
-        suspend fun createMultiStream(
+        override suspend fun createMultiStream(
             id: String,
-            app: String? = null,
+            app: String?,
             displayTarget: DisplayTargetRequestDto,
-            requestedInputMode: InputControlMode? = null,
-            takeOver: Boolean = false,
-            audioRoute: StreamAudioRouteV8 = StreamAudioRouteV8.WITH_STREAM,
+            requestedInputMode: InputControlMode?,
+            takeOver: Boolean,
+            audioRoute: StreamAudioRouteV8,
         ): MultiStreamCreateOutcome {
             yieldOtherPcsOnThisDevice(id)
             val session = sessions[id] ?: return MultiStreamCreateOutcome(ScreenResult.NOT_GRANTED)
@@ -319,27 +324,27 @@ class ScreenController
             route: StreamAudioRouteV8,
         ): ScreenResult = onSession(id) { it.setStreamAudioRoute(route) }
 
-        suspend fun setStreamInputPolicy(
+        override suspend fun setStreamInputPolicy(
             id: String,
             streamId: Long,
             mode: InputControlMode,
         ): ScreenResult = onSession(id) { it.setStreamInputPolicy(streamId, mode) }
 
-        suspend fun removeViewerStream(
+        override suspend fun removeViewerStream(
             id: String,
             streamId: Long,
         ): ScreenResult = onSession(id) { it.removeViewerStream(streamId) }
 
-        suspend fun setRosterPanicMute(
+        override suspend fun setRosterPanicMute(
             id: String,
             muted: Boolean,
         ): ScreenResult = onSession(id) { it.setRosterPanicMute(muted) }
 
-        suspend fun fetchDisplays(id: String): ScreenAnswer<DisplaysCatalog> = api.displays(id)
+        override suspend fun fetchDisplays(id: String): ScreenAnswer<DisplaysCatalog> = api.displays(id)
 
         suspend fun refreshDisplays(id: String): ScreenAnswer<DisplaysCatalog> = api.displays(id)
 
-        suspend fun refreshRoster(id: String): ScreenResult = onSession(id, PcScreenSession::refreshRoster)
+        override suspend fun refreshRoster(id: String): ScreenResult = onSession(id, PcScreenSession::refreshRoster)
 
         fun refreshAllConnected() {
             for (id in sessions.keys) {
@@ -353,26 +358,26 @@ class ScreenController
             }
         }
 
-        suspend fun setCastOverlay(
+        override suspend fun setCastOverlay(
             id: String,
             mode: CastOverlayMode,
         ): Boolean = api.setCastOverlay(id, mode)
 
-        suspend fun putHostToSleep(id: String): Boolean = api.putHostToSleep(id)
+        override suspend fun putHostToSleep(id: String): Boolean = api.putHostToSleep(id)
 
-        suspend fun takeTheSoundHere(id: String): ScreenResult = perform(id, ScreenAsk.TakeTheSoundHere)
+        override suspend fun takeTheSoundHere(id: String): ScreenResult = perform(id, ScreenAsk.TakeTheSoundHere)
 
-        suspend fun giveTheSoundBack(id: String): ScreenResult = perform(id, ScreenAsk.GiveTheSoundBack)
+        override suspend fun giveTheSoundBack(id: String): ScreenResult = perform(id, ScreenAsk.GiveTheSoundBack)
 
         // The sound stopped here by something that was no choice in Dish.
-        suspend fun silenceTheSound(id: String): ScreenResult = perform(id, ScreenAsk.SilenceTheSound)
+        override suspend fun silenceTheSound(id: String): ScreenResult = perform(id, ScreenAsk.SilenceTheSound)
 
         // Asks the app to close (gracefully, or force-terminated after the 8 s grace timeout):
         // the picture stays until the PC says otherwise.
-        suspend fun closeApp(
+        override suspend fun closeApp(
             id: String,
             app: String,
-            force: Boolean = false,
+            force: Boolean,
         ): ScreenResult = onSession(id) { it.closeApp(app, force) }
 
         suspend fun refresh(id: String): ScreenResult = onSession(id, PcScreenSession::read)
@@ -473,7 +478,7 @@ class ScreenController
         }
 
         // The person has read why the last viewing ended.
-        fun acknowledgeTheEnd(id: String) {
+        override fun acknowledgeTheEnd(id: String) {
             sessions[id]?.acknowledgeTheEnd()
         }
 

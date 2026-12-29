@@ -74,10 +74,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.ContinuationInterceptor
 
-@Singleton
 class MainTelemetrySources
     internal constructor(
         val batteryStatusStore: BatteryStatusStore,
