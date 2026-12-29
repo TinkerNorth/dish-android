@@ -9,10 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
-import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.tinkernorth.dish.core.bestEffort
+import com.tinkernorth.dish.core.model.ScannedBluetoothDevice
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,15 +24,8 @@ class BluetoothDeviceScanner(
     private val context: Context,
     private val adapterProvider: () -> BluetoothAdapter?,
 ) {
-    @Immutable
-    data class Device(
-        val mac: String,
-        val name: String?,
-        val bonded: Boolean,
-    )
-
     data class State(
-        val devices: List<Device> = emptyList(),
+        val devices: List<ScannedBluetoothDevice> = emptyList(),
         val scanning: Boolean = false,
     )
 
@@ -49,7 +42,7 @@ class BluetoothDeviceScanner(
     }
 
     private val lock = Any()
-    private val byMac = LinkedHashMap<String, Device>()
+    private val byMac = LinkedHashMap<String, ScannedBluetoothDevice>()
     private var receiver: BroadcastReceiver? = null
     private var bondReceiver: BroadcastReceiver? = null
     private var bondingMac: String? = null
@@ -168,7 +161,7 @@ class BluetoothDeviceScanner(
             } ?: return
         for (device in bonded) {
             val mac = device.address ?: continue
-            byMac[mac] = Device(mac, nameOf(device), bonded = true)
+            byMac[mac] = ScannedBluetoothDevice(mac, nameOf(device), bonded = true)
         }
     }
 
@@ -285,7 +278,7 @@ class BluetoothDeviceScanner(
             if (receiver == null) return
             // Bonded entries already carry the richer paired label; don't downgrade them.
             if (byMac[mac]?.bonded == true) return
-            byMac[mac] = Device(mac, name, bonded = false)
+            byMac[mac] = ScannedBluetoothDevice(mac, name, bonded = false)
             emitLocked(scanning = true)
         }
     }
@@ -300,7 +293,7 @@ class BluetoothDeviceScanner(
     private fun emitLocked(scanning: Boolean) {
         val ordered =
             byMac.values.sortedWith(
-                compareByDescending<Device> { it.bonded }.thenBy { it.name ?: it.mac },
+                compareByDescending<ScannedBluetoothDevice> { it.bonded }.thenBy { it.name ?: it.mac },
             )
         _state.value = State(ordered, scanning)
     }

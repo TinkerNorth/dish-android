@@ -8,9 +8,9 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.core.net.moonlight.identityOf
 import com.tinkernorth.dish.core.net.moonlight.opaqueIdentityOf
 import com.tinkernorth.dish.core.net.moonlight.throwawayCertificate
+import com.tinkernorth.dish.core.net.sha256FingerprintHex
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
-import com.tinkernorth.dish.repository.sha256FingerprintHex
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After

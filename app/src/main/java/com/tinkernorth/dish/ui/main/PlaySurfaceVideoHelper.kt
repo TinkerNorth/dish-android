@@ -14,9 +14,9 @@ import androidx.core.view.WindowInsetsCompat
 import com.tinkernorth.dish.composer.fitPictureSize
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
 import com.tinkernorth.dish.hotpath.overlay.ViewportCoordinateMapper
-import com.tinkernorth.dish.source.screen.ViewerStatus
 
 internal fun applyPlayDisplayLowLatency(
     window: Window,

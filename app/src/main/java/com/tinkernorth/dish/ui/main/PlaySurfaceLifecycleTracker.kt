@@ -8,10 +8,10 @@ import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlayEvent
 import com.tinkernorth.dish.composer.PlayOverlayFrame
 import com.tinkernorth.dish.composer.PlayOverlayStackState
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.StreamVideo
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
 internal enum class PlaySurfaceStopAction {
     KEEP_ALIVE_CONFIG_CHANGE,

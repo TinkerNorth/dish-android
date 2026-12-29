@@ -30,7 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.GamepadSkin
-import com.tinkernorth.dish.source.store.StickDeadzones
+import com.tinkernorth.dish.core.model.StickDeadzones
 import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow

@@ -6,13 +6,13 @@ package com.tinkernorth.dish.source.connection
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenWriteDto
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.LoopbackSatellite
 import com.tinkernorth.dish.core.net.SatelliteHttpClient
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.core.net.loopbackCertificate
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import io.mockk.every
 import io.mockk.justRun
 import io.mockk.mockk

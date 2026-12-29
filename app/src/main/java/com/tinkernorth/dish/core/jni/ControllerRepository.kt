@@ -2,7 +2,7 @@
 
 package com.tinkernorth.dish.core.jni
 
-import com.tinkernorth.dish.source.connection.TouchpadReport
+import com.tinkernorth.dish.core.model.TouchpadReport
 import javax.inject.Inject
 import javax.inject.Singleton
 

@@ -11,6 +11,8 @@ import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.TouchpadReport
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.core.net.moonlight.FIRST_FINGER
 import com.tinkernorth.dish.core.net.moonlight.MOTION_TYPE_ACCEL
@@ -28,8 +30,6 @@ import com.tinkernorth.dish.core.net.moonlight.batteryState
 import com.tinkernorth.dish.core.net.moonlight.gyroDegS
 import com.tinkernorth.dish.core.net.moonlight.touchNorm
 import com.tinkernorth.dish.source.connection.TelemetrySink
-import com.tinkernorth.dish.source.connection.TouchpadReport
-import com.tinkernorth.dish.source.screen.ViewerStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

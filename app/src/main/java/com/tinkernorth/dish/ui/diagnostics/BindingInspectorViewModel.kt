@@ -28,7 +28,7 @@ class BindingInspectorViewModel
         private val sources: DiagnosticsSources,
     ) : ViewModel() {
         val slotId: String = savedState.get<String>(EXTRA_SLOT_ID) ?: VIRTUAL_SLOT_ID
-        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope, sources.defaultDispatcher)
 
         val ui: StateFlow<BindingInspectorUiState> =
             sources.world

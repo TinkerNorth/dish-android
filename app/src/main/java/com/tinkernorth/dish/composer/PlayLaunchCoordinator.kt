@@ -7,10 +7,10 @@ import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.InputControlMode
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.net.WakeOnLanPort
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ScreenResult
 import com.tinkernorth.dish.source.system.TvFormFactor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow

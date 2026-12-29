@@ -7,17 +7,30 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.composer.MicIndicatorCoordinator
+import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.ShellEntry
 import com.tinkernorth.dish.composer.ShellPlace
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
+import com.tinkernorth.dish.runtime.ForegroundDiscoveryCoordinator
+import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.system.reportPcShortcutUsed
+import com.tinkernorth.dish.source.update.UpdateNotices
+import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
+import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
+import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.ShellModalRegistry
+import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
+import com.tinkernorth.dish.ui.main.MainViewModel
 
 @Immutable
 internal data class PendingDeepLink(
@@ -215,4 +228,52 @@ internal class ContextShellPlatformBridge(
             ?.takeIf(String::isNotBlank)
 
     override fun reportShortcutUsed(connectionId: String) = reportPcShortcutUsed(context, connectionId)
+}
+
+@Stable
+internal class MainShellViewModels(
+    val main: MainViewModel,
+    val connections: ConnectionsViewModel,
+    val detail: ControllerDetailViewModel,
+    val settings: DishSettingsViewModel,
+    val binding: ConfigureBindingsViewModel,
+    val btPairing: BluetoothHostPairingViewModel,
+)
+
+@Stable
+internal class MainShellChromeDeps(
+    val snackbarHostState: SnackbarHostState,
+    val gamepadHost: GamepadActivityHost? = null,
+    val modalRegistry: ShellModalRegistry = ShellModalRegistry(),
+)
+
+@Stable
+internal class MainShellFeedDeps(
+    val play: PlayComposer,
+    val micIndicator: MicIndicatorCoordinator,
+    val foregroundDiscovery: ForegroundDiscoveryCoordinator,
+    val blockerFeed: ConnectionsBlockerFeed,
+    val hostFeatures: SatelliteHostFeaturesStore,
+    val updateNotices: UpdateNotices,
+)
+
+@Stable
+internal class MainShellComposeSources(
+    val viewModels: MainShellViewModels,
+    val sessionVms: MainShellSessionViewModels,
+    val dispatcher: ShellCommandDispatcher,
+    val hostServices: ShellHostServices,
+    val screenServices: ShellScreenServices? = null,
+    val feeds: MainShellFeedDeps,
+    val chrome: MainShellChromeDeps,
+) {
+    val snackbarHostState: SnackbarHostState get() = chrome.snackbarHostState
+    val gamepadHost: GamepadActivityHost? get() = chrome.gamepadHost
+    val modalRegistry: ShellModalRegistry get() = chrome.modalRegistry
+    val play: PlayComposer get() = feeds.play
+    val micIndicator: MicIndicatorCoordinator get() = feeds.micIndicator
+    val foregroundDiscovery: ForegroundDiscoveryCoordinator get() = feeds.foregroundDiscovery
+    val blockerFeed: ConnectionsBlockerFeed get() = feeds.blockerFeed
+    val hostFeatures: SatelliteHostFeaturesStore get() = feeds.hostFeatures
+    val updateNotices: UpdateNotices get() = feeds.updateNotices
 }

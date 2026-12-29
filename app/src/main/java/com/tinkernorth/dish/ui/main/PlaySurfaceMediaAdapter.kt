@@ -12,17 +12,17 @@ import com.tinkernorth.dish.composer.STILL_PICTURE_SLEEP_MS
 import com.tinkernorth.dish.composer.isTerminalPictureEnding
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState
-import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 
 /** Narrow window/surface host seam decoupling [PlaySurfaceMediaAdapter] from `PlaySurfaceActivity`. */

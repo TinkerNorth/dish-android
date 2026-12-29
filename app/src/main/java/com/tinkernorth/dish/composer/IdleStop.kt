@@ -3,7 +3,8 @@
 
 package com.tinkernorth.dish.composer
 
-import android.os.SystemClock
+import com.tinkernorth.dish.core.model.ElapsedClock
+import com.tinkernorth.dish.core.model.ZeroElapsedClock
 import com.tinkernorth.dish.source.connection.SentInputReader
 import com.tinkernorth.dish.source.connection.hasSentInputSince
 import kotlinx.coroutines.CoroutineScope
@@ -63,16 +64,24 @@ internal fun hasIdledOut(
 class IdleStopController
     @Inject
     constructor(
-        private val streaming: StreamingLifecycle,
+        private val streaming: StreamingRunPort,
         private val play: PlayComposer,
         private val sentInput: SentInputReader,
         private val scope: CoroutineScope,
+        private val clock: ElapsedClock,
     ) {
+        internal constructor(
+            streaming: StreamingRunPort,
+            play: PlayComposer,
+            sentInput: SentInputReader,
+            scope: CoroutineScope,
+        ) : this(streaming, play, sentInput, scope, ZeroElapsedClock())
+
         private var job: Job? = null
 
         fun install() {
             if (job != null) return
-            job = scope.launch { watch(SystemClock::elapsedRealtime) }
+            job = scope.launch { watch(clock::elapsedRealtimeMs) }
         }
 
         internal suspend fun watch(nowMs: () -> Long) {

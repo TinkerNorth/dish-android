@@ -6,9 +6,9 @@ package com.tinkernorth.dish.source.connection.moonlight
 import android.view.Surface
 import com.tinkernorth.dish.core.jni.MoonlightNative
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.source.screen.ViewerNumbers
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.ViewerStatus
+import com.tinkernorth.dish.core.model.ViewerNumbers
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
 
 data class MoonlightViewerLaunchParams(
     val hostIp: String,

@@ -22,13 +22,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
-import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.LinkTier
 import com.tinkernorth.dish.composer.linkTierFor
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.databinding.ActivitySetupConnectionBinding
 import com.tinkernorth.dish.databinding.SetupChoiceRowBinding
 import com.tinkernorth.dish.databinding.SetupHostRowBinding
+import com.tinkernorth.dish.runtime.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult

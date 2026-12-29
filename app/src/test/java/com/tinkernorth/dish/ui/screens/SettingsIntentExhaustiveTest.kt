@@ -3,12 +3,12 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import com.tinkernorth.dish.core.model.DimTimeout
+import com.tinkernorth.dish.core.model.GlobalLightBarMode
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.core.model.StreamQuickSettings
-import com.tinkernorth.dish.source.store.DimTimeout
-import com.tinkernorth.dish.source.store.GlobalLightBarMode
-import com.tinkernorth.dish.source.store.LeaveBehavior
-import com.tinkernorth.dish.source.store.ThemeMode
-import com.tinkernorth.dish.source.store.UsbDefaultPath
+import com.tinkernorth.dish.core.model.ThemeMode
+import com.tinkernorth.dish.core.model.UsbDefaultPath
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals

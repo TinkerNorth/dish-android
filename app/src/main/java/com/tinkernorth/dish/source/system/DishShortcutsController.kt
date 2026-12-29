@@ -13,10 +13,11 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -173,7 +174,7 @@ fun requestPinPcShortcut(
 }
 
 /**
- * Process-scoped publisher of dynamic launcher shortcuts on [Dispatchers.IO].
+ * Process-scoped publisher of dynamic launcher shortcuts on an injected IO dispatcher.
  * Emits strictly on `distinctUntilChanged()` snapshots, disables pinned shortcuts only when a
  * remembered connection is forgotten (not merely `Stale`), and re-enables pinned shortcuts when
  * a previously forgotten host is re-paired.
@@ -185,12 +186,13 @@ class DishShortcutsController
         @param:ApplicationContext private val context: Context,
         private val hub: ConnectionCoordinator,
         private val scope: CoroutineScope,
+        @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) {
         private var rememberedConnectionIds: Set<String> = emptySet()
         private var disabledConnectionIds: Set<String> = emptySet()
 
         fun start() {
-            scope.launch(Dispatchers.IO) {
+            scope.launch(ioDispatcher) {
                 hub.connections
                     .map(::snapshotShortcuts)
                     .distinctUntilChanged()

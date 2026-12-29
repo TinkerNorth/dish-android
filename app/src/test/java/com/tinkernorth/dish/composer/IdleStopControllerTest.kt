@@ -4,8 +4,10 @@
 package com.tinkernorth.dish.composer
 
 import androidx.lifecycle.LifecycleRegistry
+import com.tinkernorth.dish.core.model.LeaveBehavior
+import com.tinkernorth.dish.runtime.LifecycleRegistryFactory
+import com.tinkernorth.dish.runtime.StreamingLifecycle
 import com.tinkernorth.dish.source.connection.SentInputReader
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi

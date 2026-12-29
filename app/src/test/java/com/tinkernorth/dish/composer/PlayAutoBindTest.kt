@@ -3,6 +3,9 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify

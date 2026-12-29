@@ -20,7 +20,7 @@ import com.tinkernorth.dish.composer.TvTakeoverPrompt
 import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.InputControlMode
-import com.tinkernorth.dish.source.screen.PcScreen
+import com.tinkernorth.dish.core.model.PcScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow

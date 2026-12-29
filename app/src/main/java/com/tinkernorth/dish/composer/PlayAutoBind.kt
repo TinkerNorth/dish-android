@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
+
 /** One controller considered when playing an app automatically binds unbound physical pads (D-91). */
 data class AutoBindCandidate(
     val slotId: String,

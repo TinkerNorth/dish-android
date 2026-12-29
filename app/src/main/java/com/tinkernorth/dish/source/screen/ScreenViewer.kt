@@ -4,74 +4,9 @@
 package com.tinkernorth.dish.source.screen
 
 import android.view.Surface
-import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ViewerSalt
-
-enum class ViewerPhase {
-    // Open, and nothing has arrived yet.
-    OPENING,
-    STREAMING,
-
-    // Nothing arrived for a second.
-    STALLED,
-
-    // Nothing arrived for five: only the PC's own state can say more.
-    SILENT,
-
-    // The PC ended the stream.
-    ENDED,
-}
-
-/** The viewer's own counters, each read on its own: an instant's numbers, not a snapshot. */
-data class ViewerNumbers(
-    val framesShown: Long = 0,
-    val framesLost: Long = 0,
-    // Frames that parity or a repair made whole.
-    val framesRepaired: Long = 0,
-    // The latest round trip, and from the PC capturing a picture to it being shown; null until measured.
-    val roundTripUs: Long? = null,
-    val latencyUs: Long? = null,
-    val bitsPerSecond: Long = 0,
-    // Pictures shown in the last second.
-    val shownPerSecond: Long = 0,
-    // Additive Protocol 6 per-stage timings in microseconds (0 = unmeasured/legacy).
-    val captureUs: Long = 0,
-    val encodeUs: Long = 0,
-    val hostQueueUs: Long = 0,
-    val decodeUs: Long = 0,
-    val renderUs: Long = 0,
-    val clientPipelineUs: Long = 0,
-    val jitterUs: Long = 0,
-    // Packet loss in parts per million over the last second; null until measured.
-    val lossPerMillion: Long? = null,
-    // Lock-free local audio output health counters (48 kHz frames).
-    val soundPlaying: Boolean = false,
-    val soundChannels: Int = 0,
-    val soundWaitingFrames: Int = 0,
-    val soundWantedFrames: Int = 0,
-    val soundBurstFrames: Int = 0,
-    val soundTimesDry: Int = 0,
-)
-
-data class ViewerStatus(
-    val phase: ViewerPhase,
-    // Set once the PC ended the stream.
-    val endReason: EndReason? = null,
-    // The PC is showing a screen that cannot be captured: a lock screen or a secure desktop.
-    val hostHidesItsScreen: Boolean = false,
-    val decoderName: String? = null,
-    // No way of starting the decoder showed a picture: this stream will show none.
-    val decoderSpent: Boolean = false,
-    // The decoder is slower than the stream, and the PC sends fewer pictures for it.
-    val isBehind: Boolean = false,
-    val numbers: ViewerNumbers = ViewerNumbers(),
-    // True when the most recent completed video frame carried VIDEO_FLAG_HDR10.
-    val hdr10Active: Boolean = false,
-    // Live decoded output dimensions reported by MediaCodec onFormat (0 until reported).
-    val outputWidth: Int = 0,
-    val outputHeight: Int = 0,
-)
+import com.tinkernorth.dish.core.model.ViewerStatus
 
 class HardwareCursorState {
     var visible: Boolean = false

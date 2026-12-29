@@ -19,8 +19,8 @@ import androidx.core.content.ContextCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
-import com.tinkernorth.dish.composer.StreamingService
-import com.tinkernorth.dish.composer.streamingButtonIntent
+import com.tinkernorth.dish.runtime.StreamingService
+import com.tinkernorth.dish.runtime.streamingButtonIntent
 import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import dagger.hilt.android.AndroidEntryPoint

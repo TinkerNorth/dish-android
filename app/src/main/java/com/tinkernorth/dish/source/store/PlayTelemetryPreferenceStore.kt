@@ -7,34 +7,15 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
+import com.tinkernorth.dish.core.model.nextPlayTelemetryHudMode
+import com.tinkernorth.dish.core.model.playTelemetryHudModeOf
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/**
- * D-101 Live Telemetry HUD modes over the Play surface.
- * Defaults to [OFF] so the video player shows zero chrome at rest; cycles `Off -> Compact -> Full -> Off`.
- */
-enum class PlayTelemetryHudMode(
-    val wire: String,
-) {
-    OFF("off"),
-    COMPACT("compact"),
-    FULL("full"),
-}
-
-fun playTelemetryHudModeOf(wire: String?): PlayTelemetryHudMode =
-    PlayTelemetryHudMode.entries.firstOrNull { it.wire == wire } ?: PlayTelemetryHudMode.OFF
-
-fun nextPlayTelemetryHudMode(current: PlayTelemetryHudMode): PlayTelemetryHudMode =
-    when (current) {
-        PlayTelemetryHudMode.OFF -> PlayTelemetryHudMode.COMPACT
-        PlayTelemetryHudMode.COMPACT -> PlayTelemetryHudMode.FULL
-        PlayTelemetryHudMode.FULL -> PlayTelemetryHudMode.OFF
-    }
 
 /**
  * Per-device opt-in preference for the Live Telemetry HUD over the Play surface.

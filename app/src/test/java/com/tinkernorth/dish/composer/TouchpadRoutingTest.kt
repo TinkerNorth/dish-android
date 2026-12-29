@@ -4,12 +4,12 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_DS4
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_MOUSE
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_OFF
+import com.tinkernorth.dish.core.model.TrackpadPick
 import com.tinkernorth.dish.core.model.capabilitySetOf
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_DS4
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_OFF
-import com.tinkernorth.dish.repository.TrackpadPick
-import com.tinkernorth.dish.repository.trackpadPickFromWire
+import com.tinkernorth.dish.core.model.trackpadPickFromWire
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

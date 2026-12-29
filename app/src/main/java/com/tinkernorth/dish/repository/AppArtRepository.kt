@@ -565,8 +565,6 @@ private fun computeMemoryCacheBytes(): Int {
 
 internal const val DEFAULT_COVER_WIDTH_PX = 420
 internal const val DEFAULT_COVER_HEIGHT_PX = 630
-internal const val DEFAULT_HERO_WIDTH_PX = 1280
-internal const val DEFAULT_HERO_HEIGHT_PX = 720
 internal const val MAX_ART_PAYLOAD_BYTES = 4 * 1024 * 1024
 internal const val MAX_DISK_CACHE_BYTES = 64L * 1024L * 1024L
 internal const val MOONLIGHT_DISK_TTL_MS = 24L * 60L * 60L * 1000L

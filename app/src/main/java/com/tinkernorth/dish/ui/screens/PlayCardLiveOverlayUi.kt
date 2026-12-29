@@ -9,8 +9,8 @@ import com.tinkernorth.dish.composer.PcLiveActionKind
 import com.tinkernorth.dish.composer.PcLiveSessionState
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.composer.resolvePcLiveSession
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenPlace
-import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishPlayDestinationPillUi

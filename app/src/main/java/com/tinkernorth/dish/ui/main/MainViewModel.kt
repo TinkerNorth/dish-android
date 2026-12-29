@@ -6,7 +6,6 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -14,6 +13,8 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.HostTelemetryStore
 import com.tinkernorth.dish.composer.TouchpadSource
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.HostFeatureSet
@@ -52,7 +53,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -102,8 +102,7 @@ class MainTelemetrySources
 
 @HiltViewModel
 class MainViewModel
-    @Inject
-    constructor(
+    internal constructor(
         @ApplicationContext private val context: Context,
         val satellite: SatelliteConnectionManager,
         val hub: ConnectionCoordinator,
@@ -112,7 +111,31 @@ class MainViewModel
         private val capabilityComposer: CapabilityComposer,
         private val telemetry: MainTelemetrySources,
         private val hostFacts: SatelliteHostFacts,
+        defaultDispatcher: CoroutineDispatcher? = null,
     ) : ViewModel() {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            satellite: SatelliteConnectionManager,
+            hub: ConnectionCoordinator,
+            pads: PhysicalPadSources,
+            motionEnabledStore: MotionEnabledStore,
+            capabilityComposer: CapabilityComposer,
+            telemetry: MainTelemetrySources,
+            hostFacts: SatelliteHostFacts,
+            dispatchers: DishDispatchers,
+        ) : this(
+            context = context,
+            satellite = satellite,
+            hub = hub,
+            pads = pads,
+            motionEnabledStore = motionEnabledStore,
+            capabilityComposer = capabilityComposer,
+            telemetry = telemetry,
+            hostFacts = hostFacts,
+            defaultDispatcher = dispatchers.default,
+        )
+
         private val gamepadRegistry: PhysicalGamepadRegistry get() = pads.registry
         private val native: PhysicalInputNative get() = pads.native
         private val usbGamepadManager: UsbGamepadManager get() = pads.usb
@@ -127,7 +150,7 @@ class MainViewModel
         internal fun currentHostFeatures(): Map<String, HostFeatureSet> = hostFacts.features.state.value
 
         private val defaultVirtualName: String = context.getString(R.string.default_virtual_controller_name)
-        private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope)
+        private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope, defaultDispatcher)
 
         private val structuralRowsById = AtomicReference<Map<String, ControllerRow>>(emptyMap())
 
@@ -666,8 +689,16 @@ private fun batteryTelemetryOf(
 
 internal fun stripRateTimestamps(rates: InputRates): InputRates = stripInputRateTimestamps(rates)
 
-internal fun resolveComputeDispatcher(scope: CoroutineScope): CoroutineDispatcher {
+internal fun resolveComputeDispatcher(
+    scope: CoroutineScope,
+    fallback: CoroutineDispatcher? = null,
+): CoroutineDispatcher {
     val interceptor = scope.coroutineContext[ContinuationInterceptor]
     val isTestMain = interceptor?.javaClass?.name?.startsWith("kotlinx.coroutines.test.") == true
-    return if (isTestMain && interceptor is CoroutineDispatcher) interceptor else Dispatchers.Default
+    return when {
+        isTestMain && interceptor is CoroutineDispatcher -> interceptor
+        fallback != null -> fallback
+        interceptor is CoroutineDispatcher -> interceptor
+        else -> error("Expected an injected CoroutineDispatcher")
+    }
 }

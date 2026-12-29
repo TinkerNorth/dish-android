@@ -4,8 +4,8 @@
 package com.tinkernorth.dish.hotpath.overlay
 
 import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.core.model.TouchpadReport
 import com.tinkernorth.dish.hotpath.input.PadTouchFrame
-import com.tinkernorth.dish.source.connection.TouchpadReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame

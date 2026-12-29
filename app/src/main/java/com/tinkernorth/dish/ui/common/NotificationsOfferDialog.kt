@@ -12,9 +12,9 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.DialogFragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.AwayPlay
-import com.tinkernorth.dish.composer.offersTheTileFromTheNotification
 import com.tinkernorth.dish.databinding.DialogNotificationsOfferBinding
+import com.tinkernorth.dish.runtime.AwayPlay
+import com.tinkernorth.dish.runtime.offersTheTileFromTheNotification
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.tileSupportFor
 

@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Immutable
-import com.tinkernorth.dish.source.store.RemapButton
+import com.tinkernorth.dish.core.model.RemapButton
 import com.tinkernorth.dish.ui.main.DishDeepLink
 
 /**

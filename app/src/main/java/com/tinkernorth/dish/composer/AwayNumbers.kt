@@ -3,8 +3,9 @@
 
 package com.tinkernorth.dish.composer
 
-import android.os.SystemClock
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.ElapsedClock
+import com.tinkernorth.dish.core.model.ZeroElapsedClock
 import com.tinkernorth.dish.source.connection.HeartbeatCount
 import com.tinkernorth.dish.source.connection.HeartbeatReader
 import kotlinx.coroutines.CoroutineScope
@@ -147,16 +148,24 @@ private data class AwayScene(
 class AwayMeter
     @Inject
     constructor(
-        private val streaming: StreamingLifecycle,
+        private val streaming: StreamingRunPort,
         private val play: PlayComposer,
         private val heartbeats: HeartbeatReader,
         private val scope: CoroutineScope,
+        private val clock: ElapsedClock,
     ) : AbstractStateSource<AwayNumbers?>(null) {
+        internal constructor(
+            streaming: StreamingRunPort,
+            play: PlayComposer,
+            heartbeats: HeartbeatReader,
+            scope: CoroutineScope,
+        ) : this(streaming, play, heartbeats, scope, ZeroElapsedClock())
+
         private var job: Job? = null
 
         fun install() {
             if (job != null) return
-            job = scope.launch { measure(SystemClock::elapsedRealtime) }
+            job = scope.launch { measure(clock::elapsedRealtimeMs) }
         }
 
         fun acknowledge() = setState(null)

@@ -5,33 +5,23 @@ package com.tinkernorth.dish.source.store
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.runtime.Immutable
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Immutable
-enum class ThemeMode(
-    val nightModeFlag: Int,
-) {
-    SYSTEM(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
-    LIGHT(AppCompatDelegate.MODE_NIGHT_NO),
-    DARK(AppCompatDelegate.MODE_NIGHT_YES),
-    ;
-
-    fun toStorageValue(): String =
+val ThemeMode.nightModeFlag: Int
+    get() =
         when (this) {
-            LIGHT -> STORAGE_LIGHT
-            DARK -> STORAGE_DARK
-            SYSTEM -> STORAGE_SYSTEM
+            ThemeMode.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            ThemeMode.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+            ThemeMode.DARK -> AppCompatDelegate.MODE_NIGHT_YES
         }
-}
 
 // Storage values are user-facing through cloud-backup of user_preferences.xml; renaming
 // is a schema migration. Add new values, do not rename existing ones.
-private const val STORAGE_SYSTEM = "system"
 private const val STORAGE_LIGHT = "light"
 private const val STORAGE_DARK = "dark"
 

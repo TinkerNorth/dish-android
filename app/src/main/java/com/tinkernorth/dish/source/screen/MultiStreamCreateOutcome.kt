@@ -7,6 +7,7 @@ import com.tinkernorth.dish.composer.reconcileV8ScreenStateCore
 import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute

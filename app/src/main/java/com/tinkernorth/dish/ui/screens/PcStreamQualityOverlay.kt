@@ -39,12 +39,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.MoonlightHostFacts
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.sparseOverrideFrom
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
-import com.tinkernorth.dish.source.store.MoonlightHostFacts
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishModalBottomSheet

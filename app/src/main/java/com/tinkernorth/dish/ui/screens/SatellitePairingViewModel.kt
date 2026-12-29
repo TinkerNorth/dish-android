@@ -35,12 +35,14 @@ internal data class ActivePairingState(
     val wrongPinCount: Int = 0,
     val errorMessage: String? = null,
 ) {
+    val serverId: String get() = satelliteConnectionIdFor(server)
+
     fun isActiveFor(
         targetId: String,
         nowElapsedMs: Long,
     ): Boolean =
         awaitingApproval &&
-            satelliteConnectionIdFor(server) == targetId &&
+            serverId == targetId &&
             (expiresAtElapsedMs ?: 0L) > nowElapsedMs
 }
 

@@ -6,13 +6,13 @@ package com.tinkernorth.dish.source.system
 import android.app.ApplicationExitInfo
 import android.content.Context
 import androidx.lifecycle.LifecycleRegistry
-import com.tinkernorth.dish.composer.LifecycleRegistryFactory
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.PlayComposerHarness
-import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.satelliteLink
 import com.tinkernorth.dish.composer.serviceUp
-import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.core.model.LeaveBehavior
+import com.tinkernorth.dish.runtime.LifecycleRegistryFactory
+import com.tinkernorth.dish.runtime.StreamingLifecycle
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.StandardTestDispatcher

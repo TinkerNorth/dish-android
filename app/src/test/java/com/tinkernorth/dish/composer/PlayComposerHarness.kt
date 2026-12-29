@@ -4,10 +4,10 @@
 package com.tinkernorth.dish.composer
 
 import androidx.lifecycle.LifecycleOwner
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.screen.PcScreenStore
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.system.BackgroundAskSource
 import com.tinkernorth.dish.source.system.PresenceSource

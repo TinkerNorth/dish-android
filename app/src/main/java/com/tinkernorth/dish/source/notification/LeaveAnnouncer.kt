@@ -14,8 +14,8 @@ import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.Leave
-import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.di.MainDispatcher
+import com.tinkernorth.dish.runtime.StreamingLifecycle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher

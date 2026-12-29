@@ -3,7 +3,7 @@
 package com.tinkernorth.dish.ui.common
 
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.core.model.TrackpadPick
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

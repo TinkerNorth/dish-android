@@ -4,8 +4,8 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.repository.MoonlightBindingRepository
 import com.tinkernorth.dish.repository.RememberedBinding

@@ -7,8 +7,8 @@ import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.HostSoundStrategy
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteHostRuntime
 import com.tinkernorth.dish.source.store.SatelliteHostRuntimeStore

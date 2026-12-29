@@ -8,10 +8,10 @@ import com.tinkernorth.dish.core.model.asksForTheScreen
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_MIN
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.controllersArrayJson
 import com.tinkernorth.dish.core.net.dishProtocolSpeakFor
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap

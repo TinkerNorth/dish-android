@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.AppArtRepository
@@ -23,14 +24,6 @@ import javax.inject.Singleton
 enum class ConnectionKind { SATELLITE, BLUETOOTH, MOONLIGHT }
 
 enum class LinkState { Found, Stale, Saved, Ready, Connecting, Connected, Unstable }
-
-// Catalog ids (wire enum values): the picker renders from GET /api/catalog,
-// these constants only name the types this app has bundled art for.
-const val CONTROLLER_TYPE_XBOX = 0
-const val CONTROLLER_TYPE_PLAYSTATION = 1
-const val CONTROLLER_TYPE_DUALSENSE = 2
-const val CONTROLLER_TYPE_SWITCHPRO = 3
-const val CONTROLLER_TYPE_DUALSENSE_EDGE = 4
 
 data class ConnectionSummary(
     val id: String,

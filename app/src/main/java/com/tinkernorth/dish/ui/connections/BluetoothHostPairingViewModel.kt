@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.input.GamepadProfile
+import com.tinkernorth.dish.core.model.ScannedBluetoothDevice
 import com.tinkernorth.dish.source.bluetooth.BLUETOOTH_ID_PREFIX
 import com.tinkernorth.dish.source.bluetooth.BLUETOOTH_PENDING_PREFIX
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
@@ -77,7 +78,7 @@ data class BluetoothHostSheetUi(
     val gate: BluetoothHostGate = BluetoothHostGate.READY,
     val permissionPermanentlyDenied: Boolean = false,
     val hostDiscovery: HostDiscovery = HostDiscovery.InApp,
-    val devices: List<BluetoothDeviceScanner.Device> = emptyList(),
+    val devices: List<ScannedBluetoothDevice> = emptyList(),
     val scanning: Boolean = false,
     val discoverableUntilElapsedMs: Long? = null,
     val discoverabilityExpired: Boolean = false,
@@ -142,7 +143,7 @@ internal interface BluetoothHostSheetActions {
 
     fun onMakeDiscoverable()
 
-    fun onSelectDevice(device: BluetoothDeviceScanner.Device)
+    fun onSelectDevice(device: ScannedBluetoothDevice)
 
     fun onRecovery(action: BluetoothHostRecoveryAction)
 }
@@ -169,7 +170,7 @@ private class ViewModelBluetoothHostSheetActions(
 
     override fun onMakeDiscoverable() = viewModel.onMakeDiscoverableClicked()
 
-    override fun onSelectDevice(device: BluetoothDeviceScanner.Device) = viewModel.onDeviceClicked(device)
+    override fun onSelectDevice(device: ScannedBluetoothDevice) = viewModel.onDeviceClicked(device)
 
     override fun onRecovery(action: BluetoothHostRecoveryAction) =
         when (action) {
@@ -229,7 +230,7 @@ class BluetoothHostPairingViewModel
         private var activePairingHostName: String? = null
         private var seenActiveInRegistry = false
         private var lastDroppedConnId: String? = null
-        private var lastAttemptDevice: BluetoothDeviceScanner.Device? = null
+        private var lastAttemptDevice: ScannedBluetoothDevice? = null
         private var baselineConnectedKeys: Set<String> = emptySet()
         private var discoverabilityJob: Job? = null
         private var connectTimeoutJob: Job? = null
@@ -433,7 +434,7 @@ class BluetoothHostPairingViewModel
             startDiscoverabilityCountdown(tempId, seconds)
         }
 
-        internal fun onDeviceClicked(device: BluetoothDeviceScanner.Device) {
+        internal fun onDeviceClicked(device: ScannedBluetoothDevice) {
             val state = _ui.value
             if (!state.open || state.gate != BluetoothHostGate.READY) return
             cleanupActiveSession(stopScanner = true)
@@ -481,7 +482,7 @@ class BluetoothHostPairingViewModel
         }
 
         private fun startBondedConnect(
-            device: BluetoothDeviceScanner.Device,
+            device: ScannedBluetoothDevice,
             profile: GamepadProfile,
         ) {
             val connId = bluetoothConnectionIdFor(device.mac)
@@ -510,7 +511,7 @@ class BluetoothHostPairingViewModel
         }
 
         private fun startUnbondedPairing(
-            device: BluetoothDeviceScanner.Device,
+            device: ScannedBluetoothDevice,
             profile: GamepadProfile,
         ) {
             val hostLabel = deviceLabel(device)
@@ -567,7 +568,7 @@ class BluetoothHostPairingViewModel
                         current.devices
                             .firstOrNull { it.mac.equals(targetMac, ignoreCase = true) }
                             ?.copy(bonded = true)
-                            ?: BluetoothDeviceScanner.Device(mac = targetMac, name = hostName, bonded = true)
+                            ?: ScannedBluetoothDevice(mac = targetMac, name = hostName, bonded = true)
                     lastAttemptDevice = bondedDevice
                     cleanupActiveSession(stopScanner = false)
                     startBondedConnect(bondedDevice, current.selectedProfile)
@@ -787,7 +788,7 @@ class BluetoothHostPairingViewModel
             seenActiveInRegistry = false
         }
 
-        private fun deviceLabel(device: BluetoothDeviceScanner.Device): String = device.name?.takeIf { it.isNotBlank() } ?: device.mac
+        private fun deviceLabel(device: ScannedBluetoothDevice): String = device.name?.takeIf { it.isNotBlank() } ?: device.mac
 
         private fun snapshotConnectedBaseline() {
             val currentStates = btRegistry.states.value

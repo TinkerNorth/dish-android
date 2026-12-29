@@ -8,8 +8,8 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.inputrate.SlotInputRates

@@ -19,12 +19,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionSummary
-import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.databinding.OverlayLinkGuardBinding
 import com.tinkernorth.dish.hotpath.overlay.ResendPacer
 import com.tinkernorth.dish.hotpath.overlay.resendDeadlineFor
+import com.tinkernorth.dish.runtime.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.inputrate.InputRateStore

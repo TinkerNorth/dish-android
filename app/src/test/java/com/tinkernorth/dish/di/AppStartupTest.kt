@@ -5,14 +5,14 @@ package com.tinkernorth.dish.di
 
 import android.app.Application
 import androidx.lifecycle.Lifecycle
-import com.tinkernorth.dish.composer.CrashReportingController
-import com.tinkernorth.dish.composer.ScreenSoundFocus
-import com.tinkernorth.dish.composer.SoundAloneCoordinator
-import com.tinkernorth.dish.composer.StreamingActions
-import com.tinkernorth.dish.composer.StreamingLifecycle
-import com.tinkernorth.dish.composer.StreamingServiceController
-import com.tinkernorth.dish.composer.WakeStateController
 import com.tinkernorth.dish.hotpath.input.PhysicalSlotBindingObserver
+import com.tinkernorth.dish.runtime.CrashReportingController
+import com.tinkernorth.dish.runtime.ScreenSoundFocus
+import com.tinkernorth.dish.runtime.SoundAloneCoordinator
+import com.tinkernorth.dish.runtime.StreamingActions
+import com.tinkernorth.dish.runtime.StreamingLifecycle
+import com.tinkernorth.dish.runtime.StreamingServiceController
+import com.tinkernorth.dish.runtime.WakeStateController
 import com.tinkernorth.dish.source.audio.MicEngine
 import com.tinkernorth.dish.source.audio.SpeakerEngine
 import com.tinkernorth.dish.source.notification.NotificationAccessSource

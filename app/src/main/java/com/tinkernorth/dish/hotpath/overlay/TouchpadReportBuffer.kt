@@ -3,8 +3,8 @@
 
 package com.tinkernorth.dish.hotpath.overlay
 
+import com.tinkernorth.dish.core.model.TouchpadReport
 import com.tinkernorth.dish.hotpath.input.PadTouchFrame
-import com.tinkernorth.dish.source.connection.TouchpadReport
 
 /**
  * The one wire frame a sending thread refills for every touch frame it sends, so a frame builds

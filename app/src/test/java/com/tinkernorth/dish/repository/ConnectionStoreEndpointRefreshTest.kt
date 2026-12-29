@@ -3,6 +3,8 @@
 package com.tinkernorth.dish.repository
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.net.TofuVerdict
+import com.tinkernorth.dish.core.net.Unpinned
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

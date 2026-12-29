@@ -8,7 +8,10 @@ import com.tinkernorth.dish.core.jni.ScreenNative
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerNumbers
+import com.tinkernorth.dish.core.model.ViewerPhase
 import com.tinkernorth.dish.core.model.ViewerSalt
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.model.endReasonOf
 import com.tinkernorth.dish.core.net.hexToBytes
 import javax.inject.Inject

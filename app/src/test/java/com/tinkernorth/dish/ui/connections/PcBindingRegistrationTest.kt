@@ -4,14 +4,15 @@
 package com.tinkernorth.dish.ui.connections
 
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionsComposer
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.composer.SlotTopologyComposer
 import com.tinkernorth.dish.composer.SlotTopologyController
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.fakes.FakeConnectionDetailCopy
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
@@ -70,7 +71,7 @@ class PcBindingRegistrationTest : SatelliteConnectionManagerFixture() {
         val types = ControllerTypeStore()
         val topology = SlotTopologyComposer(bindings, types, scope)
         SlotTopologyController(topology, manager, scope).onStart(mockk())
-        val summaries = ConnectionsComposer(context, manager, bluetooth, moonlight, store, bindings, types, scope)
+        val summaries = ConnectionsComposer(FakeConnectionDetailCopy(), manager, bluetooth, moonlight, store, bindings, types, scope)
         return ConnectionCoordinator(manager, bluetooth, moonlight, store, bindings, types, mockk(), summaries, registry)
     }
 

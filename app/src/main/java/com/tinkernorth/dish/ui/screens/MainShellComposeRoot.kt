@@ -6,29 +6,19 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
-import com.tinkernorth.dish.composer.MicIndicatorCoordinator
-import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.core.model.ThemeMode
 import com.tinkernorth.dish.core.model.inputOwnershipPolicyFor
-import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
-import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
-import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
-import com.tinkernorth.dish.source.store.ThemeMode
-import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.ui.common.DishModalGamepadGuardEffect
 import com.tinkernorth.dish.ui.common.LocalAppArtLoader
 import com.tinkernorth.dish.ui.common.Posture
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
-import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.bluetoothHostSheetActions
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
@@ -39,8 +29,6 @@ import com.tinkernorth.dish.ui.kit.LocalDishTileArtProvider
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.LocalShellModalRegistry
 import com.tinkernorth.dish.ui.kit.ShellModalRegistry
-import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
-import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,54 +36,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
-
-@Stable
-internal class MainShellViewModels(
-    val main: MainViewModel,
-    val connections: ConnectionsViewModel,
-    val detail: ControllerDetailViewModel,
-    val settings: DishSettingsViewModel,
-    val binding: ConfigureBindingsViewModel,
-    val btPairing: BluetoothHostPairingViewModel,
-)
-
-@Stable
-internal class MainShellChromeDeps(
-    val snackbarHostState: SnackbarHostState,
-    val gamepadHost: GamepadActivityHost? = null,
-    val modalRegistry: ShellModalRegistry = ShellModalRegistry(),
-)
-
-@Stable
-internal class MainShellFeedDeps(
-    val play: PlayComposer,
-    val micIndicator: MicIndicatorCoordinator,
-    val foregroundDiscovery: ForegroundDiscoveryCoordinator,
-    val blockerFeed: ConnectionsBlockerFeed,
-    val hostFeatures: SatelliteHostFeaturesStore,
-    val updateNotices: UpdateNotices,
-)
-
-@Stable
-internal class MainShellComposeSources(
-    val viewModels: MainShellViewModels,
-    val sessionVms: MainShellSessionViewModels,
-    val dispatcher: ShellCommandDispatcher,
-    val hostServices: ShellHostServices,
-    val screenServices: ShellScreenServices? = null,
-    val feeds: MainShellFeedDeps,
-    val chrome: MainShellChromeDeps,
-) {
-    val snackbarHostState: SnackbarHostState get() = chrome.snackbarHostState
-    val gamepadHost: GamepadActivityHost? get() = chrome.gamepadHost
-    val modalRegistry: ShellModalRegistry get() = chrome.modalRegistry
-    val play: PlayComposer get() = feeds.play
-    val micIndicator: MicIndicatorCoordinator get() = feeds.micIndicator
-    val foregroundDiscovery: ForegroundDiscoveryCoordinator get() = feeds.foregroundDiscovery
-    val blockerFeed: ConnectionsBlockerFeed get() = feeds.blockerFeed
-    val hostFeatures: SatelliteHostFeaturesStore get() = feeds.hostFeatures
-    val updateNotices: UpdateNotices get() = feeds.updateNotices
-}
 
 @Composable
 internal fun MainShellComposeRoot(
@@ -294,7 +234,7 @@ internal fun PairingSheetLeaf(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val activePairing by pairing.activePairing.collectAsStateWithLifecycle()
-    val activeServerId = activePairing?.server?.let(::satelliteConnectionIdFor)
+    val activeServerId = activePairing?.serverId
     LaunchedEffect(activeServerId, connections, pairing) {
         val targetId = activeServerId ?: return@LaunchedEffect
         connections.ui

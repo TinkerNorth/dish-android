@@ -21,7 +21,6 @@ import com.tinkernorth.dish.core.model.StreamPatchRequestDto
 import com.tinkernorth.dish.core.model.StreamPatchResult
 import com.tinkernorth.dish.core.model.StreamsRoster
 import com.tinkernorth.dish.core.net.BinaryHttpReply
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.core.net.ScreenRoute
@@ -39,6 +38,7 @@ import com.tinkernorth.dish.core.net.streamInputPolicyBody
 import com.tinkernorth.dish.core.net.streamPatchAnswer
 import com.tinkernorth.dish.core.net.streamPatchBody
 import com.tinkernorth.dish.core.net.streamsRosterAnswer
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
 import java.util.Locale

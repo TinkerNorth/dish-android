@@ -14,6 +14,9 @@ import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamTelemetry
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerNumbers
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

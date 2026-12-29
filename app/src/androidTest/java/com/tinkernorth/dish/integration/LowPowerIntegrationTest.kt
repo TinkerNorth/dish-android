@@ -18,8 +18,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity

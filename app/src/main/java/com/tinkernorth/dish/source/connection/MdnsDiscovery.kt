@@ -11,6 +11,7 @@ import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.stableKey
+import com.tinkernorth.dish.core.net.LanDiscoverySource
 import com.tinkernorth.dish.core.net.normalizeMacAddress
 import com.tinkernorth.dish.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,8 +28,8 @@ class MdnsDiscovery
     constructor(
         @ApplicationContext private val context: Context,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
-    ) {
-        suspend fun discover(timeoutMs: Int): List<DiscoveredServer> =
+    ) : LanDiscoverySource {
+        override suspend fun discover(timeoutMs: Int): List<DiscoveredServer> =
             withContext(ioDispatcher) {
                 val nsd =
                     context.getSystemService(Context.NSD_SERVICE) as? NsdManager

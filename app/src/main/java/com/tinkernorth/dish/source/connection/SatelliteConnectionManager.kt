@@ -11,13 +11,13 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.SessionResponse
 import com.tinkernorth.dish.core.model.screenGrantOf
 import com.tinkernorth.dish.core.net.ControllerDescriptor
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.SatellitePairingPort
 import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedSatellite
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.source.system.isKnownAndroidHandheldHardware

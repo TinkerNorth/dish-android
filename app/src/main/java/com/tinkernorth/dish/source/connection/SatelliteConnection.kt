@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HeartbeatAckSnapshot
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.SessionViewDto
+import com.tinkernorth.dish.core.model.TouchpadReport
 import com.tinkernorth.dish.core.model.stableKey
 import com.tinkernorth.dish.core.model.unpackHeartbeatAck
 import com.tinkernorth.dish.core.net.ControllerDescriptor

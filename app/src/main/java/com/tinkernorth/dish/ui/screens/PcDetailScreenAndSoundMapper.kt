@@ -16,8 +16,8 @@ import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.net.SATELLITE_VERSION_FOR_SCREEN
-import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.toDishList
 

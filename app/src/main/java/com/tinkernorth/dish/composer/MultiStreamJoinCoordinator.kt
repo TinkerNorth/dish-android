@@ -9,12 +9,12 @@ import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.MultiStreamMeta
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.SeparateScreenReason
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.source.screen.MultiStreamCreateOutcome
-import com.tinkernorth.dish.source.screen.ScreenResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow

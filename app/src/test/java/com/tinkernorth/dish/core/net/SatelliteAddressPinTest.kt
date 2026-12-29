@@ -4,10 +4,11 @@
 package com.tinkernorth.dish.core.net
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.net.sha256FingerprintHex
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
-import com.tinkernorth.dish.repository.sha256FingerprintHex
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteHostRuntimeStore

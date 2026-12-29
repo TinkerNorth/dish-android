@@ -171,7 +171,7 @@ internal inline fun applyStreamKnobEdit(
 
 internal fun formatAutoDisplaySummary(
     context: android.content.Context,
-    panel: com.tinkernorth.dish.source.screen.PanelFacts,
+    panel: com.tinkernorth.dish.core.model.PanelFacts,
 ): String =
     context.getString(
         com.tinkernorth.dish.R.string.dish_auto_resolved_s,

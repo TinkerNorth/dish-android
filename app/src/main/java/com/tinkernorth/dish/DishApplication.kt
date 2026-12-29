@@ -13,13 +13,13 @@ import android.os.MessageQueue
 import android.os.StrictMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.di.DeferredStartup
 import com.tinkernorth.dish.di.DeferredStartupGate
 import com.tinkernorth.dish.di.NativeStartupContext
 import com.tinkernorth.dish.di.NativeStartupInitializer
 import com.tinkernorth.dish.di.ProcessInitializer
 import com.tinkernorth.dish.di.StartupRunner
+import com.tinkernorth.dish.runtime.StreamingLifecycle
 import com.tinkernorth.dish.source.notification.NotificationChannels
 import com.tinkernorth.dish.source.system.TvFormFactor
 import dagger.hilt.android.HiltAndroidApp

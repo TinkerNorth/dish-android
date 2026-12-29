@@ -3,6 +3,10 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.model.DimTimeout
+import com.tinkernorth.dish.core.model.RemapButton
+import com.tinkernorth.dish.core.model.StickDeadzones
+import com.tinkernorth.dish.core.model.UsbDefaultPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

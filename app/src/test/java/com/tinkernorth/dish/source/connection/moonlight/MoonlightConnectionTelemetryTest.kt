@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection.moonlight
 
+import com.tinkernorth.dish.core.model.TouchpadReport
 import com.tinkernorth.dish.core.net.moonlight.BATTERY_CHARGING
 import com.tinkernorth.dish.core.net.moonlight.BATTERY_PERCENTAGE_UNKNOWN
 import com.tinkernorth.dish.core.net.moonlight.BATTERY_STATE_UNKNOWN
@@ -16,7 +17,6 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.TOUCH_EVENT_DOWN
 import com.tinkernorth.dish.core.net.moonlight.TOUCH_EVENT_UP
-import com.tinkernorth.dish.source.connection.TouchpadReport
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk

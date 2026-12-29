@@ -9,9 +9,9 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_DS4
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_OFF
 import com.tinkernorth.dish.core.model.capabilitySetOf
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_DS4
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_OFF
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

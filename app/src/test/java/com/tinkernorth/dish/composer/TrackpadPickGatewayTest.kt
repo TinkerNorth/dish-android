@@ -3,7 +3,7 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
-import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.core.model.TrackpadPick
 import io.mockk.every
 import io.mockk.justRun
 import io.mockk.mockk

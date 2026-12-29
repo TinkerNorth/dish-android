@@ -3,25 +3,10 @@
 package com.tinkernorth.dish.source.store
 
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.MoonlightHostFacts
 import com.tinkernorth.dish.core.net.moonlight.ServerInfo
 import javax.inject.Inject
 import javax.inject.Singleton
-
-data class MoonlightHostFacts(
-    val hostname: String,
-    val state: String,
-    val appVersion: String?,
-    val gfeVersion: String?,
-    val currentGame: Int,
-    val probedAtMs: Long,
-    val supportsVirtualDisplay: Boolean = false,
-    val supportsDoubleRefresh: Boolean = false,
-    val supportsAv1: Boolean = false,
-    val supportsHevc: Boolean = true,
-    val supportsAv1Hdr10: Boolean = false,
-    val supportsHevcHdr10: Boolean = false,
-    val supportsYuv444: Boolean = false,
-)
 
 @Singleton
 class MoonlightHostFactsStore

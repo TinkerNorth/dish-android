@@ -9,6 +9,7 @@ import com.tinkernorth.dish.core.model.AudioStreamOverride
 import com.tinkernorth.dish.core.model.LiveReconfigurePath
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.StreamAudioChannelsPreference
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamQuickSettings
@@ -24,7 +25,6 @@ import com.tinkernorth.dish.core.model.toVideoConfig
 import com.tinkernorth.dish.core.model.toVideoOverride
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
-import com.tinkernorth.dish.source.screen.ScreenResult
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore

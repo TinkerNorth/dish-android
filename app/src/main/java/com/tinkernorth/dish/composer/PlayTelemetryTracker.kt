@@ -4,9 +4,9 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ViewerStatus
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
+import com.tinkernorth.dish.core.model.PcScreen
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
+import com.tinkernorth.dish.core.model.ViewerStatus
 
 private const val DEFAULT_AUDIO_CHANNELS = 2
 

@@ -32,7 +32,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.input.GamepadProfile
-import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
+import com.tinkernorth.dish.core.model.ScannedBluetoothDevice
 import com.tinkernorth.dish.ui.connections.BluetoothHostGate
 import com.tinkernorth.dish.ui.connections.BluetoothHostRecoveryAction
 import com.tinkernorth.dish.ui.connections.BluetoothHostSheetActions
@@ -303,7 +303,7 @@ class PageActionAndProgressTest {
 
     @Test
     fun bluetoothSearchAndCancellableConnectionStayAboveBondedDevices() {
-        val devices = List(16) { BluetoothDeviceScanner.Device("device-$it", "Device $it", true) }
+        val devices = List(16) { ScannedBluetoothDevice("device-$it", "Device $it", true) }
         val ui = mutableStateOf(BluetoothHostSheetUi(devices = devices, scanning = true))
         val actions = HostActions()
         val scanning = context.getString(R.string.bt_sheet_scanning_devices)
@@ -406,5 +406,5 @@ private class HostActions : BluetoothHostSheetActions {
 
     override fun onMakeDiscoverable() = Unit
 
-    override fun onSelectDevice(device: BluetoothDeviceScanner.Device) = Unit
+    override fun onSelectDevice(device: ScannedBluetoothDevice) = Unit
 }

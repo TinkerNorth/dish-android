@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.store.ControllerTypeStore
 import com.tinkernorth.dish.source.store.SlotBindingStore

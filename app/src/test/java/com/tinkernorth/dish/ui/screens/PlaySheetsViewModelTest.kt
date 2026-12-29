@@ -11,10 +11,10 @@ import com.tinkernorth.dish.composer.PlayAutoBindContext
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.composer.PlayDomainNotice
 import com.tinkernorth.dish.composer.PlayLaunchCoordinator
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.fakes.FakeBindingOrchestrator
 import com.tinkernorth.dish.fakes.FakeScreenControlPort
 import com.tinkernorth.dish.fakes.FakeWakeOnLanPort
-import com.tinkernorth.dish.source.screen.ScreenResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope

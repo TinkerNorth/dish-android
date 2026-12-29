@@ -23,9 +23,9 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ServiceLife
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity

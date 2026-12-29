@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionsComposer
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.fakes.FakeConnectionDetailCopy
 import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
 import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
 import com.tinkernorth.dish.repository.ConnectionStore
@@ -147,7 +148,7 @@ class PairingContinuityTest {
                 every { satelliteSharedKey(discoveredId) } answers { keyProvider() }
             }
         return ConnectionsComposer(
-            context = mockk(relaxed = true),
+            copy = FakeConnectionDetailCopy(),
             satellite = satellite,
             bt = bt,
             moonlight = moonlight,

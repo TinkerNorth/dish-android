@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.controllerdb.ActiveControllerDb
 import com.tinkernorth.dish.core.controllerdb.stringsLocaleForList
 import com.tinkernorth.dish.core.jni.ControllerRepository
+import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.unpackHeartbeatAck
@@ -30,7 +31,6 @@ import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -141,8 +141,7 @@ class DbSources
     }
 
 class DiagnosticsSources
-    @Inject
-    constructor(
+    internal constructor(
         @ApplicationContext private val context: Context,
         private val registry: PhysicalGamepadRegistry,
         private val hub: ConnectionCoordinator,
@@ -151,10 +150,34 @@ class DiagnosticsSources
         private val timing: FrameworkInputTimingStore,
         private val extras: ExtraSources,
         scope: CoroutineScope,
+        internal val defaultDispatcher: CoroutineDispatcher? = null,
     ) {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            registry: PhysicalGamepadRegistry,
+            hub: ConnectionCoordinator,
+            satelliteSnapshots: SatelliteSnapshotSources,
+            facts: FactSources,
+            timing: FrameworkInputTimingStore,
+            extras: ExtraSources,
+            scope: CoroutineScope,
+            dispatchers: DishDispatchers,
+        ) : this(
+            context = context,
+            registry = registry,
+            hub = hub,
+            satelliteSnapshots = satelliteSnapshots,
+            facts = facts,
+            timing = timing,
+            extras = extras,
+            scope = scope,
+            defaultDispatcher = dispatchers.default,
+        )
+
         fun touchpadMode(slotId: String): String = facts.touchpadMode(slotId)
 
-        private val computeDispatcher: CoroutineDispatcher = diagnosticsComputeDispatcher(scope)
+        private val computeDispatcher: CoroutineDispatcher = diagnosticsComputeDispatcher(scope, defaultDispatcher)
 
         // One shared 1 Hz ticker so all diagnostics sub-sources pulse in lockstep instead of
         // spawning 5 + N + M independent cold timer coroutines.
@@ -282,8 +305,16 @@ class SatelliteSnapshotSources
 // "15" of Android 15, "13" of "13.0.1"; 0 for a release name that starts with no number.
 internal fun androidMajorOf(release: String): Int = release.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
 
-internal fun diagnosticsComputeDispatcher(scope: CoroutineScope): CoroutineDispatcher {
+internal fun diagnosticsComputeDispatcher(
+    scope: CoroutineScope,
+    fallback: CoroutineDispatcher? = null,
+): CoroutineDispatcher {
     val interceptor = scope.coroutineContext[ContinuationInterceptor]
     val isTestDispatcher = interceptor?.javaClass?.name?.startsWith("kotlinx.coroutines.test.") == true
-    return if (isTestDispatcher && interceptor is CoroutineDispatcher) interceptor else Dispatchers.Default
+    return when {
+        isTestDispatcher && interceptor is CoroutineDispatcher -> interceptor
+        fallback != null -> fallback
+        interceptor is CoroutineDispatcher -> interceptor
+        else -> error("Expected an injected CoroutineDispatcher")
+    }
 }

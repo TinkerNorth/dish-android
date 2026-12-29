@@ -17,7 +17,7 @@ import com.tinkernorth.dish.composer.PlaySoundActionState
 import com.tinkernorth.dish.composer.playPillStatusFor
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
-import com.tinkernorth.dish.source.screen.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerPhase
 import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
 import com.tinkernorth.dish.ui.tv.TvMenuKeyAction
 import com.tinkernorth.dish.ui.tv.TvPlayKeyAction

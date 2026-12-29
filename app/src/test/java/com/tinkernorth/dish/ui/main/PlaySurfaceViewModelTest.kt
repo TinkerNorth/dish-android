@@ -8,18 +8,19 @@ import com.tinkernorth.dish.composer.PlayHudLabels
 import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlayEvent
 import com.tinkernorth.dish.composer.PlayOverlayFrame
+import com.tinkernorth.dish.core.model.PanelFacts
 import com.tinkernorth.dish.core.model.PlayControlMode
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.screen.PcScreenStore
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.source.store.GlobalStreamSettingsStore
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import com.tinkernorth.dish.source.store.PerGameStreamSettingsStore
 import com.tinkernorth.dish.source.store.PlayControlModeStore
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import com.tinkernorth.dish.source.store.PlayTelemetryPreferenceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.StreamQuickSettingsStore
@@ -58,9 +59,7 @@ class PlaySurfaceViewModelTest {
 
     private fun buildVm(isTelevision: Boolean = false): PlaySurfaceViewModel {
         val (ctx, _) = mapBackedPrefs()
-        val panelFacts =
-            com.tinkernorth.dish.source.screen
-                .PanelFacts(1920, 1080, 60, hdr10 = false)
+        val panelFacts = PanelFacts(1920, 1080, 60, hdr10 = false)
         val deviceSource =
             mockk<com.tinkernorth.dish.source.screen.ViewerDeviceSource>(relaxed = true) {
                 every { panelState } returns MutableStateFlow(panelFacts)

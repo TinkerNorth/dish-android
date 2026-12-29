@@ -4,6 +4,12 @@ package com.tinkernorth.dish.composer
 
 import android.content.pm.ServiceInfo
 import android.os.Build
+import com.tinkernorth.dish.runtime.FOREGROUND_TYPE_MEDIA_PLAYBACK
+import com.tinkernorth.dish.runtime.FOREGROUND_TYPE_NONE
+import com.tinkernorth.dish.runtime.ForegroundMode
+import com.tinkernorth.dish.runtime.foregroundModesFor
+import com.tinkernorth.dish.runtime.foregroundServiceTypes
+import com.tinkernorth.dish.runtime.foregroundServiceTypesForThisApi
 import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.MicCaptureTarget
 import org.junit.Assert.assertEquals

@@ -274,17 +274,17 @@ class MainViewModelTest {
     fun `bindSlot delegates to hub with the slot's remembered type`() {
         every { hub.satTypes } returns
             kotlinx.coroutines.flow.MutableStateFlow(
-                mapOf(("s:1" to "slot-X") to com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION),
+                mapOf(("s:1" to "slot-X") to com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION),
             )
         vm.bindSlot(slotId = "slot-X", connectionId = "s:1")
-        verify { hub.bind("slot-X", "s:1", com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION) }
+        verify { hub.bind("slot-X", "s:1", com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION) }
     }
 
     @Test
     fun `bindSlot falls back to Xbox only when no choice was ever made`() {
         every { hub.satTypes } returns kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
         vm.bindSlot(slotId = "slot-X", connectionId = "s:1")
-        verify { hub.bind("slot-X", "s:1", com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX) }
+        verify { hub.bind("slot-X", "s:1", com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX) }
     }
 
     @Test
@@ -498,13 +498,13 @@ class MainViewModelTest {
         runTest(dispatcher) {
             bindToKind(
                 ConnectionKind.SATELLITE,
-                mapOf(VIRTUAL_SLOT_ID to com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE),
+                mapOf(VIRTUAL_SLOT_ID to com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE),
             )
             assertEquals(GamepadSkin.DualSense, vm.gamepadSkinFor(VIRTUAL_SLOT_ID))
 
             bindToKind(
                 ConnectionKind.SATELLITE,
-                mapOf(VIRTUAL_SLOT_ID to com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX),
+                mapOf(VIRTUAL_SLOT_ID to com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX),
             )
             assertEquals(GamepadSkin.Xbox360, vm.gamepadSkinFor(VIRTUAL_SLOT_ID))
         }
@@ -1134,7 +1134,7 @@ class MainViewModelTest {
             val executor = Executors.newSingleThreadExecutor()
             try {
                 val nonTestScope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
-                assertEquals(Dispatchers.Default, resolveComputeDispatcher(nonTestScope))
+                assertEquals(Dispatchers.Default, resolveComputeDispatcher(nonTestScope, Dispatchers.Default))
             } finally {
                 executor.shutdown()
             }

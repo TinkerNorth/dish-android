@@ -7,21 +7,13 @@ import androidx.lifecycle.Lifecycle
 import com.tinkernorth.dish.bench.HotPathBenchController
 import com.tinkernorth.dish.composer.AwayMeter
 import com.tinkernorth.dish.composer.CatalogPrewarmer
-import com.tinkernorth.dish.composer.CrashReportingController
 import com.tinkernorth.dish.composer.DiagnosticsLogRecorder
 import com.tinkernorth.dish.composer.HostCapabilitiesProbe
 import com.tinkernorth.dish.composer.IdleStopController
 import com.tinkernorth.dish.composer.LinkHistoryRecorder
 import com.tinkernorth.dish.composer.MoonlightBindingRestoreController
-import com.tinkernorth.dish.composer.MoonlightSessionController
-import com.tinkernorth.dish.composer.ScreenSoundFocus
 import com.tinkernorth.dish.composer.SlotTopologyController
-import com.tinkernorth.dish.composer.SoundAloneCoordinator
-import com.tinkernorth.dish.composer.StreamingActions
-import com.tinkernorth.dish.composer.StreamingLifecycle
-import com.tinkernorth.dish.composer.StreamingServiceController
 import com.tinkernorth.dish.composer.TrackpadPickGateway
-import com.tinkernorth.dish.composer.WakeStateController
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.BluetoothGamepadBridge
 import com.tinkernorth.dish.hotpath.input.FeedbackBridge
@@ -32,6 +24,14 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.PhysicalSlotBindingObserver
 import com.tinkernorth.dish.hotpath.input.RumbleBridge
 import com.tinkernorth.dish.hotpath.input.RumbleRouter
+import com.tinkernorth.dish.runtime.CrashReportingController
+import com.tinkernorth.dish.runtime.MoonlightSessionController
+import com.tinkernorth.dish.runtime.ScreenSoundFocus
+import com.tinkernorth.dish.runtime.SoundAloneCoordinator
+import com.tinkernorth.dish.runtime.StreamingActions
+import com.tinkernorth.dish.runtime.StreamingLifecycle
+import com.tinkernorth.dish.runtime.StreamingServiceController
+import com.tinkernorth.dish.runtime.WakeStateController
 import com.tinkernorth.dish.source.audio.MicEngine
 import com.tinkernorth.dish.source.audio.PadAudioRouteResolver
 import com.tinkernorth.dish.source.audio.SpeakerEngine
@@ -166,7 +166,7 @@ class SessionObserversInitializer
     @Inject
     constructor(
         private val connectionForegroundObserver: ConnectionForegroundObserver,
-        private val foregroundDiscoveryCoordinator: com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator,
+        private val foregroundDiscoveryCoordinator: com.tinkernorth.dish.runtime.ForegroundDiscoveryCoordinator,
         private val slotTopologyController: SlotTopologyController,
         private val moonlightSessionController: MoonlightSessionController,
         private val moonlightBindingRestoreController: MoonlightBindingRestoreController,

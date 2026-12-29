@@ -3,13 +3,13 @@
 
 package com.tinkernorth.dish.ui.main
 
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

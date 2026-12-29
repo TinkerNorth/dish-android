@@ -4,10 +4,10 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.CatalogDto
+import com.tinkernorth.dish.core.model.MoonlightHostFacts
 import com.tinkernorth.dish.core.model.ServerBackendDto
 import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
 import com.tinkernorth.dish.core.model.ServerControllerAudioDto
-import com.tinkernorth.dish.source.store.MoonlightHostFacts
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject

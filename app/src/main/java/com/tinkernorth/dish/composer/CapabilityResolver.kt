@@ -7,8 +7,8 @@ import com.tinkernorth.dish.core.model.CatalogFeatureDto
 import com.tinkernorth.dish.core.model.CatalogTypeDto
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_DS4
 import com.tinkernorth.dish.core.net.ControllerDescriptor
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_DS4
 
 // Reducer: pure layer math. The composer reads live state once and hands the four layers in here.
 // Whatever the pad can do, the host is told about: there is no user switch behind these.

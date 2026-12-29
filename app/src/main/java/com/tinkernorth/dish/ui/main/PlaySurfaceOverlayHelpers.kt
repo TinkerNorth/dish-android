@@ -14,8 +14,8 @@ import com.tinkernorth.dish.composer.PlayAppCloseState
 import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlaySoundActionState
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
 private const val TABLET_MIN_SW_DP = 600
 

@@ -5,6 +5,7 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.testing.composerTest
 import com.tinkernorth.dish.architecture.testing.probe
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.moonlight.CAP_RGB_LED

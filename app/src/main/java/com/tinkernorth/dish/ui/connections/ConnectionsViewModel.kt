@@ -16,8 +16,10 @@ import com.tinkernorth.dish.composer.HostTelemetryStore
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DiscoverySource
+import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_MOUSE
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.isSatelliteBackendUnavailable
 import com.tinkernorth.dish.core.net.HostProtocolKind
@@ -26,7 +28,6 @@ import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
 import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -105,15 +106,34 @@ class ConnectionsHostSources
 
 @HiltViewModel
 class ConnectionsViewModel
-    @Inject
-    constructor(
+    internal constructor(
         @ApplicationContext private val context: Context,
         private val hub: ConnectionCoordinator,
         private val hosts: ConnectionsHostSources,
         gamepadRegistry: PhysicalGamepadRegistry,
         mouseSurfaceStore: MouseSurfaceStore,
         private val capabilityComposer: CapabilityComposer,
+        defaultDispatcher: CoroutineDispatcher? = null,
     ) : ViewModel() {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            hub: ConnectionCoordinator,
+            hosts: ConnectionsHostSources,
+            gamepadRegistry: PhysicalGamepadRegistry,
+            mouseSurfaceStore: MouseSurfaceStore,
+            capabilityComposer: CapabilityComposer,
+            dispatchers: DishDispatchers,
+        ) : this(
+            context = context,
+            hub = hub,
+            hosts = hosts,
+            gamepadRegistry = gamepadRegistry,
+            mouseSurfaceStore = mouseSurfaceStore,
+            capabilityComposer = capabilityComposer,
+            defaultDispatcher = dispatchers.default,
+        )
+
         private val satellite: SatelliteConnectionManager get() = hosts.satellite
         private val moonlight: MoonlightConnectionManager get() = hosts.moonlight
         private val store: ConnectionStore get() = hosts.store
@@ -121,7 +141,7 @@ class ConnectionsViewModel
         private val hostTelemetry: HostTelemetryStore get() = hosts.hostTelemetry
 
         private val defaultVirtualName: String = context.getString(R.string.default_virtual_controller_name)
-        private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope)
+        private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope, defaultDispatcher)
         private val isTelevision: Boolean = runCatching { context.isTelevision() }.getOrDefault(false)
 
         private data class SatBtSlice(

@@ -6,7 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.tinkernorth.dish.core.model.GamepadSkin
-import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.core.model.TrackpadPick
 import com.tinkernorth.dish.ui.kit.DishCapabilityGlyphUi
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
 import com.tinkernorth.dish.ui.kit.DishList

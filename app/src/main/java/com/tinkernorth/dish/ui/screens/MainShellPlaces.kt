@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
@@ -364,11 +364,11 @@ private fun SettingsPlaceHost(
 internal fun resolveBindingMenuForSlot(
     context: Context,
     mainVm: MainViewModel,
-    hostFeatures: SatelliteHostFeaturesStore,
+    hostFeatures: Map<String, HostFeatureSet>,
     slotId: String,
 ): DishList<DishCardMenuItem> {
     val row = mainVm.rowFor(slotId) ?: return emptyDishList()
-    val features = row.slot.boundConnectionId?.let { hostFeatures.state.value[it] }
+    val features = row.slot.boundConnectionId?.let { hostFeatures[it] }
     return resolveBindingCardMenuItems(context, row, features)
 }
 

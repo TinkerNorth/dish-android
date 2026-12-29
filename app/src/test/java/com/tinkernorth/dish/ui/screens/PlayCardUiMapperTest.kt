@@ -18,6 +18,7 @@ import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.HostSoundStrategy
 import com.tinkernorth.dish.core.model.MediaCipher
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
@@ -30,9 +31,8 @@ import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamTelemetry
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.Viewing
 import com.tinkernorth.dish.core.net.SATELLITE_VERSION_FOR_SCREEN
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.Viewing
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishTone

@@ -13,8 +13,10 @@ import com.tinkernorth.dish.core.model.AudioStreamOverride
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.InputControlMode
+import com.tinkernorth.dish.core.model.PanelFacts
 import com.tinkernorth.dish.core.model.PlayControlMode
 import com.tinkernorth.dish.core.model.PlayControlPreferences
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.StreamAudioChannelsPreference
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
@@ -23,9 +25,7 @@ import com.tinkernorth.dish.core.model.VideoStreamOverride
 import com.tinkernorth.dish.core.model.mergeStreamDomainOverrides
 import com.tinkernorth.dish.core.model.toVideoConfig
 import com.tinkernorth.dish.core.net.ScreenAnswer
-import com.tinkernorth.dish.source.screen.PanelFacts
 import com.tinkernorth.dish.source.screen.formatPanelAutoSummary
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.emptyDishList

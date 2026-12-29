@@ -7,6 +7,7 @@ import android.view.Surface
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.CurrentApp
+import com.tinkernorth.dish.core.model.DecoderFacts
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
@@ -15,10 +16,13 @@ import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.HostSoundStrategy
 import com.tinkernorth.dish.core.model.MediaCipher
+import com.tinkernorth.dish.core.model.PanelFacts
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
@@ -27,7 +31,11 @@ import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerLink
+import com.tinkernorth.dish.core.model.ViewerNumbers
+import com.tinkernorth.dish.core.model.ViewerPhase
 import com.tinkernorth.dish.core.model.ViewerSalt
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.repository.RememberedScreenGrant
 import com.tinkernorth.dish.repository.RememberedScreenGrantRepository

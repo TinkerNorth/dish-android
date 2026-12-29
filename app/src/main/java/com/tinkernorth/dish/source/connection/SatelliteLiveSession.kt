@@ -8,8 +8,8 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.SessionResponse
 import com.tinkernorth.dish.core.model.SessionViewDto
 import com.tinkernorth.dish.core.net.ControllerDescriptor
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import kotlinx.serialization.json.Json
 
 // A connection that can be spoken to over REST right now: its UDP tuple is up and

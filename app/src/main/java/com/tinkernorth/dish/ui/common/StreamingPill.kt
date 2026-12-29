@@ -6,7 +6,7 @@ package com.tinkernorth.dish.ui.common
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.PlayState
-import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.system.TileSupport
 
 internal enum class StreamingHint { KEEP_APP_OPEN, LEAVING_PAUSES, GO_HOME_TO_FLOAT, KEEPS_PLAYING, DIRECT_KEEPS_PLAYING }

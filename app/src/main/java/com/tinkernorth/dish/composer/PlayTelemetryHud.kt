@@ -5,6 +5,8 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS_51
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS_71
 import com.tinkernorth.dish.core.model.ScreenPlace
@@ -12,9 +14,7 @@ import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ViewerStatus
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
+import com.tinkernorth.dish.core.model.ViewerStatus
 import java.util.Locale
 import kotlin.math.roundToLong
 

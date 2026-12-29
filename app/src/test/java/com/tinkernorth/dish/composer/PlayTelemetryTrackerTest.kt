@@ -4,6 +4,8 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenSound
@@ -11,12 +13,10 @@ import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ViewerNumbers
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.ViewerStatus
-import com.tinkernorth.dish.source.screen.Viewing
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
+import com.tinkernorth.dish.core.model.ViewerNumbers
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
+import com.tinkernorth.dish.core.model.Viewing
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

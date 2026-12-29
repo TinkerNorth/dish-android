@@ -5,6 +5,7 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.ChromaSubsampling
 import com.tinkernorth.dish.core.model.EndReason
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.STREAM_BITRATE_AUTO_MBPS
 import com.tinkernorth.dish.core.model.StreamAudioChannelsPreference
 import com.tinkernorth.dish.core.model.StreamCodecPreference
@@ -15,7 +16,11 @@ import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamResolutionPreset
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerNumbers
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.model.clampStreamBitrateMbps
+import com.tinkernorth.dish.core.model.nextPlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.streamAudioChannelsPreferenceOf
 import com.tinkernorth.dish.core.model.streamCodecPreferenceOf
 import com.tinkernorth.dish.core.model.streamFramePacingOf
@@ -24,11 +29,6 @@ import com.tinkernorth.dish.core.model.streamResolutionPresetOf
 import com.tinkernorth.dish.core.net.buildWakeOnLanPacket
 import com.tinkernorth.dish.core.net.directedBroadcastForIpv4
 import com.tinkernorth.dish.core.net.normalizeMacAddress
-import com.tinkernorth.dish.source.screen.ViewerNumbers
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.ViewerStatus
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
-import com.tinkernorth.dish.source.store.nextPlayTelemetryHudMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

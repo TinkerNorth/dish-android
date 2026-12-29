@@ -3,10 +3,10 @@
 package com.tinkernorth.dish.core.net
 
 import android.util.Log
+import com.tinkernorth.dish.core.net.Unpinned
+import com.tinkernorth.dish.core.net.sha256FingerprintHex
 import com.tinkernorth.dish.repository.SatellitePinRepository
-import com.tinkernorth.dish.repository.Unpinned
 import com.tinkernorth.dish.repository.mapBackedPrefs
-import com.tinkernorth.dish.repository.sha256FingerprintHex
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic

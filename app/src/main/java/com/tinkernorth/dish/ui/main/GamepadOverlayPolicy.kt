@@ -7,7 +7,7 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_OFF
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_OFF
 
 // Whether the phone IMU should be running for the on-screen pad. Motion carries to a
 // Satellite (always) and to a Moonlight host (the connection drops samples until

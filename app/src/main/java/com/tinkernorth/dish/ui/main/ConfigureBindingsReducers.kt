@@ -3,8 +3,8 @@
 
 package com.tinkernorth.dish.ui.main
 
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.CatalogTypeDto
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 

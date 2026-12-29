@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import com.tinkernorth.dish.core.model.PerGameSettingsKey
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.StreamResolutionPreset
@@ -12,7 +13,6 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightEvent
 import com.tinkernorth.dish.core.net.moonlight.MoonlightLaunchOptions
 import com.tinkernorth.dish.core.net.moonlight.decodeMoonlightEvent
 import com.tinkernorth.dish.core.net.moonlight.resume
-import com.tinkernorth.dish.source.store.PerGameSettingsKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

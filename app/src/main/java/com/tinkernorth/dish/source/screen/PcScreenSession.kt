@@ -19,8 +19,11 @@ import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.PLACE_SELF
+import com.tinkernorth.dish.core.model.PcScreen
+import com.tinkernorth.dish.core.model.RememberedScreenApps
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenGrant
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenWriteDto
@@ -30,10 +33,12 @@ import com.tinkernorth.dish.core.model.StreamPatchResult
 import com.tinkernorth.dish.core.model.StreamSessionModePreference
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.ViewerDto
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
+import com.tinkernorth.dish.core.model.Viewing
+import com.tinkernorth.dish.core.model.toRememberedScreenApp
 import com.tinkernorth.dish.core.model.toWireQuickSettings
 import com.tinkernorth.dish.core.net.ScreenAnswer
-import com.tinkernorth.dish.repository.RememberedScreenApps
-import com.tinkernorth.dish.repository.toRememberedScreenApp
 import com.tinkernorth.dish.source.store.ScreenAccess
 import com.tinkernorth.dish.source.store.ScreenNotice
 import kotlinx.coroutines.delay
@@ -45,43 +50,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.util.concurrent.atomic.AtomicReference
-
-/** What became of one thing a person asked of a PC's screen. */
-enum class ScreenResult {
-    DONE,
-    NOT_GRANTED,
-    UNKNOWN_APP,
-    UNKNOWN_TARGET,
-    UNREACHABLE,
-    REFUSED,
-
-    // This device has no hardware decoder for either codec, so no picture can land here.
-    NO_DECODER,
-
-    // The PC can make no picture or sound that this device can play.
-    NOTHING_PLAYABLE,
-
-    // The viewer's socket could not be bound, or its stream could not be opened.
-    NO_VIEWER,
-
-    // Protocol v8: host virtual display cap reached (409 VIRTUAL_DISPLAY_LIMIT_REACHED).
-    VIRTUAL_DISPLAY_LIMIT_REACHED,
-
-    // Protocol v8: another viewer raced to start a stream (409 SESSION_STARTED_BY_OTHER).
-    SESSION_STARTED_BY_OTHER,
-
-    // Protocol v8: virtual display driver is outdated (503 VIRTUAL_DISPLAY_DRIVER_OUTDATED).
-    VIRTUAL_DISPLAY_DRIVER_OUTDATED,
-
-    // Protocol v8: non-admin requested takeover (403 TAKEOVER_REQUIRES_ADMIN).
-    TAKEOVER_REQUIRES_ADMIN,
-
-    // Protocol v8: admin-only action rejected (403 FORBIDDEN).
-    FORBIDDEN,
-
-    // Protocol v8: host encoder / virtual display driver capacity exhausted (503).
-    ENCODER_CAPACITY_EXHAUSTED,
-}
 
 /**
  * One PC's screen for as long as its session holds the grant: every read and write of the state in

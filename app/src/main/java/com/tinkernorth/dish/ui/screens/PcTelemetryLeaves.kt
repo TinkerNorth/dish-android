@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.StreamVideo
-import com.tinkernorth.dish.source.screen.ViewerStatus
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.PcLiveDetailTelemetry
 import com.tinkernorth.dish.ui.connections.PcSessionTelemetry

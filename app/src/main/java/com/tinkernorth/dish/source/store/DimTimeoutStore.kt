@@ -7,24 +7,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.DimTimeout
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/**
- * Configurable OLED low-power dim inactivity timeout (D-72).
- * `NEVER` disables automatic dimming while preserving manual `Dim` from the session bar.
- */
-enum class DimTimeout(
-    val wireKey: String,
-    val delayMs: Long?,
-) {
-    SEC_15("15s", 15_000L),
-    SEC_30("30s", 30_000L),
-    MIN_1("1m", 60_000L),
-    MIN_2("2m", 120_000L),
-    NEVER("never", null),
-}
 
 @Singleton
 class DimTimeoutStore

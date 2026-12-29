@@ -8,12 +8,12 @@ import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
 import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.InputControlMode
+import com.tinkernorth.dish.core.model.PcScreen
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.source.screen.MultiStreamCreateOutcome
-import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.PcScreenStore
-import com.tinkernorth.dish.source.screen.ScreenResult
 import kotlinx.coroutines.flow.StateFlow
 
 data class MultiStreamCreateCall(

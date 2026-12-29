@@ -31,11 +31,11 @@ import com.tinkernorth.dish.composer.playOverlayAutoHidePaused
 import com.tinkernorth.dish.composer.playOverlaySpecFor
 import com.tinkernorth.dish.composer.playPillStatusFor
 import com.tinkernorth.dish.composer.shouldShowPlaySummonHandle
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
-import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.ui.screens.inputPolicyLabelRes
 import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
 import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
@@ -329,7 +329,7 @@ internal class PlaySurfaceCommandBarBinder(
             layer = currentLayer,
             screen = snapshot.screen,
             hostFeatures = snapshot.features,
-            telemetryEnabled = snapshot.telemetryMode != com.tinkernorth.dish.source.store.PlayTelemetryHudMode.OFF,
+            telemetryEnabled = snapshot.telemetryMode != com.tinkernorth.dish.core.model.PlayTelemetryHudMode.OFF,
             isTelevision = isTelevision,
             telemetryMode = snapshot.telemetryMode,
             useAudioStreamPopup = true,

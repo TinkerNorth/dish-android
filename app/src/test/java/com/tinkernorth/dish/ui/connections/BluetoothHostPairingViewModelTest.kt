@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.connections
 
 import android.os.Build
 import com.tinkernorth.dish.core.input.GamepadProfile
+import com.tinkernorth.dish.core.model.ScannedBluetoothDevice
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.system.BluetoothAdapterState
@@ -207,7 +208,7 @@ class BluetoothHostPairingViewModelTest {
             vm.continueToHostPairing()
             runCurrent()
 
-            val bonded = BluetoothDeviceScanner.Device(mac = "AA:BB:CC:DD:EE:FF", name = "Living Room PC", bonded = true)
+            val bonded = ScannedBluetoothDevice(mac = "AA:BB:CC:DD:EE:FF", name = "Living Room PC", bonded = true)
             vm.onDeviceClicked(bonded)
             runCurrent()
 
@@ -363,7 +364,7 @@ class BluetoothHostPairingViewModelTest {
             vm.continueToHostPairing()
             runCurrent()
 
-            val bonded = BluetoothDeviceScanner.Device(mac = "AA:BB:CC:DD:EE:FF", name = "Living Room PC", bonded = true)
+            val bonded = ScannedBluetoothDevice(mac = "AA:BB:CC:DD:EE:FF", name = "Living Room PC", bonded = true)
             vm.onDeviceClicked(bonded)
             runCurrent()
             assertEquals("Living Room PC", vm.ui.value.connectingHostName)
@@ -394,7 +395,7 @@ class BluetoothHostPairingViewModelTest {
             vm.continueToHostPairing()
             runCurrent()
 
-            val bonded = BluetoothDeviceScanner.Device(mac = "AA:BB:CC:DD:EE:FF", name = "Desk PC", bonded = true)
+            val bonded = ScannedBluetoothDevice(mac = "AA:BB:CC:DD:EE:FF", name = "Desk PC", bonded = true)
             vm.onDeviceClicked(bonded)
             runCurrent()
             assertEquals("Desk PC", vm.ui.value.connectingHostName)
@@ -442,7 +443,7 @@ class BluetoothHostPairingViewModelTest {
             vm.continueToHostPairing()
             runCurrent()
 
-            val unbonded = BluetoothDeviceScanner.Device(mac = "11:22:33:44:55:66", name = "Steam Deck", bonded = false)
+            val unbonded = ScannedBluetoothDevice(mac = "11:22:33:44:55:66", name = "Steam Deck", bonded = false)
             vm.onDeviceClicked(unbonded)
             runCurrent()
 
@@ -471,7 +472,7 @@ class BluetoothHostPairingViewModelTest {
             vm.continueToHostPairing()
             runCurrent()
 
-            val unbonded = BluetoothDeviceScanner.Device(mac = "11:22:33:44:55:66", name = "TV", bonded = false)
+            val unbonded = ScannedBluetoothDevice(mac = "11:22:33:44:55:66", name = "TV", bonded = false)
             vm.onDeviceClicked(unbonded)
             runCurrent()
 
@@ -489,7 +490,7 @@ class BluetoothHostPairingViewModelTest {
             vm.continueToHostPairing()
             runCurrent()
 
-            val unbonded = BluetoothDeviceScanner.Device(mac = "11:22:33:44:55:66", name = "Console", bonded = false)
+            val unbonded = ScannedBluetoothDevice(mac = "11:22:33:44:55:66", name = "Console", bonded = false)
             vm.onDeviceClicked(unbonded)
             runCurrent()
 
@@ -513,7 +514,7 @@ class BluetoothHostPairingViewModelTest {
             vm.continueToHostPairing()
             runCurrent()
 
-            val bonded = BluetoothDeviceScanner.Device(mac = "AA:BB:CC:DD:EE:FF", name = "Desk PC", bonded = true)
+            val bonded = ScannedBluetoothDevice(mac = "AA:BB:CC:DD:EE:FF", name = "Desk PC", bonded = true)
             vm.onDeviceClicked(bonded)
             runCurrent()
             assertEquals("Desk PC", vm.ui.value.connectingHostName)

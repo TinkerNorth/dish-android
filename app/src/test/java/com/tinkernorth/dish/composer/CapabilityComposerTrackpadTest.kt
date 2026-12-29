@@ -4,10 +4,12 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.testing.composerTest
 import com.tinkernorth.dish.architecture.testing.probe
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_DS4
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_OFF
-import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_DS4
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_MOUSE
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_OFF
+import com.tinkernorth.dish.core.model.TrackpadPick
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope

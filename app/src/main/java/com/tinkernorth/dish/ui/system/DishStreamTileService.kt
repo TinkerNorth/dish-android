@@ -23,14 +23,15 @@ import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.composer.StreamTileModel
 import com.tinkernorth.dish.composer.StreamTilePhase
-import com.tinkernorth.dish.composer.StreamingStop
 import com.tinkernorth.dish.composer.micTileModelFor
 import com.tinkernorth.dish.composer.streamTileModelFor
+import com.tinkernorth.dish.di.MainDispatcher
+import com.tinkernorth.dish.runtime.StreamingStop
 import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
@@ -53,13 +54,17 @@ class DishStreamTileService : TileService() {
 
     @Inject lateinit var streamingStop: StreamingStop
 
+    @Inject
+    @MainDispatcher
+    lateinit var mainDispatcher: CoroutineDispatcher
+
     private var listeningScope: CoroutineScope? = null
 
     override fun onStartListening() {
         super.onStartListening()
         renderModel(currentModel())
         listeningScope?.cancel()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
         listeningScope = scope
         scope.launch {
             combine(play.state, hub.bindings, hub.connections, ::streamTileModelFor)

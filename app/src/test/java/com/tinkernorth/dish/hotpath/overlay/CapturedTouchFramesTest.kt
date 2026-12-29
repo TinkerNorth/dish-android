@@ -5,6 +5,7 @@ package com.tinkernorth.dish.hotpath.overlay
 
 import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
 import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
+import com.tinkernorth.dish.core.model.TouchpadReport
 import com.tinkernorth.dish.hotpath.input.CapturedSurfaceTable
 import com.tinkernorth.dish.hotpath.input.CapturedTouchpadEvent
 import com.tinkernorth.dish.hotpath.input.EVERY_POINTER_LIFTING
@@ -13,7 +14,6 @@ import com.tinkernorth.dish.hotpath.input.TRACKING_ID_MASK
 import com.tinkernorth.dish.hotpath.input.capturedSurfaceTableOf
 import com.tinkernorth.dish.hotpath.input.normalize
 import com.tinkernorth.dish.source.connection.TelemetrySink
-import com.tinkernorth.dish.source.connection.TouchpadReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

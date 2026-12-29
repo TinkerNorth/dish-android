@@ -16,12 +16,13 @@ import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.MicTileModel
 import com.tinkernorth.dish.composer.MicTilePhase
 import com.tinkernorth.dish.composer.micTileModelFor
+import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,13 +42,17 @@ class DishMicTileService : TileService() {
 
     @Inject lateinit var micIndicator: MicIndicatorCoordinator
 
+    @Inject
+    @MainDispatcher
+    lateinit var mainDispatcher: CoroutineDispatcher
+
     private var listeningScope: CoroutineScope? = null
 
     override fun onStartListening() {
         super.onStartListening()
         renderModel(currentModel())
         listeningScope?.cancel()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
         listeningScope = scope
         scope.launch {
             micCapture.state

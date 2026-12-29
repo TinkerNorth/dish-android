@@ -16,12 +16,13 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.controllerdb.sha256Hex
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.notification.DishNotifications
@@ -29,8 +30,8 @@ import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,7 +83,27 @@ class UsbGamepadManager
         private val scope: CoroutineScope,
         private val native: PhysicalInputNative,
         private val stores: UsbGamepadStores,
+        @param:MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     ) {
+        internal constructor(
+            context: Context,
+            registry: PhysicalGamepadRegistry,
+            connectionHubProvider: Provider<ConnectionCoordinator>,
+            notifications: DishNotifications,
+            scope: CoroutineScope,
+            native: PhysicalInputNative,
+            stores: UsbGamepadStores,
+        ) : this(
+            context = context,
+            registry = registry,
+            connectionHubProvider = connectionHubProvider,
+            notifications = notifications,
+            scope = scope,
+            native = native,
+            stores = stores,
+            mainDispatcher = scope.coroutineContext[kotlin.coroutines.ContinuationInterceptor] as CoroutineDispatcher,
+        )
+
         private val pathPrefs: UsbPathPreferenceStore get() = stores.pathPrefs
         private val defaultPath: UsbDefaultPathStore get() = stores.defaultPath
         private val descriptors: UsbDescriptorStore get() = stores.descriptors
@@ -110,6 +131,7 @@ class UsbGamepadManager
         private val receiverTracker =
             UsbReceiverSlotTracker(
                 scope = scope,
+                mainDispatcher = mainDispatcher,
                 native = native,
                 registry = registry,
                 connectionHubProvider = connectionHubProvider,
@@ -145,9 +167,9 @@ class UsbGamepadManager
         }
 
         private suspend fun dispatchSyncFromRegistry(devices: Map<Int, PhysicalGamepadRegistry.Device>) =
-            withContext(Dispatchers.Main) { syncFromRegistry(devices) }
+            withContext(mainDispatcher) { syncFromRegistry(devices) }
 
-        private suspend fun reconsiderOnMain() = withContext(Dispatchers.Main) { reconsiderUnclaimed() }
+        private suspend fun reconsiderOnMain() = withContext(mainDispatcher) { reconsiderUnclaimed() }
 
         // The served rows or default-USB preferences changed: re-evaluate every unclaimed pad
         // without a per-model override. Main thread only.
@@ -419,7 +441,7 @@ class UsbGamepadManager
             timeouts[key] =
                 scope.launch {
                     delay(TRANSITION_TIMEOUT_MS)
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         timeouts.remove(key)
                         applyEvent(key, UsbEvent.Timeout)
                     }
@@ -619,7 +641,7 @@ class UsbGamepadManager
             val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
             val flags = usbPermissionIntentFlags(Build.VERSION.SDK_INT)
             val pending = PendingIntent.getBroadcast(context, device.deviceId, intent, flags)
-            scope.launch(Dispatchers.Main) { usbManager?.requestPermission(device, pending) }
+            scope.launch(mainDispatcher) { usbManager?.requestPermission(device, pending) }
         }
 
         private fun UsbController.withCapturedBinding(frameworkId: Int?): UsbController {

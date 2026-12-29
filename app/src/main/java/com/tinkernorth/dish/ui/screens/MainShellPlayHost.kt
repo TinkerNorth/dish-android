@@ -16,9 +16,8 @@ import com.tinkernorth.dish.composer.activeLocalEndingFor
 import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.repository.RememberedScreenApp
-import com.tinkernorth.dish.repository.toScreenApp
-import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.core.model.RememberedScreenApp
+import com.tinkernorth.dish.core.model.toScreenApp
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishList
@@ -46,7 +45,7 @@ internal fun PlayPendingReconcilerLeaf(sources: MainShellComposeSources) {
     val hasPending by hasPendingFlow.collectAsStateWithLifecycle(initialValue = initialHasPending)
     LaunchedEffect(hasPending, playSheets, screenController) {
         if (!hasPending) return@LaunchedEffect
-        reconcilePendingPlaysStream(sources, playSheets, screenController)
+        reconcilePendingPlaysStream(sources, playSheets)
     }
 }
 
@@ -264,7 +263,7 @@ private fun rememberPcScreenAndSoundInput(
     val hostFeatures by sources.hostFeatures.state.collectAsStateWithLifecycle()
     val playState by playSheets.state.collectAsStateWithLifecycle()
     val showOnPickerOpen = animatedConnectionId != null && playState.showOnPickerConnectionId == animatedConnectionId
-    val (searchingTvs, castTargets) = rememberCastTargetsWhilePickerOpen(screenController, animatedConnectionId, showOnPickerOpen)
+    val (searchingTvs, castTargets) = rememberCastTargetsWhilePickerOpen(sources, animatedConnectionId, showOnPickerOpen)
     val satRow = remember(connUi, animatedConnectionId) { knownSatelliteRowForPlay(animatedConnectionId, connUi) }
     val isTv = sources.hostServices.isTelevision
     return remember(
@@ -301,16 +300,16 @@ private fun rememberPcScreenAndSoundInput(
 
 @Composable
 private fun rememberCastTargetsWhilePickerOpen(
-    screenController: ScreenController,
+    sources: MainShellComposeSources,
     connectionId: String?,
     pickerOpen: Boolean,
 ): Pair<Boolean, List<CastTarget>> {
     var searching by remember(connectionId, pickerOpen) { mutableStateOf(pickerOpen) }
     var targets by remember(connectionId, pickerOpen) { mutableStateOf<List<CastTarget>>(emptyList()) }
-    LaunchedEffect(connectionId, pickerOpen, screenController) {
+    LaunchedEffect(connectionId, pickerOpen, sources.screenServices) {
         if (!pickerOpen || connectionId == null) return@LaunchedEffect
         searching = true
-        collectCastTargets(screenController, connectionId) { next ->
+        collectCastTargets(sources, connectionId) { next ->
             searching = false
             if (next != null) targets = next
         }

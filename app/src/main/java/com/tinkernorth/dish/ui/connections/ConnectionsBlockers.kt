@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.connections
 import android.content.Context
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.di.DefaultDispatcher
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
@@ -23,7 +24,6 @@ import com.tinkernorth.dish.ui.screens.ConnectionBlockerUi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -184,7 +184,8 @@ private fun isNetworkBlockedState(network: NetworkState): Boolean = networkBanne
  * and stale Bluetooth bonds) for both the in-shell Connections tab and standalone ConnectionsActivity.
  */
 class ConnectionsBlockerFeed
-    internal constructor(
+    @Inject
+    constructor(
         @ApplicationContext private val context: Context,
         private val networkState: NetworkStateObserver,
         private val btAdapterState: com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver,
@@ -193,30 +194,8 @@ class ConnectionsBlockerFeed
         private val btRegistry: BluetoothGamepadRegistry,
         private val store: ConnectionStore,
         scope: CoroutineScope,
-        private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+        @param:DefaultDispatcher private val computeDispatcher: CoroutineDispatcher,
     ) {
-        @Inject
-        constructor(
-            @ApplicationContext context: Context,
-            networkState: NetworkStateObserver,
-            btAdapterState: com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver,
-            btPermissionState: BluetoothPermissionStateObserver,
-            btPermissionBannerStore: BluetoothPermissionBannerStore,
-            btRegistry: BluetoothGamepadRegistry,
-            store: ConnectionStore,
-            scope: CoroutineScope,
-        ) : this(
-            context = context,
-            networkState = networkState,
-            btAdapterState = btAdapterState,
-            btPermissionState = btPermissionState,
-            btPermissionBannerStore = btPermissionBannerStore,
-            btRegistry = btRegistry,
-            store = store,
-            scope = scope,
-            computeDispatcher = Dispatchers.Default,
-        )
-
         private val btInputs: Flow<BtBlockerInputs> =
             combine(
                 btAdapterState.state,

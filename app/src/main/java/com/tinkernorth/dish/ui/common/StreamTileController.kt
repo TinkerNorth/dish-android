@@ -32,14 +32,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
-import com.tinkernorth.dish.composer.EXTRA_FLOAT_TILE
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
-import com.tinkernorth.dish.composer.StreamingService
-import com.tinkernorth.dish.composer.streamingButtonIntent
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.databinding.OverlayStreamTileBinding
+import com.tinkernorth.dish.runtime.EXTRA_FLOAT_TILE
+import com.tinkernorth.dish.runtime.StreamingService
+import com.tinkernorth.dish.runtime.streamingButtonIntent
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.connection.SentInputReader
 import com.tinkernorth.dish.source.connection.hasSentInputSince

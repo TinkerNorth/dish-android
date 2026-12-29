@@ -9,10 +9,12 @@ import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.MultiStreamMeta
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.SeparateScreenReason
@@ -22,8 +24,6 @@ import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.fakes.FakeBindingOrchestrator
 import com.tinkernorth.dish.fakes.FakeScreenControlPort
 import com.tinkernorth.dish.source.screen.MultiStreamCreateOutcome
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ScreenResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher

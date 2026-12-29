@@ -2,6 +2,8 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.model.TouchpadReport
+
 /**
  * Where a slot's outbound telemetry (motion / battery / pad-touch) lands.
  * [SatelliteConnection] streams it over the encrypted UDP session;

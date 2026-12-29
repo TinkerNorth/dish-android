@@ -5,7 +5,7 @@ package com.tinkernorth.dish.hotpath.overlay
 
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.composer.ViewingHere
-import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.Assert.assertEquals
 import org.junit.Test

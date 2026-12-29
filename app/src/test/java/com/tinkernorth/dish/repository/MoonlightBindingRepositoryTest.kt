@@ -3,8 +3,8 @@
 package com.tinkernorth.dish.repository
 
 import android.util.Log
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic

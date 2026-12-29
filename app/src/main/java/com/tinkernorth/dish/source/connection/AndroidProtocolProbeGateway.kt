@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HostProtocolKind
 import com.tinkernorth.dish.core.net.ProbedHostResult
 import com.tinkernorth.dish.core.net.ProtocolHostCandidate
@@ -16,6 +15,7 @@ import com.tinkernorth.dish.core.net.moonlight.parseServerInfo
 import com.tinkernorth.dish.core.net.moonlight.serverInfoHttp
 import com.tinkernorth.dish.core.net.normalizeMacAddress
 import com.tinkernorth.dish.di.IoDispatcher
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightHttpGateway
 import com.tinkernorth.dish.source.store.RememberedMacStore
 import kotlinx.coroutines.CoroutineDispatcher

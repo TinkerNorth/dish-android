@@ -8,33 +8,33 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.effectiveTrackpadPick
 import com.tinkernorth.dish.composer.trackpadPickChoices
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.GlobalFeatureSettings
+import com.tinkernorth.dish.core.model.RemapButton
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.StickDeadzones
+import com.tinkernorth.dish.core.model.TrackpadPick
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
-import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.ButtonRemapStore
 import com.tinkernorth.dish.source.store.ControllerDeadzoneStore
-import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.LastPadSkinStore
 import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.MicEnabledStore
 import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.PadSkinPreferenceStore
 import com.tinkernorth.dish.source.store.PadTitleBarStore
-import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.store.SpeakerEnabledStore
-import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
@@ -124,6 +124,21 @@ class ControllerDetailViewModel
             get() = onScreenPad?.titleBar?.state ?: fallbackTitleBarState
         val micPermissionGranted: StateFlow<Boolean> get() = micPermission.state
         val devices: StateFlow<Map<Int, PhysicalGamepadRegistry.Device>> get() = pads.registry.devices
+
+        /** Current motion toggle value for [slotId] (with store default). */
+        fun currentMotionFor(slotId: String): Boolean = toggles.motion.state.value[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED
+
+        /** Current rumble toggle value for [slotId] (with store default). */
+        fun currentRumbleFor(slotId: String): Boolean = toggles.rumble.state.value[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED
+
+        /** Current light-bar toggle value for [slotId] (with store default). */
+        fun currentLightBarFor(slotId: String): Boolean = toggles.lightBar.state.value[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED
+
+        /** Current mic toggle value for [slotId] (with store default). */
+        fun currentMicFor(slotId: String): Boolean = toggles.mic.state.value[slotId] ?: MicEnabledStore.DEFAULT_ENABLED
+
+        /** Current speaker toggle value for [slotId] (with store default). */
+        fun currentSpeakerFor(slotId: String): Boolean = toggles.speaker.state.value[slotId] ?: SpeakerEnabledStore.DEFAULT_ENABLED
 
         /** Slot-scoped deadzone projection so detail leaves ignore edits to other slots. */
         fun deadzoneFor(slotId: String): Flow<StickDeadzones> =

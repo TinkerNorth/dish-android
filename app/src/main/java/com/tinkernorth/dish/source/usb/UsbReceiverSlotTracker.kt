@@ -7,8 +7,8 @@ import android.util.Log
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -36,6 +36,7 @@ internal interface UsbReceiverSlotHost {
 // synthetic pads as individual controllers link and unlink from the receiver.
 internal class UsbReceiverSlotTracker(
     private val scope: CoroutineScope,
+    private val mainDispatcher: CoroutineDispatcher,
     private val native: PhysicalInputNative,
     private val registry: PhysicalGamepadRegistry,
     private val connectionHubProvider: Provider<ConnectionCoordinator>,
@@ -72,7 +73,7 @@ internal class UsbReceiverSlotTracker(
             scope.launch {
                 while (true) {
                     delay(RECEIVER_LINK_POLL_MS)
-                    withContext(Dispatchers.Main) { receiverSlots.keys.toList().forEach(::followSlotLinksOf) }
+                    withContext(mainDispatcher) { receiverSlots.keys.toList().forEach(::followSlotLinksOf) }
                 }
             }
     }

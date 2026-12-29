@@ -60,7 +60,7 @@ internal fun HomePlaceHost(
         )
     val resolveBindingMenu =
         remember(context, mainVm, sources.hostFeatures) {
-            { slotId: String -> resolveBindingMenuForSlot(context, mainVm, sources.hostFeatures, slotId) }
+            { slotId: String -> resolveBindingMenuForSlot(context, mainVm, sources.hostFeatures.state.value, slotId) }
         }
     HomeScreen(
         ui = homeUi,

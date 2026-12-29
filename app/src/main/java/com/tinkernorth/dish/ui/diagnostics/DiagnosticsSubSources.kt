@@ -4,12 +4,12 @@ package com.tinkernorth.dish.ui.diagnostics
 
 import com.tinkernorth.dish.composer.MicCaptureComposer
 import com.tinkernorth.dish.composer.SpeakerPlayoutComposer
-import com.tinkernorth.dish.composer.WakeStateController
 import com.tinkernorth.dish.core.diagnostics.WriteVerdict
 import com.tinkernorth.dish.core.diagnostics.writeVerdictOf
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
+import com.tinkernorth.dish.runtime.WakeStateController
 import com.tinkernorth.dish.source.audio.PadAudioFacts
 import com.tinkernorth.dish.source.audio.PadAudioFactsStore
 import com.tinkernorth.dish.source.audio.SpeakerEngine
@@ -218,7 +218,7 @@ class LinkSources
             conn: MoonlightConnection,
             state: com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState,
             pads: Map<String, com.tinkernorth.dish.source.connection.moonlight.MoonlightPad>,
-            facts: Map<String, com.tinkernorth.dish.source.store.MoonlightHostFacts>,
+            facts: Map<String, com.tinkernorth.dish.core.model.MoonlightHostFacts>,
         ): MoonlightSnapshot =
             MoonlightSnapshot(
                 state = state,

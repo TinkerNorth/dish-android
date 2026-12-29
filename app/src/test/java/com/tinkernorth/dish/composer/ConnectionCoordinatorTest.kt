@@ -2,8 +2,11 @@
 
 package com.tinkernorth.dish.composer
 
-import android.content.Context
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.fakes.FakeConnectionDetailCopy
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
 import com.tinkernorth.dish.repository.RememberedSatellite
@@ -90,37 +93,13 @@ class ConnectionCoordinatorTest {
         scope = TestScope(StandardTestDispatcher())
     }
 
-    private fun fakeStringContext(): Context {
-        val ctx = mockk<Context>(relaxed = true)
-        every { ctx.getString(com.tinkernorth.dish.R.string.bt_transient_acquiring) } returns
-            "Acquiring HID profile…"
-        every { ctx.getString(com.tinkernorth.dish.R.string.bt_transient_ready_to_pair) } returns
-            "Ready to pair. Find this device on your host"
-        every { ctx.getString(com.tinkernorth.dish.R.string.bt_transient_idle) } returns "Idle"
-        every { ctx.getString(com.tinkernorth.dish.R.string.default_bluetooth_gamepad_label) } returns
-            "Bluetooth gamepad"
-        every {
-            ctx.getString(com.tinkernorth.dish.R.string.bt_row_detail, any<Any>(), any<Any>())
-        } answers {
-            val args = invocation.args[1] as Array<*>
-            "${args[0]} • ${args[1]}"
-        }
-        every {
-            ctx.getString(com.tinkernorth.dish.R.string.discovered_row_detail, any<Any>(), any<Any>())
-        } answers {
-            val args = invocation.args[1] as Array<*>
-            "${args[0]} • UDP ${args[1]}"
-        }
-        return ctx
-    }
-
     private fun buildHub(
         bindingStore: SlotBindingStore = SlotBindingStore(),
         typeStore: ControllerTypeStore = ControllerTypeStore(),
     ): ConnectionCoordinator {
         val composer =
             ConnectionsComposer(
-                context = fakeStringContext(),
+                copy = FakeConnectionDetailCopy(),
                 satellite = satellite,
                 bt = bt,
                 moonlight = moonlight,

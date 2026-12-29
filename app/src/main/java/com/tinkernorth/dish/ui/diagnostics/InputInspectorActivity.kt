@@ -23,6 +23,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.databinding.ActivityInputInspectorBinding
 import com.tinkernorth.dish.databinding.InspectorAudioRowBinding
 import com.tinkernorth.dish.databinding.InspectorTestRowBinding
+import com.tinkernorth.dish.di.DefaultDispatcher
 import com.tinkernorth.dish.source.store.BenchTest
 import com.tinkernorth.dish.source.store.EndedTest
 import com.tinkernorth.dish.source.store.MIC_LED_ON
@@ -34,7 +35,7 @@ import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.diagnostics.InputInspectorViewModel.Companion.TEST_MAGNITUDE
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -48,6 +49,10 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
     @Inject lateinit var physicalInputNative: PhysicalInputNative
 
     @Inject lateinit var json: Json
+
+    @Inject
+    @DefaultDispatcher
+    lateinit var defaultDispatcher: CoroutineDispatcher
 
     private val viewModel: InputInspectorViewModel by viewModels()
     private lateinit var binding: ActivityInputInspectorBinding
@@ -478,7 +483,7 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
         id: Int,
         previousRaw: String?,
     ): PollOutcome =
-        withContext(Dispatchers.Default) {
+        withContext(defaultDispatcher) {
             val rawJson = physicalInputNative.deviceStateJson(id)
             if (rawJson == previousRaw) {
                 PollOutcome.Unchanged

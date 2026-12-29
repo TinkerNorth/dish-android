@@ -5,8 +5,8 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.ViewerStatus
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerStatus
 
 /**
  * Actionable, single-fix streaming diagnostics (D-102). Surfaces plain-language diagnosis with

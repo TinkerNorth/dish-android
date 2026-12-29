@@ -9,6 +9,7 @@ import com.tinkernorth.dish.core.model.CatalogDto
 import com.tinkernorth.dish.core.model.CatalogFeatureDto
 import com.tinkernorth.dish.core.model.CatalogTypeDto
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_DS4
 import javax.inject.Inject
 
 /**

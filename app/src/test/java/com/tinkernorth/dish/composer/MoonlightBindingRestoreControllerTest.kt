@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.composer
 
 import androidx.lifecycle.LifecycleOwner
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.RememberedBinding

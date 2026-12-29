@@ -4,9 +4,9 @@ package com.tinkernorth.dish.integration
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE
 import com.tinkernorth.dish.composer.MicCaptureComposer
 import com.tinkernorth.dish.core.jni.SlotReportNative
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.audio.MicCaptureLoop

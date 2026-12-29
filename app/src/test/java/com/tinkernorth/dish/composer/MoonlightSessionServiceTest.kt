@@ -4,6 +4,11 @@
 package com.tinkernorth.dish.composer
 
 import android.os.Build
+import com.tinkernorth.dish.runtime.FOREGROUND_TYPE_CONNECTED_DEVICE
+import com.tinkernorth.dish.runtime.FOREGROUND_TYPE_MEDIA_PLAYBACK
+import com.tinkernorth.dish.runtime.FOREGROUND_TYPE_NONE
+import com.tinkernorth.dish.runtime.moonlightForegroundTypesFor
+import com.tinkernorth.dish.runtime.tryStartMoonlightForeground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

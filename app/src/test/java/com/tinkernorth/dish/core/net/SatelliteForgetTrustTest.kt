@@ -3,9 +3,9 @@
 
 package com.tinkernorth.dish.core.net
 
+import com.tinkernorth.dish.core.net.sha256FingerprintHex
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
-import com.tinkernorth.dish.repository.sha256FingerprintHex
 import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals

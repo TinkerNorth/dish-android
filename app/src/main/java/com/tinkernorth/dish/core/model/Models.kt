@@ -2,21 +2,17 @@
 
 package com.tinkernorth.dish.core.model
 
-import androidx.annotation.StringRes
-import com.tinkernorth.dish.R
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
 const val VIRTUAL_SLOT_ID = "virtual"
 
 // Not a wire field, assigned client-side by the discovery merge.
-enum class DiscoverySource(
-    @param:StringRes val labelRes: Int,
-) {
-    BROADCAST(R.string.discovery_source_broadcast),
-    MDNS(R.string.discovery_source_mdns),
-    BOTH(R.string.discovery_source_both),
-    MANUAL(R.string.discovery_source_manual),
+enum class DiscoverySource {
+    BROADCAST,
+    MDNS,
+    BOTH,
+    MANUAL,
 }
 
 @Serializable

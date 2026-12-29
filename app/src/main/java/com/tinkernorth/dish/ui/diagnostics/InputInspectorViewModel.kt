@@ -170,7 +170,7 @@ class InputInspectorViewModel
         val slotId: String = savedState.get<String>(EXTRA_SLOT_ID) ?: VIRTUAL_SLOT_ID
         val deviceId: Int? = slotId.toIntOrNull()
         private val isVirtual = slotId == VIRTUAL_SLOT_ID
-        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope, sources.defaultDispatcher)
 
         private val world: Flow<DiagnosticsWorld> =
             sources.world.shareIn(viewModelScope, SharingStarted.WhileSubscribed(WORLD_STOP_TIMEOUT_MS), replay = 1)

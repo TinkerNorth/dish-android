@@ -3,7 +3,7 @@
 
 package com.tinkernorth.dish.composer
 
-import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 
 // Where a tap on the pill's Background button stands: nothing asked, asked of the next departure,

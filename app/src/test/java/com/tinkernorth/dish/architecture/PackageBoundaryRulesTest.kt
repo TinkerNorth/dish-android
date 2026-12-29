@@ -350,7 +350,7 @@ private val FORBIDDEN_RAW_NATIVE_OBJECTS =
 // Non-UI JNI-backing adapters outside core/jni and hotpath; zero ui/ or composer/ entries permitted.
 private val RAW_NATIVE_ADAPTER_ALLOWLIST =
     setOf(
-        "app/src/main/java/com/tinkernorth/dish/core/net/DiscoveryGateway.kt",
+        "app/src/main/java/com/tinkernorth/dish/source/connection/DiscoveryGateway.kt",
         "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlPacket.kt",
         "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightHotSealer.kt",
         "app/src/main/java/com/tinkernorth/dish/source/screen/NativeScreenViewers.kt",
