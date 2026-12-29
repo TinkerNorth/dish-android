@@ -14,7 +14,6 @@ import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.app.ServiceCompat
-import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.source.audio.MicCapturePlan
@@ -69,6 +68,8 @@ class StreamingService : Service() {
     @Inject @MainDispatcher
     lateinit var main: CoroutineDispatcher
 
+    @Inject lateinit var processScope: CoroutineScope
+
     private val watching = Job()
 
     // Main-thread only state.
@@ -105,7 +106,7 @@ class StreamingService : Service() {
         ).combine(soundAlone.state) { base, sound -> base.copy(soundAlone = sound) }
             .combine(notificationAccess.state, ::noteNotificationAccess)
             .onEach(::refresh)
-            .launchIn(processScope() + main + watching)
+            .launchIn(processScope + main + watching)
     }
 
     private fun noteNotificationAccess(
@@ -383,11 +384,6 @@ class StreamingService : Service() {
         }
 
     private fun notificationManager(): NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-    private fun processScope(): CoroutineScope {
-        val app = applicationContext as DishApplication
-        return app.processScope
-    }
 
     companion object {
         const val ACTION_STOP_ALL = "com.tinkernorth.dish.action.STOP_ALL"

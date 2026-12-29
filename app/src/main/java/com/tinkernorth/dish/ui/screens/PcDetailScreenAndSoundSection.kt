@@ -62,6 +62,7 @@ internal fun PcScreenAndSoundCard(
     ui: PcScreenAndSoundUi,
     onIntent: (PcDetailIntent) -> Unit,
     modifier: Modifier = Modifier,
+    livePictureSection: (@Composable () -> Unit)? = null,
 ) {
     var pendingCloseApp by remember { mutableStateOf<PcDetailAppRowUi?>(null) }
 
@@ -81,7 +82,11 @@ internal fun PcScreenAndSoundCard(
         }
 
         if (ui.allowed) {
-            PcScreenAllowedSubsections(ui = ui, onIntent = onIntent)
+            PcScreenAllowedSubsections(
+                ui = ui,
+                onIntent = onIntent,
+                livePictureSection = livePictureSection,
+            )
         }
     }
 
@@ -116,6 +121,7 @@ internal fun PcScreenAndSoundCard(
 private fun PcScreenAllowedSubsections(
     ui: PcScreenAndSoundUi,
     onIntent: (PcDetailIntent) -> Unit,
+    livePictureSection: (@Composable () -> Unit)? = null,
 ) {
     Spacer(modifier = Modifier.height(DishSpace.s6))
     ShowOnSubsection(
@@ -164,6 +170,7 @@ private fun PcScreenAllowedSubsections(
         hostPipelineSummary = ui.hostPipelineSummary,
         softwareEncodingNote = ui.hostPipelineSoftwareEncodingNote,
         pictureFigures = ui.pictureFigures,
+        livePictureSection = livePictureSection,
     )
 }
 

@@ -176,8 +176,13 @@ internal class PlaySurfaceMultiStreamController(
     @Composable
     private fun RosterContent(onDismiss: () -> Unit) {
         val visible by rosterOpen.collectAsStateWithLifecycle()
-        val screens by screenController.screens.state.collectAsStateWithLifecycle()
         if (!visible) return
+        RosterOverlayBody(onDismiss = onDismiss)
+    }
+
+    @Composable
+    private fun RosterOverlayBody(onDismiss: () -> Unit) {
+        val screens by screenController.screens.state.collectAsStateWithLifecycle()
         val state = screens[connectionId]?.state
         val multi = state?.multiStream
         val members =

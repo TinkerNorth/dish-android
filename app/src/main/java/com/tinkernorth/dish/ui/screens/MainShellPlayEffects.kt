@@ -102,7 +102,6 @@ internal fun buildHomePlayCards(
     rememberedGrants: Map<String, RememberedScreenGrant>,
     rememberedApps: Map<String, RememberedScreenApps>,
     playSessionState: PlaySessionUiState,
-    playSession: PlaySessionCoordinator?,
     isTelevision: Boolean = false,
 ): DishList<DishPlayCardUi> {
     val satRows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>()
@@ -129,7 +128,7 @@ internal fun buildHomePlayCards(
                 screen = screen,
                 hostFeatures = hostFeatures[id],
                 rememberedApps = rememberedApps[id]?.apps?.map(RememberedScreenApp::toScreenApp).orEmpty(),
-                localPictureEnding = playSession?.activeLocalEndingFor(id),
+                localPictureEnding = activeLocalEndingFor(playSessionState.localEndings, id),
                 pendingTilePlay = id in playSessionState.pendingPlays,
                 isTelevision = isTelevision,
             )

@@ -89,3 +89,16 @@ fun isTerminalStayDownEndReason(reason: EndReason?): Boolean =
         reason == EndReason.SESSION_CLOSED ||
         reason == EndReason.DISABLED_BY_HOST ||
         reason == EndReason.TAKEN_OVER
+
+/**
+ * Returns true when a `Play` ask (without forcing this device) will land the picture on this
+ * device: no known video placement yet, currently [ScreenPlace.Nowhere], or claiming
+ * [ScreenPlace.Here] while no viewer is holding the picture locally.
+ */
+fun willPlayLandOnThisDevice(
+    video: ScreenPlace?,
+    viewingPictureHere: Boolean,
+): Boolean =
+    video == null ||
+        video == ScreenPlace.Nowhere ||
+        (video == ScreenPlace.Here && !viewingPictureHere)

@@ -69,8 +69,8 @@ internal fun buildPcScreenAndSoundUi(
     val (showOnChoice, showOnSummary, showOnCastId) = resolveShowOn(context, state?.video, holdsViewer, input.isTelevision)
     val tail = if (allowedSubStatus != null && facts.tailSoundOff) context.getString(R.string.dish_sound_off) else null
     val hostPipeline =
-        if (allowed) resolveHostPipeline(context, input.hostFeatures, state?.stream, input.viewerStatus) else null
-    val figures = if (allowed && pictureHere) resolvePictureFigures(input.screen.viewing.picture, input.viewerStatus) else null
+        if (allowed) resolveHostPipeline(context, input.hostFeatures, state?.stream) else null
+    val figures = if (allowed && pictureHere) resolvePictureFigures(input.screen.viewing.picture, status = null) else null
     val appRows =
         buildPcDetailAppRows(
             context = context,

@@ -132,7 +132,7 @@ import javax.inject.Inject
 class MainActivity :
     GameActivity(),
     MainShellActivityHooks {
-    private lateinit var binding: ActivityMainBinding
+    private var dashboard: MainDashboardRuntime? = null
     private val viewModel: MainViewModel by viewModels()
     private val connectionsViewModel: ConnectionsViewModel by viewModels()
     private val btPairingViewModel: BluetoothHostPairingViewModel by viewModels()
@@ -220,13 +220,6 @@ class MainActivity :
 
     @Inject lateinit var moonlightHostFacts: MoonlightHostFactsStore
 
-    private lateinit var gamepadHost: GamepadActivityHost
-    private lateinit var streamTile: StreamTileController
-    private lateinit var notificationsAsk: NotificationsAsk
-    private lateinit var shellController: MainShellController
-    private lateinit var btPairingFlow: BluetoothHostPairingFlow
-    private lateinit var foldAwareSession: FoldAwareSession
-
     private val nav by lazy { DishNavigator(this) }
     private val snackbarHostState = SnackbarHostState()
     private val shellModalRegistry = ShellModalRegistry()
@@ -279,31 +272,31 @@ class MainActivity :
     }
 
     private fun installDashboard(isRecreated: Boolean) {
-        foldAwareSession = FoldAwareSession(this, this)
-        notificationsAsk = notificationsAsks.register(this)
-        btPairingFlow =
+        val foldAwareSession = FoldAwareSession(this, this)
+        val notificationsAsk = notificationsAsks.register(this)
+        val btPairingFlow =
             BluetoothHostPairingFlow(
                 activity = this,
                 btPermissionState = btPermissionState,
                 onPermissionUpdated = btPairingViewModel::onPermissionResult,
                 onDiscoverableUpdated = btPairingViewModel::onDiscoverableResult,
             )
-        binding = ActivityMainBinding.inflate(layoutInflater)
+        val binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         // Override GameActivity.onSetUpWindow()'s 16-bit RGB_565 default with 32-bit opaque RGBX_8888
         // (full 8-bit RGB fidelity while letting SurfaceFlinger skip wallpaper alpha-blending).
         window.setFormat(PixelFormat.RGBX_8888)
-        gamepadHost =
-            attachHost().also { host ->
+        val gamepadHost =
+            attachHost(binding.root).also { host ->
                 host.suppressStreamingPill()
                 host.setSustainedPerformance(false)
             }
-        streamTile = streamTiles.attach(this, binding.root)
+        val streamTile = streamTiles.attach(this, binding.root)
         notificationsOffers.attach(this)
         enableDishEdgeToEdge()
-        ViewCompat.setOnApplyWindowInsetsListener(binding.lowPowerChipContainer, ::padCountdownOverlay)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.lowPowerChipContainer, ::padMainCountdownOverlay)
         applyDishActivityTransitions()
-        shellController =
+        val shellController =
             MainShellController(
                 deps =
                     MainShellDeps(
@@ -323,17 +316,28 @@ class MainActivity :
                 streamSettings = streamSettingsRepository,
                 viewerDeviceSource = viewerDeviceSource,
             )
-        installComposeShell()
-        observeActivityStreams()
+        val runtime =
+            MainDashboardRuntime(
+                binding = binding,
+                gamepadHost = gamepadHost,
+                streamTile = streamTile,
+                notificationsAsk = notificationsAsk,
+                shellController = shellController,
+                btPairingFlow = btPairingFlow,
+                foldAwareSession = foldAwareSession,
+            )
+        dashboard = runtime
+        installComposeShell(runtime)
+        observeActivityStreams(runtime)
         takeDishDeepLink(intent = intent, isRecreated = isRecreated)?.let(shellController::queuePendingDeepLink)
         splashHandler.postDelayed(releaseSplashHold, SPLASH_HOLD_MAX_MS)
     }
 
-    private fun installComposeShell() {
+    private fun installComposeShell(runtime: MainDashboardRuntime) {
         val sources =
             MainShellComposeSources(
                 viewModels = shellViewModels,
-                controller = shellController,
+                controller = runtime.shellController,
                 play = play,
                 micIndicator = micIndicator,
                 foregroundDiscovery = foregroundDiscovery,
@@ -343,7 +347,7 @@ class MainActivity :
                 chrome =
                     MainShellChromeDeps(
                         snackbarHostState = snackbarHostState,
-                        gamepadHost = gamepadHost,
+                        gamepadHost = runtime.gamepadHost,
                         modalRegistry = shellModalRegistry,
                     ),
             )
@@ -355,12 +359,12 @@ class MainActivity :
                 satelliteScreenApi = satelliteScreenApi,
                 moonlightHostFacts = moonlightHostFacts,
             )
-        binding.composeMainShell.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        binding.composeMainShell.setContent {
+        runtime.binding.composeMainShell.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        runtime.binding.composeMainShell.setContent {
             MainShellComposeRoot(
                 sources = sources,
                 onFirstStateRendered = ::onFirstComposeFrame,
-                posture = foldAwareSession.posture,
+                posture = runtime.foldAwareSession.posture,
                 streamDeps = streamDeps,
             )
         }
@@ -388,9 +392,9 @@ class MainActivity :
 
     // DishSessionBar owns the live microphone indicator on MainActivity, so suppress the legacy
     // floating XML mic chip here to prevent collisions with Compose chrome.
-    private fun attachHost() =
+    private fun attachHost(root: View) =
         attachGamepadHost(
-            binding.root,
+            root,
             play,
             gamepadRegistry,
             notifications,
@@ -401,21 +405,10 @@ class MainActivity :
             capabilityComposer,
         )
 
-    private fun padCountdownOverlay(
-        view: View,
-        insets: WindowInsetsCompat,
-    ): WindowInsetsCompat {
-        val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
-        val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-        val edges = Insets.max(bars, cutout)
-        view.updatePadding(left = edges.left, top = edges.top, right = edges.right, bottom = edges.bottom)
-        return insets
-    }
-
-    private fun observeActivityStreams() {
+    private fun observeActivityStreams(runtime: MainDashboardRuntime) {
         val policy = tvFormFactor.policy
         if (policy.supportsOledDim) {
-            observeWhileStarted(dimTimeoutStore.state, gamepadHost::setDimTimeout)
+            observeWhileStarted(dimTimeoutStore.state, runtime.gamepadHost::setDimTimeout)
         }
         if (policy.startsBackgroundService) {
             observeWhileStarted(backgroundPlayLedger.state, ::tellOfAStopInTheBackground)
@@ -449,7 +442,7 @@ class MainActivity :
         }
         if (policy.supportsBluetoothHosts) {
             lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(btPairingFlow::handleEvent) }
+                repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(runtime.btPairingFlow::handleEvent) }
             }
         }
         lifecycleScope.launch {
@@ -545,6 +538,7 @@ class MainActivity :
 
     override fun onStart() {
         super.onStart()
+        if (dashboard == null) return
         shellStarted = true
         viewerDeviceSource.observeDisplay(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else null)
         foregroundDiscovery.setMainActivityShellState(
@@ -554,31 +548,32 @@ class MainActivity :
     }
 
     override fun onStop() {
+        val rt = dashboard
         shellStarted = false
-        foregroundDiscovery.setMainActivityShellState(started = false, onConnectionsTab = false)
-        if (::playSession.isInitialized) playSession.onAppLeftForeground()
+        if (rt != null) {
+            foregroundDiscovery.setMainActivityShellState(started = false, onConnectionsTab = false)
+            playSession.onAppLeftForeground()
+        }
         super.onStop()
-        if (::gamepadHost.isInitialized) gamepadHost.cancelDimOnStop()
+        rt?.gamepadHost?.cancelDimOnStop()
     }
 
     override fun onDestroy() {
         splashHandler.removeCallbacks(releaseSplashHold)
         firstDrawObserver?.detach()
         firstDrawObserver = null
+        dashboard = null
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::notificationsAsk.isInitialized) {
-            settingsViewModel.refreshNotificationState(notificationsAsk.routeNow())
-        }
+        val rt = dashboard ?: return
+        settingsViewModel.refreshNotificationState(rt.notificationsAsk.routeNow())
         detailViewModel.refreshMicPermission()
         bindingViewModel.refreshMicPermission()
         bindingViewModel.refreshMoonlight()
-        if (::btPairingFlow.isInitialized) {
-            btPairingViewModel.refreshEnvironment(btPairingFlow.shouldShowBtRationale())
-        }
+        btPairingViewModel.refreshEnvironment(rt.btPairingFlow.shouldShowBtRationale())
         if (!DishApplication.nativeLoadFailed && tvFormFactor.policy.forwardsControllers) {
             usbGamepadManager.reconcileForeground()
         }
@@ -591,7 +586,7 @@ class MainActivity :
             hub.autoReconnectAll()
         }
         screenController.refreshAllConnected()
-        floatIfAsked()
+        floatIfAsked(rt)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -600,9 +595,8 @@ class MainActivity :
         if (benchFixtureSeeder.applyFromIntentIfPresent(intent)) {
             benchFixtureApplied = true
         }
-        if (::shellController.isInitialized) {
-            takeDishDeepLink(intent = intent, isRecreated = false)?.let(shellController::queuePendingDeepLink)
-        }
+        val controller = dashboard?.shellController ?: return
+        takeDishDeepLink(intent = intent, isRecreated = false)?.let(controller::queuePendingDeepLink)
     }
 
     override fun onProvideKeyboardShortcuts(
@@ -614,9 +608,9 @@ class MainActivity :
         data?.addAll(buildDishKeyboardShortcutGroups(this))
     }
 
-    private fun floatIfAsked() {
-        if (!::streamTile.isInitialized || !takeFloatRequest(intent)) return
-        streamTile.floatOnceDrawn()
+    private fun floatIfAsked(runtime: MainDashboardRuntime) {
+        if (!takeFloatRequest(intent)) return
+        runtime.streamTile.floatOnceDrawn()
     }
 
     private fun onLocalNetworkPermission(granted: Boolean) {
@@ -636,32 +630,37 @@ class MainActivity :
     }
 
     private fun handleMainEvent(event: MainEvent) {
+        val shell = dashboard?.shellController ?: return
         when (event) {
             is MainEvent.ShowConnectionError -> {
                 val words = connectionErrorWords(event.error, ContextStringLookup(this))
-                shellController.onPairingError(words.body, event.error)
+                shell.onPairingError(words.body, event.error)
                 notifications.warn(title = words.body, glyph = R.drawable.ic_satellite_off)
             }
-            is MainEvent.ShowPairingDialog -> openPairingForId(event.connectionId)
+            is MainEvent.ShowPairingDialog -> openPairingForId(shell, event.connectionId)
             MainEvent.ShowSteamBlePermissionNeeded -> showSteamBlePermissionNeeded()
         }
     }
 
     private fun handleSatelliteEvent(event: ConnectionEvent) {
+        val shell = dashboard?.shellController ?: return
         when (event) {
-            is ConnectionEvent.PairingRequired -> shellController.openPairing(event.server)
+            is ConnectionEvent.PairingRequired -> shell.openPairing(event.server)
             is ConnectionEvent.Error ->
-                shellController.onPairingError(connectionErrorWords(event.error, ContextStringLookup(this)).body, event.error)
+                shell.onPairingError(connectionErrorWords(event.error, ContextStringLookup(this)).body, event.error)
         }
     }
 
-    private fun openPairingForId(connectionId: String) {
+    private fun openPairingForId(
+        shell: MainShellController,
+        connectionId: String,
+    ) {
         val server = satellite.resolveServerById(connectionId)
         if (server != null) {
-            shellController.openPairing(server)
+            shell.openPairing(server)
             return
         }
-        shellController.handle(
+        shell.handle(
             com.tinkernorth.dish.ui.screens.ShellIntent
                 .SelectConnection(connectionId),
         )
@@ -674,7 +673,7 @@ class MainActivity :
             body = getString(R.string.notif_steam_ble_permission_body),
             action =
                 DishNotification.Action(label = getString(R.string.action_open)) {
-                    shellController.handle(
+                    dashboard?.shellController?.handle(
                         com.tinkernorth.dish.ui.screens.ShellIntent
                             .SelectPlace(DishPlace.CONNECTIONS),
                     )
@@ -726,9 +725,9 @@ class MainActivity :
 
     override fun performSessionAction(action: ShellSessionAction) {
         when (action) {
-            ShellSessionAction.DimNow -> if (::gamepadHost.isInitialized) gamepadHost.dimNow()
-            ShellSessionAction.FloatTile -> if (::streamTile.isInitialized) streamTile.float()
-            ShellSessionAction.Background -> if (::streamTile.isInitialized) streamTile.keepPlayingInTheBackground()
+            ShellSessionAction.DimNow -> dashboard?.gamepadHost?.dimNow()
+            ShellSessionAction.FloatTile -> dashboard?.streamTile?.float()
+            ShellSessionAction.Background -> dashboard?.streamTile?.keepPlayingInTheBackground()
             ShellSessionAction.ToggleMicMute -> micIndicator.toggleAll()
             ShellSessionAction.RequestAddQsTile -> requestAddDishQuickSettingsTile(this)
             is ShellSessionAction.PinPcShortcut -> requestPinPcShortcut(this, action.connectionId, action.label, action.kind)
@@ -759,11 +758,11 @@ class MainActivity :
     override fun addBluetoothHost() = btPairingViewModel.openSheet()
 
     override fun onBlockerAction(blockerId: String) {
-        if (::btPairingFlow.isInitialized) btPairingFlow.handleBlockerAction(blockerId, blockerFeed)
+        dashboard?.btPairingFlow?.handleBlockerAction(blockerId, blockerFeed)
     }
 
     override fun turnOnNotifications() {
-        if (::notificationsAsk.isInitialized) notificationsAsk.turnOn()
+        dashboard?.notificationsAsk?.turnOn()
     }
 
     override fun requestMicPermission() {
@@ -788,23 +787,25 @@ class MainActivity :
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = gamepadHost.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        dashboard?.gamepadHost?.dispatchKeyEvent(event) == true || super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        gamepadHost.dispatchGenericMotionEvent(event) || super.dispatchGenericMotionEvent(event)
+        dashboard?.gamepadHost?.dispatchGenericMotionEvent(event) == true || super.dispatchGenericMotionEvent(event)
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = gamepadHost.dispatchTouchEvent(ev) || super.dispatchTouchEvent(ev)
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+        dashboard?.gamepadHost?.dispatchTouchEvent(ev) == true || super.dispatchTouchEvent(ev)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!::gamepadHost.isInitialized) return
+        val host = dashboard?.gamepadHost ?: return
         val preservePads =
             shouldPreserveWindowFedPadsOnFocusLoss(
                 hasFocus = hasFocus,
                 hasActiveOwnModal = shellModalRegistry.hasActiveModal(),
                 isActivityResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
             )
-        gamepadHost.onWindowFocusChanged(hasFocus = hasFocus, preserveWindowFedPads = preservePads)
+        host.onWindowFocusChanged(hasFocus = hasFocus, preserveWindowFedPads = preservePads)
     }
 
     private companion object {
@@ -812,6 +813,27 @@ class MainActivity :
         const val SPLASH_HOLD_MAX_MS = 1500L
     }
 }
+
+private fun padMainCountdownOverlay(
+    view: View,
+    insets: WindowInsetsCompat,
+): WindowInsetsCompat {
+    val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
+    val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+    val edges = Insets.max(bars, cutout)
+    view.updatePadding(left = edges.left, top = edges.top, right = edges.right, bottom = edges.bottom)
+    return insets
+}
+
+private class MainDashboardRuntime(
+    val binding: ActivityMainBinding,
+    val gamepadHost: GamepadActivityHost,
+    val streamTile: StreamTileController,
+    val notificationsAsk: NotificationsAsk,
+    val shellController: MainShellController,
+    val btPairingFlow: BluetoothHostPairingFlow,
+    val foldAwareSession: FoldAwareSession,
+)
 
 private class FirstDrawObserver(
     private val decorView: View,

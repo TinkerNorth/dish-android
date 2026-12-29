@@ -44,6 +44,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
+import java.util.concurrent.atomic.AtomicReference
 
 /** What became of one thing a person asked of a PC's screen. */
 enum class ScreenResult {
@@ -95,19 +96,25 @@ internal class PcScreenSession(
     // lands over a newer one.
     private val turn = Mutex()
 
+    // Atomic control snapshot shared between non-suspending UI/audio-focus toggles and serialized
+    // protocol turns; hardware viewer mutations apply under short `viewerControlLock` (never held
+    // across network HTTP calls or native callbacks / viewer.read()).
+    private data class ViewerControlState(
+        val activeLiveOverride: StreamSettingsOverride = StreamSettingsOverride.EMPTY,
+        val activePacing: StreamFramePacing = StreamFramePacing.BALANCED,
+        val transientLocalMuted: Boolean = false,
+        val userLocalMuted: Boolean = false,
+        val activeV8Stream: ScreenStream? = null,
+    ) {
+        val effectiveSoundMuted: Boolean get() = transientLocalMuted || userLocalMuted
+    }
+
+    private val controlState = AtomicReference(ViewerControlState())
+    private val viewerControlLock = Any()
+
     @Volatile private var lastEpoch: Long? = null
 
     @Volatile private var access: ScreenAccess? = null
-
-    @Volatile private var activeLiveOverride: StreamSettingsOverride = StreamSettingsOverride.EMPTY
-
-    @Volatile private var activePacing: StreamFramePacing = StreamFramePacing.BALANCED
-
-    @Volatile private var transientLocalMuted: Boolean = false
-
-    @Volatile private var userLocalMuted: Boolean = false
-
-    @Volatile private var activeV8Stream: ScreenStream? = null
 
     private val screen: PcScreen? get() = links.screens.screenOf(id)
 
@@ -197,8 +204,10 @@ internal class PcScreenSession(
         }
 
     fun setLocalPicturePacing(pacing: StreamFramePacing) {
-        activePacing = pacing
-        stage.held?.viewer?.setPicturePacing(pacing.nativeCode)
+        synchronized(viewerControlLock) {
+            controlState.updateAndGet { it.copy(activePacing = pacing) }
+            stage.held?.viewer?.setPicturePacing(pacing.nativeCode)
+        }
     }
 
     suspend fun applyLiveQuickSettings(
@@ -206,9 +215,15 @@ internal class PcScreenSession(
         liveOverride: StreamSettingsOverride = StreamSettingsOverride.EMPTY,
     ): ScreenResult =
         turn.withLock {
-            activeLiveOverride = liveOverride
-            activePacing = resolved.effective.pacing
-            stage.held?.viewer?.setPicturePacing(resolved.effective.pacing.nativeCode)
+            synchronized(viewerControlLock) {
+                controlState.updateAndGet {
+                    it.copy(
+                        activeLiveOverride = liveOverride,
+                        activePacing = resolved.effective.pacing,
+                    )
+                }
+                stage.held?.viewer?.setPicturePacing(resolved.effective.pacing.nativeCode)
+            }
             val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
             val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
             if (screen?.state?.multiStream?.supported == true) {
@@ -264,8 +279,9 @@ internal class PcScreenSession(
                 return@withLock MultiStreamCreateOutcome(ScreenResult.NO_DECODER)
             }
             val targetApp = app ?: screen?.state?.app?.id
-            val resolved = links.streamSettings?.resolve(hostId = id, appId = targetApp, liveSession = activeLiveOverride)
-            if (resolved != null) activePacing = resolved.effective.pacing
+            val liveOverride = controlState.get().activeLiveOverride
+            val resolved = links.streamSettings?.resolve(hostId = id, appId = targetApp, liveSession = liveOverride)
+            if (resolved != null) controlState.updateAndGet { it.copy(activePacing = resolved.effective.pacing) }
             val req = buildStreamCreateRequest(app, displayTarget, requestedInputMode, takeOver, audioRoute, description, resolved)
             val answer = links.api.createStream(id, req)
             if (answer is ScreenAnswer.Ok) {
@@ -274,11 +290,11 @@ internal class PcScreenSession(
                     if (openStream == null) letGo()
                     return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
                 }
-                activeV8Stream = v8Stream
+                controlState.updateAndGet { it.copy(activeV8Stream = v8Stream) }
                 followTheStream(v8Stream)
                 val opened = openStream != null
                 if (!opened) {
-                    activeV8Stream = null
+                    controlState.updateAndGet { it.copy(activeV8Stream = null) }
                     if (openStream == null) letGo()
                     return@withLock MultiStreamCreateOutcome(ScreenResult.NO_VIEWER)
                 }
@@ -308,7 +324,7 @@ internal class PcScreenSession(
         turn.withLock {
             val open = openStream
             if (screen?.state?.multiStream?.supported == true && open != null) {
-                activeV8Stream = null
+                controlState.updateAndGet { it.copy(activeV8Stream = null) }
                 val answer = links.api.deleteStream(id, open.id, stopApp)
                 letGo()
                 return@withLock settleMutation(answer)
@@ -350,7 +366,7 @@ internal class PcScreenSession(
         description: ViewerDto?,
     ): ScreenWriteDto {
         val resolved = resolveWriteSettings(wish)
-        if (resolved != null) activePacing = resolved.effective.pacing
+        if (resolved != null) controlState.updateAndGet { it.copy(activePacing = resolved.effective.pacing) }
         val sessionModeWire =
             resolved
                 ?.effective
@@ -371,7 +387,7 @@ internal class PcScreenSession(
     private fun resolveWriteSettings(wish: ScreenWish): ResolvedStreamSettings? {
         if (!wish.landsHere && wish.app == null) return null
         val targetAppId = wish.app ?: screen?.state?.app?.id
-        return links.streamSettings?.resolve(hostId = id, appId = targetAppId, liveSession = activeLiveOverride)
+        return links.streamSettings?.resolve(hostId = id, appId = targetAppId, liveSession = controlState.get().activeLiveOverride)
     }
 
     // The PC counts this device as showing or playing something and no viewer of the app does: one of
@@ -438,13 +454,14 @@ internal class PcScreenSession(
     ): ScreenResult {
         val rotated = patch.rotatedOffer?.let { offer -> description?.let(offer::toScreenStream) }
         if (patch.fastPath == 3 && rotated != null) {
-            activeV8Stream = rotated
+            controlState.updateAndGet { it.copy(activeV8Stream = rotated) }
             followTheStream(rotated)
         } else {
-            val current = activeV8Stream ?: openStream
+            val currentV8 = controlState.get().activeV8Stream
+            val current = currentV8 ?: openStream
             if (current != null) {
                 val updated = applyPatchToV8Stream(current, patch)
-                if (activeV8Stream != null) activeV8Stream = updated
+                if (currentV8 != null) controlState.updateAndGet { it.copy(activeV8Stream = updated) }
                 keep(updated)
             }
         }
@@ -472,8 +489,8 @@ internal class PcScreenSession(
     }
 
     private fun adopt(rawState: ScreenState) {
-        val (state, keptV8) = reconcileV8ScreenState(rawState, activeV8Stream)
-        activeV8Stream = keptV8
+        val (state, keptV8) = reconcileV8ScreenState(rawState, controlState.get().activeV8Stream)
+        controlState.updateAndGet { it.copy(activeV8Stream = keptV8) }
         lastEpoch = state.epoch
         val now = access
         if (now != null && now.grant.granted) links.native.setScreenEpoch(now.handle, true, state.epoch)
@@ -499,31 +516,45 @@ internal class PcScreenSession(
     }
 
     private fun keep(stream: ScreenStream) {
-        if (stream.audioChannels != openStream?.audioChannels && stream.hasSound) {
-            stage.held?.viewer?.setAudioChannels(stream.audioChannels)
+        synchronized(viewerControlLock) {
+            val ctrl = controlState.get()
+            if (stream.audioChannels != openStream?.audioChannels && stream.hasSound) {
+                stage.held?.viewer?.setAudioChannels(stream.audioChannels)
+            }
+            if (stream.hasSound != openStream?.hasSound) {
+                stage.held?.viewer?.setSound(stream.hasSound && !ctrl.effectiveSoundMuted)
+            }
+            if (openStream?.video != null && stream.video == null) stage.held?.viewer?.dropPicture()
+            val nextFps = stream.video?.fps ?: 0
+            if (nextFps > 0 && nextFps != openStream?.video?.fps) {
+                stage.held?.viewer?.setPictureFrameRate(nextFps)
+            }
+            stage.note { it.copy(open = stream) }
         }
-        if (stream.hasSound != openStream?.hasSound) {
-            stage.held?.viewer?.setSound(stream.hasSound && !transientLocalMuted && !userLocalMuted)
-        }
-        if (openStream?.video != null && stream.video == null) stage.held?.viewer?.dropPicture()
-        val nextFps = stream.video?.fps ?: 0
-        if (nextFps > 0 && nextFps != openStream?.video?.fps) {
-            stage.held?.viewer?.setPictureFrameRate(nextFps)
-        }
-        stage.note { it.copy(open = stream) }
         publish { it?.copy(picture = stream.video, sound = stream.hasSound) }
     }
 
     private fun open(stream: ScreenStream) {
         stage.note { it.copy(opened = it.opened + stream.id) }
         val offer = links.offerFor(id, stream)
-        val viewer = stage.held?.viewer
-        if (offer == null || viewer == null) return failTheViewing(stream)
-        viewer.setSound(stream.hasSound && !transientLocalMuted && !userLocalMuted)
-        viewer.setPicturePacing(activePacing.nativeCode)
-        if (!viewer.open(offer)) return failTheViewing(stream)
-        ownEnd = null
-        stage.note { it.copy(open = stream) }
+        val opened =
+            synchronized(viewerControlLock) {
+                val viewer = stage.held?.viewer
+                if (offer == null || viewer == null) {
+                    false
+                } else {
+                    val ctrl = controlState.get()
+                    viewer.setSound(stream.hasSound && !ctrl.effectiveSoundMuted)
+                    viewer.setPicturePacing(ctrl.activePacing.nativeCode)
+                    val ok = viewer.open(offer)
+                    if (ok) {
+                        ownEnd = null
+                        stage.note { it.copy(open = stream) }
+                    }
+                    ok
+                }
+            }
+        if (!opened) return failTheViewing(stream)
         publish { Viewing(stream.id, stream.video, stream.hasSound) }
         links.onStreamOpened(id)
         links.watch(this, stream.id)
@@ -657,30 +688,36 @@ internal class PcScreenSession(
     // Local-only mute/unmute for transient OS audio focus (e.g. an incoming phone call): does not
     // tell the PC, so the stream keeps playing and sound returns as soon as the call finishes.
     fun setLocalSoundMuted(muted: Boolean) {
-        transientLocalMuted = muted
-        applyEffectiveLocalSound()
+        synchronized(viewerControlLock) {
+            val ctrl = controlState.updateAndGet { it.copy(transientLocalMuted = muted) }
+            applyEffectiveLocalSoundLocked(ctrl)
+        }
     }
 
     // Explicit user-controlled local mute from the Audio stream menu: independent of transient OS
     // audio focus so a finished phone call never overrides an intentional local mute.
     fun setUserLocalSoundMuted(muted: Boolean) {
-        userLocalMuted = muted
-        applyEffectiveLocalSound()
+        synchronized(viewerControlLock) {
+            val ctrl = controlState.updateAndGet { it.copy(userLocalMuted = muted) }
+            applyEffectiveLocalSoundLocked(ctrl)
+        }
     }
 
-    fun isUserLocalSoundMuted(): Boolean = userLocalMuted
+    fun isUserLocalSoundMuted(): Boolean = controlState.get().userLocalMuted
 
-    private fun applyEffectiveLocalSound() {
+    private fun applyEffectiveLocalSoundLocked(ctrl: ViewerControlState) {
         val open = openStream ?: return
         if (!open.hasSound) return
-        stage.held?.viewer?.setSound(!transientLocalMuted && !userLocalMuted)
+        stage.held?.viewer?.setSound(!ctrl.effectiveSoundMuted)
     }
 
     // Synchronously mutes local audio, detaches the viewer from ViewerStage, and clears viewing so
     // Main Thread never blocks joining native media threads (used by StreamingStop.stopEverything).
     fun detachViewerImmediately(): ScreenViewer? {
-        val gone = stage.detachForClose()
-        gone?.setSound(false)
+        val gone =
+            synchronized(viewerControlLock) {
+                stage.detachForClose()?.also { it.setSound(false) }
+            }
         publish { null }
         return gone
     }
@@ -693,11 +730,17 @@ internal class PcScreenSession(
     }
 
     private fun letGo() {
-        activeV8Stream = null
-        activeLiveOverride = StreamSettingsOverride.EMPTY
-        transientLocalMuted = false
-        userLocalMuted = false
-        stage.letGo()
+        synchronized(viewerControlLock) {
+            controlState.updateAndGet {
+                it.copy(
+                    activeV8Stream = null,
+                    activeLiveOverride = StreamSettingsOverride.EMPTY,
+                    transientLocalMuted = false,
+                    userLocalMuted = false,
+                )
+            }
+            stage.letGo()
+        }
         publish { null }
     }
 

@@ -130,6 +130,7 @@ internal fun LazyListScope.pcDetailOptionalSections(
     ui: PcDetailUi,
     isTv: Boolean,
     liveTelemetryCard: (@Composable () -> Unit)?,
+    livePictureSection: (@Composable () -> Unit)?,
     pointerCard: @Composable () -> Unit,
     securityCard: @Composable (String) -> Unit,
     onIntent: (PcDetailIntent) -> Unit,
@@ -143,7 +144,11 @@ internal fun LazyListScope.pcDetailOptionalSections(
     val screenAndSound = ui.screenAndSound
     if (screenAndSound != null) {
         item(key = "screen_and_sound", contentType = "pc_screen_and_sound_card") {
-            PcScreenAndSoundCard(ui = screenAndSound, onIntent = onIntent)
+            PcScreenAndSoundCard(
+                ui = screenAndSound,
+                onIntent = onIntent,
+                livePictureSection = livePictureSection,
+            )
         }
     }
     if (screenAndSound == null && (ui.canConfigureStreamQuality || ui.canOpenLibrary)) {

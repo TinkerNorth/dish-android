@@ -14,12 +14,12 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.notification.MOONLIGHT_CHANNEL
 import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -43,6 +43,8 @@ class MoonlightSessionService : Service() {
 
     @Inject lateinit var hub: ConnectionCoordinator
 
+    @Inject lateinit var processScope: CoroutineScope
+
     private var observerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
@@ -54,7 +56,7 @@ class MoonlightSessionService : Service() {
         observerJob =
             moonlight.sessionHostIds
                 .onEach(::refresh)
-                .launchIn((applicationContext as DishApplication).processScope)
+                .launchIn(processScope)
     }
 
     override fun onDestroy() {

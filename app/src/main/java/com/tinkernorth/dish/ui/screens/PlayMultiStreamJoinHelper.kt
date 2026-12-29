@@ -28,7 +28,7 @@ fun PlaySessionCoordinator.onJoinActiveStream(
     clearPendingPlay(connectionId)
     val live = resolvePcLiveSession(screenController.screens.screenOf(connectionId)?.state, viewingHere = false)
     launchMultiStreamJoin(
-        prompt = buildLiveMultiStreamPrompt(connectionId, bindContext.pcName, live),
+        prompt = buildLiveMultiStreamPrompt(connectionId, bindContext.pcName, live, bindContext),
         ctx = bindContext,
         displayTarget = DisplayTargetRequestDto(mode = "attach", displayId = live.joinableDisplayId?.takeIf(String::isNotBlank)),
         requestedInputMode =
@@ -66,9 +66,8 @@ fun PlaySessionCoordinator.onStartNewScreen(
         )
         return
     }
-    storePendingConfirmContext(connectionId, bindContext)
     launchMultiStreamJoin(
-        prompt = buildLiveMultiStreamPrompt(connectionId, bindContext.pcName, live),
+        prompt = buildLiveMultiStreamPrompt(connectionId, bindContext.pcName, live, bindContext),
         ctx = bindContext,
         displayTarget = virtualDisplayTargetOf(width, height, refreshHz, hdr10),
         requestedInputMode = InputControlMode.INTERACTIVE,
@@ -80,7 +79,7 @@ fun PlaySessionCoordinator.onStartNewScreen(
 
 fun PlaySessionCoordinator.joinWatchTogether() {
     val prompt = state.value.pendingMultiStreamJoin ?: return
-    val ctx = pendingConfirmContextOrDefault(prompt.connectionId, prompt.pcName)
+    val ctx = prompt.bindContext
     val targetDisplay = prompt.fallbackDisplayId ?: prompt.activeDisplayId
     launchMultiStreamJoin(
         prompt = prompt,
@@ -104,7 +103,7 @@ fun PlaySessionCoordinator.joinCreateVirtualScreen(
     hdr10: Boolean,
 ) {
     val prompt = state.value.pendingMultiStreamJoin ?: return
-    val ctx = pendingConfirmContextOrDefault(prompt.connectionId, prompt.pcName)
+    val ctx = prompt.bindContext
     launchMultiStreamJoin(
         prompt = prompt,
         ctx = ctx,
@@ -117,7 +116,7 @@ fun PlaySessionCoordinator.joinCreateVirtualScreen(
 
 fun PlaySessionCoordinator.joinTakeOver() {
     val prompt = state.value.pendingMultiStreamJoin ?: return
-    val ctx = pendingConfirmContextOrDefault(prompt.connectionId, prompt.pcName)
+    val ctx = prompt.bindContext
     launchMultiStreamJoin(
         prompt = prompt,
         ctx = ctx,
@@ -155,6 +154,7 @@ internal fun buildLiveMultiStreamPrompt(
     connectionId: String,
     pcName: String,
     live: PcLiveSessionState,
+    bindContext: PlayAutoBindContext = PlayAutoBindContext(pcName, emptyList(), 0, 0),
 ): MultiStreamJoinPromptUi =
     MultiStreamJoinPromptUi(
         connectionId = connectionId,
@@ -166,6 +166,7 @@ internal fun buildLiveMultiStreamPrompt(
         canCreateVirtual = live.canStartSeparateScreen,
         isAdmin = live.isAdmin,
         separateScreenReason = live.separateScreenReason,
+        bindContext = bindContext,
     )
 
 internal fun virtualDisplayTargetOf(
@@ -189,6 +190,7 @@ internal fun buildMultiStreamJoinPromptUi(
     stateBefore: ScreenState,
     multi: MultiStreamMeta,
     activeStreams: Int,
+    bindContext: PlayAutoBindContext = PlayAutoBindContext(pcName, emptyList(), 0, 0),
 ): MultiStreamJoinPromptUi {
     val activeDisplay =
         stateBefore.sessions.firstOrNull { it.joinable }?.displayId
@@ -210,6 +212,7 @@ internal fun buildMultiStreamJoinPromptUi(
         canCreateVirtual = multi.canStartSeparateScreen || multi.virtualDisplayDriver.canCreateVirtual,
         isAdmin = multi.isAdmin,
         separateScreenReason = multi.separateScreenReason,
+        bindContext = bindContext,
     )
 }
 

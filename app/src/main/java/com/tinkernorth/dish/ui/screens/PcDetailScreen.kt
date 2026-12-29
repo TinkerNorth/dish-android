@@ -199,6 +199,7 @@ fun PcDetailScreen(
     onIntent: (PcDetailIntent) -> Unit,
     modifier: Modifier = Modifier,
     liveTelemetryCard: (@Composable () -> Unit)? = null,
+    livePictureSection: (@Composable () -> Unit)? = null,
 ) {
     val isTv = LocalIsTelevision.current
     var confirmForget by rememberSaveable { mutableStateOf(false) }
@@ -239,6 +240,7 @@ fun PcDetailScreen(
                     listState = listState,
                     topBarPadding = topBarPadding,
                     liveTelemetryCard = liveTelemetryCard,
+                    livePictureSection = livePictureSection,
                     onIntent = onIntent,
                     onRequestForget = { confirmForget = true },
                     onRequestSleep = { confirmSleep = true },
@@ -263,6 +265,7 @@ private fun PcDetailBody(
     listState: LazyListState,
     topBarPadding: Dp,
     liveTelemetryCard: (@Composable () -> Unit)?,
+    livePictureSection: (@Composable () -> Unit)?,
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
     onRequestSleep: () -> Unit,
@@ -306,6 +309,7 @@ private fun PcDetailBody(
             ui = ui,
             isTv = isTv,
             liveTelemetryCard = liveTelemetryCard,
+            livePictureSection = livePictureSection,
             pointerCard = { PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) }) },
             securityCard = { PcSecurityCard(fingerprint = it) },
             onIntent = onIntent,

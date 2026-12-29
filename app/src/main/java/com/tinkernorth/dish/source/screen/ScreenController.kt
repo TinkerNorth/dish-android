@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.screen
 import android.os.Build
 import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
+import com.tinkernorth.dish.composer.willPlayLandOnThisDevice
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.CastTargets
@@ -512,8 +513,10 @@ class ScreenController
                 -> true
                 is ScreenAsk.Play -> {
                     val screen = screens.screenOf(id)
-                    val video = screen?.state?.video
-                    video == null || video == ScreenPlace.Nowhere || (video == ScreenPlace.Here && screen.viewing?.picture == null)
+                    willPlayLandOnThisDevice(
+                        video = screen?.state?.video,
+                        viewingPictureHere = screen?.viewing?.picture != null,
+                    )
                 }
                 else -> false
             }

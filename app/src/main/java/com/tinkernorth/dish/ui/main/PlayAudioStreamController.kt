@@ -101,6 +101,7 @@ internal class PlayAudioStreamController(
     private val stagedAudioOverride = MutableStateFlow<AudioStreamOverride?>(null)
     private val pendingRouteConfirm = MutableStateFlow<AudioStreamRouteChoice?>(null)
     private val selectedRouteOverride = MutableStateFlow<AudioStreamRouteChoice?>(null)
+    private val localMutedState = MutableStateFlow(false)
     private var containerView: ComposeView? = null
     private var installed = false
 
@@ -120,6 +121,7 @@ internal class PlayAudioStreamController(
         quickSettings.clearAudioNotice()
         stagedAudioOverride.value = null
         pendingRouteConfirm.value = null
+        localMutedState.value = currentLocalMuted()
         visible.value = true
         container.isVisible = true
     }
@@ -147,13 +149,23 @@ internal class PlayAudioStreamController(
     @Composable
     private fun AudioStreamOverlayContent(onDismiss: () -> Unit) {
         val isVisible by visible.collectAsStateWithLifecycle()
-        val hasParent by hasParentState.collectAsStateWithLifecycle()
         if (!isVisible) return
+        AudioStreamOverlayBody(onDismiss = onDismiss)
+    }
 
+    @Composable
+    private fun AudioStreamOverlayBody(onDismiss: () -> Unit) {
+        val hasParent by hasParentState.collectAsStateWithLifecycle()
         val ui = rememberAudioStreamUiSnapshot()
         val callbacks = remember(onDismiss) { createCallbacks(onDismiss) }
         DishTheme(darkTheme = true) {
-            PlayAudioStreamOverlay(ui = ui, isTelevision = isTelevision, hasParent = hasParent, callbacks = callbacks)
+            PlayAudioStreamOverlay(
+                ui = ui,
+                isTelevision = isTelevision,
+                hasParent = hasParent,
+                callbacks = callbacks,
+                liveStateCard = { PlayAudioHealthLeaf() },
+            )
         }
     }
 
@@ -166,13 +178,13 @@ internal class PlayAudioStreamController(
         val staged by stagedAudioOverride.collectAsStateWithLifecycle()
         val confirmRoute by pendingRouteConfirm.collectAsStateWithLifecycle()
         val routeOverride by selectedRouteOverride.collectAsStateWithLifecycle()
+        val localMuted by localMutedState.collectAsStateWithLifecycle()
         val notice by quickSettings.audioNoticeState.collectAsStateWithLifecycle()
         val global by deps.streamSettings.globalState.collectAsStateWithLifecycle()
         val perPc by deps.streamSettings.perPcOverrides.collectAsStateWithLifecycle()
         val perGame by deps.streamSettings.perGameOverrides.collectAsStateWithLifecycle()
         val panel by deps.streamSettings.panelState.collectAsStateWithLifecycle()
         val audioOutput by deps.streamSettings.audioOutputState.collectAsStateWithLifecycle()
-        val tick = rememberAudioHealthTick()
         val activeAudio = staged ?: liveAudio
         val screen = if (isMoonlight) null else screens[connectionId]
         val appId = quickSettings.currentAppId()
@@ -181,13 +193,11 @@ internal class PlayAudioStreamController(
             remember(panel, global, perPc, perGame, combined, appId) {
                 deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = combined, panel = panel)
             }
-        val status = remember(tick, screen, isMoonlight) { currentViewerStatus() }
-        val localMuted = remember(tick, screen, isMoonlight) { currentLocalMuted() }
         val input =
             AudioStreamBuildInput(
                 screen = screen,
                 features = if (isMoonlight) null else deps.hostFeaturesStore.featuresFor(connectionId),
-                status = status,
+                status = null,
                 localMuted = localMuted,
                 audioOutput = audioOutput,
                 prefs =
@@ -206,6 +216,57 @@ internal class PlayAudioStreamController(
                     ),
             )
         return buildAudioStreamUi(input)
+    }
+
+    /**
+     * Isolated 2 Hz telemetry leaf for the live Audio state card so route chips, channel selectors,
+     * sound-strategy controls, and save/reset buttons remain at 0 Hz recomposition while open.
+     */
+    @Composable
+    private fun PlayAudioHealthLeaf() {
+        val screens by deps.screenController.screens.state
+            .collectAsStateWithLifecycle()
+        val localMuted by localMutedState.collectAsStateWithLifecycle()
+        val tick = rememberAudioHealthTick()
+        val screen = if (isMoonlight) null else screens[connectionId]
+        val features = if (isMoonlight) null else deps.hostFeaturesStore.featuresFor(connectionId)
+        val status = remember(tick, screen, isMoonlight) { currentViewerStatus() }
+        val health =
+            remember(screen, features, status, localMuted, isMoonlight) {
+                buildAudioHealthSnapshot(screen, features, status, localMuted)
+            }
+        AudioLiveStateCard(health = health)
+    }
+
+    private fun buildAudioHealthSnapshot(
+        screen: PcScreen?,
+        features: HostFeatureSet?,
+        status: ViewerStatus?,
+        localMuted: Boolean,
+    ): PlayAudioHealthSnapshot {
+        val hostSupportsSound = isMoonlight || features?.sound != false
+        val viewingSound = if (isMoonlight) !localMuted else screen?.viewing?.sound == true
+        val numbers = status?.numbers
+        val (statusText, statusTone) =
+            resolveAudioStatusLine(
+                hostSupportsSound = hostSupportsSound,
+                viewingSound = viewingSound,
+                localMuted = localMuted,
+                soundPlaying = numbers?.soundPlaying == true,
+                audioPlace = screen?.state?.audio?.on,
+                audioRoute = screen?.state?.audio?.route,
+            )
+        val health = buildLocalAudioHealth(viewingSound && !localMuted, numbers)
+        val activeChannels = resolveActiveChannels(screen, numbers)
+        return PlayAudioHealthSnapshot(
+            statusText = statusText,
+            statusTone = statusTone,
+            formatText = buildFormatLine(viewingSound, screen?.state?.stream, numbers, activeChannels),
+            captureText = formatHostCaptureLine(screen, features),
+            bufferText = health.bufferText,
+            burstText = health.burstText,
+            underrunCount = health.underruns,
+        )
     }
 
     @Composable
@@ -339,6 +400,7 @@ internal class PlayAudioStreamController(
 
     private fun selectLocalMute(choice: AudioLocalMuteChoice) {
         val muted = choice == AudioLocalMuteChoice.MUTED_LOCALLY
+        localMutedState.value = muted
         if (isMoonlight) {
             deps.moonlight.get(connectionId)?.setSound(!muted)
             return

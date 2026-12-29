@@ -3,7 +3,6 @@
 package com.tinkernorth.dish.ui.connections
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,18 +27,15 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
-import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
 import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
 import com.tinkernorth.dish.source.connection.UniversalHostProbeService
-import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
-import com.tinkernorth.dish.source.connection.nextDistinctPairingPin
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.RememberedMacStore
@@ -50,9 +46,7 @@ import com.tinkernorth.dish.ui.common.moonlightErrorText
 import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.main.resolveCardText
 import com.tinkernorth.dish.ui.main.resolveComputeDispatcher
-import com.tinkernorth.dish.ui.screens.ActivePairingState
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
-import com.tinkernorth.dish.ui.screens.reducePairingError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -503,7 +497,7 @@ class ConnectionsViewModel
 
         internal suspend fun submitManualSatellite(
             address: ParsedSatelliteAddress,
-            onPairingRequired: (DiscoveredServer) -> Unit = ::openSatellitePairing,
+            onPairingRequired: (DiscoveredServer) -> Unit,
             onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
         ): CustomConnectionSubmitResult {
             val isDefaultPorts =
@@ -559,7 +553,7 @@ class ConnectionsViewModel
             connectionId: String,
             address: ParsedSatelliteAddress,
             onHostIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
-            onPairingRequired: (DiscoveredServer) -> Unit = ::openSatellitePairing,
+            onPairingRequired: (DiscoveredServer) -> Unit,
         ): CustomConnectionSubmitResult =
             when (
                 val result =
@@ -640,67 +634,6 @@ class ConnectionsViewModel
             }
         }
 
-        private val activePairingState = MutableStateFlow<ActivePairingState?>(null)
-        internal val activePairing: StateFlow<ActivePairingState?> = activePairingState.asStateFlow()
-
-        private val activePairingDeadline = MutableStateFlow<Long?>(null)
-        internal val activePairingExpiresAtElapsedMs: StateFlow<Long?> = activePairingDeadline.asStateFlow()
-
-        internal fun openSatellitePairing(server: DiscoveredServer) {
-            val targetId = satelliteConnectionIdFor(server)
-            val now = SystemClock.elapsedRealtime()
-            if (activePairingState.value?.isActiveFor(targetId, now) == true) return
-            val pin = generatePin()
-            val deadline = now + PAIRING_COUNTDOWN_MS
-            activePairingDeadline.value = deadline
-            activePairingState.value =
-                ActivePairingState(
-                    server = server,
-                    clientPin = pin,
-                    expiresAtElapsedMs = deadline,
-                )
-            satellite.requestApproval(server, pin)
-        }
-
-        internal fun submitSatellitePairingPin(pin: String) {
-            val current = activePairingState.value ?: return
-            activePairingState.value = current.copy(submittingPin = true, errorMessage = null)
-            satellite.pairWithPin(current.server, pin)
-        }
-
-        internal fun retrySatellitePairingApproval() {
-            val current = activePairingState.value ?: return
-            val nextPin = nextDistinctPairingPin(current.clientPin)
-            val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
-            activePairingDeadline.value = deadline
-            activePairingState.value =
-                current.copy(
-                    clientPin = nextPin,
-                    awaitingApproval = true,
-                    expiresAtElapsedMs = deadline,
-                    errorMessage = null,
-                )
-            satellite.requestApproval(current.server, nextPin)
-        }
-
-        internal fun onSatellitePairingError(
-            message: String,
-            error: ConnectionError? = null,
-        ): Boolean {
-            val current = activePairingState.value ?: return false
-            val next = reducePairingError(current, message, error)
-            activePairingDeadline.value = next.expiresAtElapsedMs
-            activePairingState.value = next
-            return true
-        }
-
-        internal fun dismissSatellitePairing() {
-            val active = activePairingState.value
-            activePairingDeadline.value = null
-            activePairingState.value = null
-            active?.server?.let { satellite.cancelPairing(satelliteConnectionIdFor(it)) }
-        }
-
         private val _moonlightPin = MutableStateFlow<MoonlightPinPrompt?>(null)
 
         val moonlightPin: StateFlow<MoonlightPinPrompt?> = _moonlightPin.asStateFlow()
@@ -761,8 +694,6 @@ private fun occupancyMapFlow(conns: Map<String, SatelliteConnection>): Flow<Map<
 }
 
 private const val STOP_TIMEOUT_MS = 5_000L
-private const val PAIRING_COUNTDOWN_SECONDS = 120
-private const val PAIRING_COUNTDOWN_MS = PAIRING_COUNTDOWN_SECONDS * 1_000L
 private const val DEFAULT_SATELLITE_HTTP_PORT = 9443
 private const val DEFAULT_SATELLITE_UDP_PORT = 9876
 

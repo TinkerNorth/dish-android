@@ -76,13 +76,20 @@ class GamepadOverlayActivity :
 
     @Inject lateinit var lastPadSkin: LastPadSkinStore
 
-    private lateinit var binding: ActivityGamepadOverlayBinding
+    private class GamepadOverlayRuntime(
+        val binding: ActivityGamepadOverlayBinding,
+        val motionSource: PhoneMotionSource,
+        val batterySource: PhoneBatterySource,
+        val virtualMotionCounter: java.util.concurrent.atomic.AtomicLong,
+    )
+
+    private var runtime: GamepadOverlayRuntime? = null
 
     private val nav by lazy { DishNavigator(this) }
 
     private val skin: GamepadSkin by lazy { gamepadSkinFromName(intent.getStringExtra(EXTRA_GAMEPAD_SKIN)) }
 
-    override fun rootView(): View = binding.root
+    override fun rootView(): View = checkNotNull(runtime).binding.root
 
     override val resendIntervalNs: Long = BaseInputOverlayActivity.RESEND_INTERVAL_NS_DEFAULT
 
@@ -108,10 +115,6 @@ class GamepadOverlayActivity :
     // only the press edge counts. A held button must not chatter the mute at touch-sample rate.
     private var micMuteDown = false
 
-    private lateinit var motionSource: PhoneMotionSource
-    private lateinit var batterySource: PhoneBatterySource
-    private lateinit var virtualMotionCounter: java.util.concurrent.atomic.AtomicLong
-
     private var optionsMenu: Menu? = null
     private var motionDialog: AlertDialog? = null
     private val currentPaint = MutableStateFlow<OverlayMotionPaint?>(null)
@@ -120,8 +123,21 @@ class GamepadOverlayActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityGamepadOverlayBinding.inflate(layoutInflater)
+        val binding = ActivityGamepadOverlayBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        val sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        // Supplier re-reads live rotation on each start(); landscape may resolve to ROTATION_90 or ROTATION_270.
+        val motionSource = PhoneMotionSource(sensorManager, rotationSupplier = ::currentRotation)
+        val batterySource = PhoneBatterySource(applicationContext)
+        val virtualMotionCounter = inputRateStore.motionCounterFor(VIRTUAL_SLOT_ID)
+        val rt =
+            GamepadOverlayRuntime(
+                binding = binding,
+                motionSource = motionSource,
+                batterySource = batterySource,
+                virtualMotionCounter = virtualMotionCounter,
+            )
+        runtime = rt
         installBaseScaffolding()
 
         binding.gamepadTouchView.listener = this
@@ -135,14 +151,9 @@ class GamepadOverlayActivity :
             motionOn = currentPaint.map(::paintMotionOn),
         ) { binding.overlayToolbar.subtitle = it }
 
-        val sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        // Supplier re-reads live rotation on each start(); landscape may resolve to ROTATION_90 or ROTATION_270.
-        motionSource = PhoneMotionSource(sensorManager, rotationSupplier = ::currentRotation)
-        batterySource = PhoneBatterySource(applicationContext)
-        virtualMotionCounter = inputRateStore.motionCounterFor(VIRTUAL_SLOT_ID)
-        repaintFrom(currentMotionPaint())
+        repaintFrom(currentMotionPaint(rt))
 
-        observeMotionPaint()
+        observeMotionPaint(rt)
         observeVirtualFeedback()
         observeMicMute()
         observeArrangement()
@@ -161,13 +172,13 @@ class GamepadOverlayActivity :
                 all[PadArrangementKey(skin, orientation)] ?: PadArrangement()
             }.distinctUntilChanged()
         observeWhileStarted(arrangements) { arrangement ->
-            binding.gamepadTouchView.arrangement = arrangement
+            runtime?.binding?.gamepadTouchView?.arrangement = arrangement
         }
     }
 
     // Hidden, the title bar gives the pad its room; Settings brings it back.
     private fun observeTitleBar() {
-        observeWhileStarted(padTitleBar.state) { shown -> binding.overlayToolbar.isVisible = shown }
+        observeWhileStarted(padTitleBar.state) { shown -> runtime?.binding?.overlayToolbar?.isVisible = shown }
     }
 
     private fun hideTitleBar() {
@@ -178,25 +189,25 @@ class GamepadOverlayActivity :
         )
     }
 
-    private fun observeMotionPaint() {
+    private fun observeMotionPaint(rt: GamepadOverlayRuntime) {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
-                    overlayMotionPaint().collect { paint -> repaint(paint) }
+                    overlayMotionPaint(rt).collect { paint -> repaint(paint) }
                 } finally {
                     // Stop on collector cancellation (STOP / activity destroy) so a backgrounded
                     // overlay never leaks sensor listeners.
-                    motionSource.stop()
+                    rt.motionSource.stop()
                 }
             }
         }
     }
 
-    private fun overlayMotionPaint(): Flow<OverlayMotionPaint> =
+    private fun overlayMotionPaint(rt: GamepadOverlayRuntime): Flow<OverlayMotionPaint> =
         combine(
             hub.connections.map { conns -> conns.firstOrNull { it.id == connectionId } },
             capabilityComposer.state.map { it[VIRTUAL_SLOT_ID] ?: SlotCapabilities.NONE },
-            motionSource.state,
+            rt.motionSource.state,
         ) { summary, capability, sourceState -> OverlayMotionPaint(summary, capability, sourceState) }
             .distinctUntilChanged()
 
@@ -212,11 +223,12 @@ class GamepadOverlayActivity :
     }
 
     private fun showVirtualFeedback(fb: VirtualPadFeedback) {
-        binding.gamepadTouchView.lightbarColor = fb.lightbarColor
-        binding.gamepadTouchView.playerLedMask = fb.playerLedMask
-        binding.gamepadTouchView.leftTriggerEffect = fb.leftTriggerEffect
-        binding.gamepadTouchView.rightTriggerEffect = fb.rightTriggerEffect
-        binding.gamepadTouchView.micMuteLedState = fb.micLedState
+        val touchView = runtime?.binding?.gamepadTouchView ?: return
+        touchView.lightbarColor = fb.lightbarColor
+        touchView.playerLedMask = fb.playerLedMask
+        touchView.leftTriggerEffect = fb.leftTriggerEffect
+        touchView.rightTriggerEffect = fb.rightTriggerEffect
+        touchView.micMuteLedState = fb.micLedState
     }
 
     // The mute state itself, which is what rides the wire, gates capture, and owns the mute pill's
@@ -230,7 +242,7 @@ class GamepadOverlayActivity :
     private fun showMicMuted(muted: Boolean?) {
         val isMuted = muted ?: MicMuteStore.DEFAULT_MUTED
         micMuted = isMuted
-        binding.gamepadTouchView.micMuted = isMuted
+        runtime?.binding?.gamepadTouchView?.micMuted = isMuted
     }
 
     // Resend-thread-only (single-threaded Handler dispatcher).
@@ -269,7 +281,7 @@ class GamepadOverlayActivity :
         // Battery is unconditional: it has its own gating on the connection
         // kind inside the satellite send path, and the cost of a slow battery
         // poll is negligible.
-        batterySource.start(lifecycleScope) { level, status ->
+        runtime?.batterySource?.start(lifecycleScope) { level, status ->
             telemetrySink()?.sendBattery(VIRTUAL_SLOT_ID, level, status)
         }
         // Motion gate + indicator repaint stay with the combine collector,
@@ -278,7 +290,7 @@ class GamepadOverlayActivity :
 
     override fun onPause() {
         super.onPause()
-        batterySource.stop()
+        runtime?.batterySource?.stop()
     }
 
     /**
@@ -294,11 +306,11 @@ class GamepadOverlayActivity :
 
     // Initial paint before the collector starts: the "no gyroscope" state must
     // be ready before onCreateOptionsMenu on phones with no IMU.
-    private fun currentMotionPaint(): OverlayMotionPaint =
+    private fun currentMotionPaint(rt: GamepadOverlayRuntime): OverlayMotionPaint =
         OverlayMotionPaint(
             summary = hub.summary(connectionId),
             capability = capabilityComposer.capabilityFor(VIRTUAL_SLOT_ID),
-            sourceState = motionSource.state.value,
+            sourceState = rt.motionSource.state.value,
         )
 
     // Start/stop the IMU listener only on an edge, so the sensor never runs while the slot is
@@ -307,6 +319,7 @@ class GamepadOverlayActivity :
         capability: SlotCapabilities,
         summary: ConnectionSummary?,
     ) {
+        val motionSource = runtime?.motionSource ?: return
         val open = motionGateOpen(capability, summary)
         if (open && !motionSource.isStreaming) {
             motionSource.startPrimitive(::forwardVirtualMotion)
@@ -324,7 +337,7 @@ class GamepadOverlayActivity :
         accelZ: Short,
         deltaUs: Int,
     ) {
-        virtualMotionCounter.incrementAndGet()
+        runtime?.virtualMotionCounter?.incrementAndGet()
         telemetrySink()?.sendMotion(
             VIRTUAL_SLOT_ID,
             gyroX,
@@ -367,10 +380,13 @@ class GamepadOverlayActivity :
 
     private fun repaintFrom(paint: OverlayMotionPaint) {
         currentPaint.value = paint
-        binding.gamepadTouchView.trackpadMode = trackpadModeFor(paint.summary, paint.capability)
-        // Slide-to-pull rails only for emulated types with analog triggers; a
-        // Switch-typed pad keeps plain full-press rails.
-        binding.gamepadTouchView.analogTriggers = paint.capability.typeOk(Feature.ANALOG_TRIGGERS)
+        val touchView = runtime?.binding?.gamepadTouchView
+        if (touchView != null) {
+            touchView.trackpadMode = trackpadModeFor(paint.summary, paint.capability)
+            // Slide-to-pull rails only for emulated types with analog triggers; a
+            // Switch-typed pad keeps plain full-press rails.
+            touchView.analogTriggers = paint.capability.typeOk(Feature.ANALOG_TRIGGERS)
+        }
         paintMenu(paint)
     }
 
@@ -414,6 +430,7 @@ class GamepadOverlayActivity :
     override fun onDestroy() {
         motionDialog?.dismiss()
         motionDialog = null
+        runtime = null
         super.onDestroy()
     }
 

@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -21,6 +22,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.PcLiveDetailTelemetry
 import com.tinkernorth.dish.ui.connections.PcSessionTelemetry
@@ -41,6 +44,7 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 private const val PC_RETRY_TICK_MS = 1_000L
+private const val PC_LIVE_PICTURE_TICK_MS = 1_000L
 private const val PC_LEAF_SUMMARY_TRAVERSAL = 0f
 
 /** `O(visible)` live RTT badge leaf for a PC card's status row. */
@@ -194,4 +198,28 @@ internal fun PcLiveTelemetryCardLeaf(
             }
         }
     }
+}
+
+/**
+ * Isolated 1 Hz leaf composable rendering the live picture figures (`1920 × 1080 · 60 fps · 14 ms`)
+ * inside [PcDetailScreen] without recomposing the parent screen or app rows while streaming.
+ */
+@Composable
+internal fun PcDetailLivePictureLeaf(
+    connectionId: String,
+    activeHere: Boolean,
+    streamVideo: StreamVideo?,
+    viewerStatusProvider: () -> ViewerStatus?,
+) {
+    if (!activeHere || streamVideo == null) return
+    var status by remember(connectionId, activeHere) { mutableStateOf(viewerStatusProvider()) }
+    LaunchedEffect(connectionId, activeHere) {
+        while (true) {
+            status = viewerStatusProvider()
+            delay(PC_LIVE_PICTURE_TICK_MS)
+        }
+    }
+    val figures = resolvePictureFigures(streamVideo, status) ?: return
+    Spacer(modifier = Modifier.height(DishSpace.s6))
+    PictureSubsection(figures = figures)
 }

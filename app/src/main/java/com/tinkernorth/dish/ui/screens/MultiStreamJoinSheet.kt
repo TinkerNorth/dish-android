@@ -68,6 +68,7 @@ data class MultiStreamJoinPromptUi(
     val fallbackDisplayId: String? = null,
     val separateScreenReason: SeparateScreenReason? = null,
     val isBusy: Boolean = false,
+    val bindContext: PlayAutoBindContext = PlayAutoBindContext(pcName, emptyList(), 0, 0),
 )
 
 @Immutable
@@ -76,6 +77,7 @@ data class TvTakeoverPromptUi(
     val pcName: String,
     val appId: String,
     val currentPlaceLabel: String,
+    val bindContext: PlayAutoBindContext = PlayAutoBindContext(pcName, emptyList(), 0, 0),
 )
 
 /**

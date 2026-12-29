@@ -76,8 +76,6 @@ internal data class ForegroundDiscoveryPolicyState(
     val anyTrackedScreenSeen: Boolean = false,
     val mainActivityStarted: Boolean = false,
     val mainShellOnConnectionsTab: Boolean = false,
-    val connectionsActivityStarted: Boolean = false,
-    val configureBindingsActivityStarted: Boolean = false,
     val setupActivityStarted: Boolean = false,
     val setupDestinationActive: Boolean = false,
     val permissionGranted: Boolean = true,
@@ -92,15 +90,12 @@ internal data class ForegroundDiscoveryPolicyState(
                 (
                     !anyTrackedScreenSeen ||
                         mainActivityStarted ||
-                        connectionsActivityStarted ||
-                        configureBindingsActivityStarted ||
                         setupActivityStarted
                 )
 
     val onConnectionsOrSetup: Boolean
         get() =
             (mainActivityStarted && mainShellOnConnectionsTab) ||
-                connectionsActivityStarted ||
                 (setupActivityStarted && setupDestinationActive)
 }
 
@@ -212,26 +207,6 @@ class ForegroundDiscoveryCoordinator
                     anyTrackedScreenSeen = true,
                     mainActivityStarted = started,
                     mainShellOnConnectionsTab = started && onConnectionsTab,
-                )
-            }
-        }
-
-        /** Updates whether standalone ConnectionsActivity is currently started. */
-        fun setConnectionsActivityStarted(started: Boolean) {
-            see {
-                it.copy(
-                    anyTrackedScreenSeen = true,
-                    connectionsActivityStarted = started,
-                )
-            }
-        }
-
-        /** Updates whether standalone ConfigureBindingsActivity is currently started. */
-        fun setConfigureBindingsActivityStarted(started: Boolean) {
-            see {
-                it.copy(
-                    anyTrackedScreenSeen = true,
-                    configureBindingsActivityStarted = started,
                 )
             }
         }

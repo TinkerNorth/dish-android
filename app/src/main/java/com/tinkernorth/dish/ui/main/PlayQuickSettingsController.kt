@@ -111,6 +111,12 @@ internal class PlayQuickSettingsController(
     @Composable
     private fun QuickSettingsOverlayContent(onDismiss: () -> Unit) {
         val isVisible by visible.collectAsStateWithLifecycle()
+        if (!isVisible) return
+        QuickSettingsOverlayBody(onDismiss = onDismiss)
+    }
+
+    @Composable
+    private fun QuickSettingsOverlayBody(onDismiss: () -> Unit) {
         val hasParent by hasParentState.collectAsStateWithLifecycle()
         val liveVideo by liveVideoOverride.collectAsStateWithLifecycle()
         val liveAudio by liveAudioOverride.collectAsStateWithLifecycle()
@@ -119,7 +125,6 @@ internal class PlayQuickSettingsController(
         val global by deps.streamSettings.globalState.collectAsStateWithLifecycle()
         val perPc by deps.streamSettings.perPcOverrides.collectAsStateWithLifecycle()
         val perGame by deps.streamSettings.perGameOverrides.collectAsStateWithLifecycle()
-        if (!isVisible) return
         val appId = currentAppId()
         val editorUi =
             remember(appId, panel, global, perPc, perGame, liveVideo, liveAudio, notice) {

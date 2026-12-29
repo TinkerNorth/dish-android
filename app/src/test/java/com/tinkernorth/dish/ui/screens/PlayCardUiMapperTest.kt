@@ -32,8 +32,6 @@ import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.net.SATELLITE_VERSION_FOR_SCREEN
 import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.source.screen.Viewing
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.kit.DishMarkKind
@@ -180,7 +178,6 @@ class PlayCardUiMapperTest {
                         searchingTvs = false,
                         castTargets = emptyList(),
                         removedCastTargetIds = emptySet(),
-                        viewerStatus = null,
                         scrollToScreenAndSoundToken = 0,
                     ),
             )
@@ -237,7 +234,6 @@ class PlayCardUiMapperTest {
         showOnPickerOpen: Boolean = false,
         castTargets: List<CastTarget> = emptyList(),
         removedCastTargetIds: Set<String> = emptySet(),
-        viewerStatus: ViewerStatus? = null,
         scrollToken: Int = 0,
         isTelevision: Boolean = false,
     ): PcScreenAndSoundInput =
@@ -252,7 +248,6 @@ class PlayCardUiMapperTest {
             searchingTvs = false,
             castTargets = castTargets,
             removedCastTargetIds = removedCastTargetIds,
-            viewerStatus = viewerStatus,
             scrollToScreenAndSoundToken = scrollToken,
             isTelevision = isTelevision,
         )
@@ -362,7 +357,6 @@ class PlayCardUiMapperTest {
                 sampleDetailInput(
                     screen = liveScreen,
                     hostFeatures = virtualHdrFeatures,
-                    viewerStatus = ViewerStatus(ViewerPhase.STREAMING, hdr10Active = false),
                 ),
             )
         assertEquals("Virtual display · SDR", liveNoSound.screenAndSound?.hostPipelineSummary)

@@ -212,7 +212,7 @@ class ForegroundDiscoveryCoordinatorTest {
         val fx = newFixture(granted = true)
         fx.owner.registry.addObserver(fx.coordinator)
         fx.owner.registry.currentState = Lifecycle.State.STARTED
-        fx.coordinator.setConnectionsActivityStarted(true)
+        fx.coordinator.setMainActivityShellState(started = true, onConnectionsTab = true)
         fx.scope.runCurrent()
         assertTrue(fx.coordinator.foregroundDiscoveryActive.value)
 
@@ -264,7 +264,7 @@ class ForegroundDiscoveryCoordinatorTest {
         val fx = newFixture(granted = true)
         fx.owner.registry.addObserver(fx.coordinator)
         fx.owner.registry.currentState = Lifecycle.State.STARTED
-        fx.coordinator.setConnectionsActivityStarted(true)
+        fx.coordinator.setMainActivityShellState(started = true, onConnectionsTab = true)
         fx.scope.runCurrent()
         assertTrue(fx.coordinator.foregroundDiscoveryActive.value)
 
@@ -282,7 +282,7 @@ class ForegroundDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun `standalone ConfigureBindingsActivity keeps foregroundActive true and stops sweeps immediately on onStop`() {
+    fun `SetupConnectionActivity keeps foregroundActive true while MainActivity stops and stops immediately on onStop`() {
         val fx = newFixture(granted = true)
         fx.owner.registry.addObserver(fx.coordinator)
         fx.owner.registry.currentState = Lifecycle.State.STARTED
@@ -290,13 +290,13 @@ class ForegroundDiscoveryCoordinatorTest {
         fx.scope.runCurrent()
         assertTrue(fx.coordinator.foregroundDiscoveryActive.value)
 
-        // Transitioning from MainActivity to standalone ConfigureBindingsActivity keeps discovery alive.
-        fx.coordinator.setConfigureBindingsActivityStarted(true)
+        // Transitioning from MainActivity to SetupConnectionActivity keeps discovery alive.
+        fx.coordinator.setSetupConnectionState(started = true, destinationActive = false)
         fx.coordinator.setMainActivityShellState(started = false, onConnectionsTab = false)
         fx.scope.runCurrent()
         assertTrue(fx.coordinator.foregroundDiscoveryActive.value)
 
-        // Streaming while on ConfigureBindingsActivity pauses continuous sweeps.
+        // Streaming while off the destination step pauses continuous sweeps.
         fx.playState.value = PlayState(playing = setOf("0"))
         fx.scope.runCurrent()
         assertFalse(fx.coordinator.foregroundDiscoveryActive.value)
@@ -305,8 +305,8 @@ class ForegroundDiscoveryCoordinatorTest {
         fx.scope.runCurrent()
         assertTrue(fx.coordinator.foregroundDiscoveryActive.value)
 
-        // Backgrounding standalone ConfigureBindingsActivity immediately stops discovery.
-        fx.coordinator.setConfigureBindingsActivityStarted(false)
+        // Backgrounding SetupConnectionActivity immediately stops discovery.
+        fx.coordinator.setSetupConnectionState(started = false, destinationActive = false)
         fx.scope.runCurrent()
         assertFalse(fx.coordinator.foregroundDiscoveryActive.value)
     }

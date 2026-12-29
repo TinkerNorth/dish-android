@@ -27585,9 +27585,9 @@ HSPLcom/tinkernorth/dish/ui/main/MainActivity;->access$onFirstComposeFrame(Lcom/
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->access$tellOfAStopInTheBackground(Lcom/tinkernorth/dish/ui/main/MainActivity;Lcom/tinkernorth/dish/source/system/StoppedInBackground;)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->access$tellOfTheTimeAway(Lcom/tinkernorth/dish/ui/main/MainActivity;Lcom/tinkernorth/dish/composer/AwayNumbers;)V
 PLcom/tinkernorth/dish/ui/main/MainActivity;->addBluetoothHost()V
-HSPLcom/tinkernorth/dish/ui/main/MainActivity;->attachHost()Lcom/tinkernorth/dish/hotpath/overlay/GamepadActivityHost;
+HSPLcom/tinkernorth/dish/ui/main/MainActivity;->attachHost(Landroid/view/View;)Lcom/tinkernorth/dish/hotpath/overlay/GamepadActivityHost;
 PLcom/tinkernorth/dish/ui/main/MainActivity;->dispatchTouchEvent(Landroid/view/MotionEvent;)Z
-HSPLcom/tinkernorth/dish/ui/main/MainActivity;->floatIfAsked()V
+HSPLcom/tinkernorth/dish/ui/main/MainActivity;->floatIfAsked(Lcom/tinkernorth/dish/ui/main/MainDashboardRuntime;)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->getAwayMeter()Lcom/tinkernorth/dish/composer/AwayMeter;
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->getBackgroundPlayLedger()Lcom/tinkernorth/dish/source/system/BackgroundPlayLedger;
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->getBindingViewModel()Lcom/tinkernorth/dish/ui/main/ConfigureBindingsViewModel;
@@ -27624,11 +27624,10 @@ HSPLcom/tinkernorth/dish/ui/main/MainActivity;->getUsbGamepadManager()Lcom/tinke
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->getViewModel()Lcom/tinkernorth/dish/ui/main/MainViewModel;
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->handleBindingApplyState(Lcom/tinkernorth/dish/ui/main/ApplyState;)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->installComposeShell$lambda$0(Lcom/tinkernorth/dish/ui/screens/MainShellComposeSources;Lcom/tinkernorth/dish/ui/main/MainActivity;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
-HSPLcom/tinkernorth/dish/ui/main/MainActivity;->installComposeShell()V
-HSPLcom/tinkernorth/dish/ui/main/MainActivity;->installDashboard$padCountdownOverlay(Lcom/tinkernorth/dish/ui/main/MainActivity;Landroid/view/View;Landroidx/core/view/WindowInsetsCompat;)Landroidx/core/view/WindowInsetsCompat;
+HSPLcom/tinkernorth/dish/ui/main/MainActivity;->installComposeShell(Lcom/tinkernorth/dish/ui/main/MainDashboardRuntime;)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->installDashboard(Z)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->nav_delegate$lambda$0(Lcom/tinkernorth/dish/ui/main/MainActivity;)Lcom/tinkernorth/dish/ui/common/DishNavigator;
-HSPLcom/tinkernorth/dish/ui/main/MainActivity;->observeActivityStreams()V
+HSPLcom/tinkernorth/dish/ui/main/MainActivity;->observeActivityStreams(Lcom/tinkernorth/dish/ui/main/MainDashboardRuntime;)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->onConnectionsTabChanged(Z)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->onCreate$lambda$0(Lcom/tinkernorth/dish/ui/main/MainActivity;)Z
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->onCreate(Landroid/os/Bundle;)V
@@ -27639,7 +27638,6 @@ HSPLcom/tinkernorth/dish/ui/main/MainActivity;->onResume()V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->onStart()V
 PLcom/tinkernorth/dish/ui/main/MainActivity;->onStop()V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->onWindowFocusChanged(Z)V
-HSPLcom/tinkernorth/dish/ui/main/MainActivity;->padCountdownOverlay(Landroid/view/View;Landroidx/core/view/WindowInsetsCompat;)Landroidx/core/view/WindowInsetsCompat;
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->postFirstDrawRunnable$onPostFirstDraw(Lcom/tinkernorth/dish/ui/main/MainActivity;)V
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->redirectedAwayFromTheDashboard()Z
 HSPLcom/tinkernorth/dish/ui/main/MainActivity;->shellViewModels_delegate$lambda$0(Lcom/tinkernorth/dish/ui/main/MainActivity;)Lcom/tinkernorth/dish/ui/screens/MainShellViewModels;
@@ -30080,7 +30078,7 @@ PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcDetailScreen$lambda$0$0()
 PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcDetailScreen$lambda$1(Landroidx/compose/runtime/MutableState;)Z
 PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcDetailScreen$lambda$4$0$0(Lcom/tinkernorth/dish/ui/screens/PcDetailUi;Landroidx/compose/foundation/lazy/LazyListState;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/MutableState;Landroidx/compose/foundation/layout/BoxScope;Landroidx/compose/ui/unit/Dp;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcDetailScreen$lambda$4(Lcom/tinkernorth/dish/ui/screens/PcDetailUi;Ljava/lang/String;ZLkotlin/jvm/functions/Function0;Landroidx/compose/foundation/lazy/LazyListState;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/MutableState;Landroidx/compose/foundation/layout/BoxScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
-PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcDetailScreen(Lcom/tinkernorth/dish/ui/screens/PcDetailUi;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcDetailScreen(Lcom/tinkernorth/dish/ui/screens/PcDetailUi;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcManagementCard$lambda$0$0(ZILkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcManagementCard$lambda$0(ZILkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function0;Landroidx/compose/foundation/layout/ColumnScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/PcDetailScreenKt;->PcPointerCard$lambda$0(Lcom/tinkernorth/dish/ui/screens/PcDetailUi;Lkotlin/jvm/functions/Function0;Landroidx/compose/foundation/layout/ColumnScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;

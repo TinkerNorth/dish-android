@@ -169,14 +169,15 @@ class PadTouchpadCapture(
             warnOnceAboutMissingRange(deviceId)
             return true
         }
-        touchpad.bind(event, xRange, yRange)
-        frames.onCaptured(
-            slotId = slotId,
-            event = touchpad,
-            liftingIndex = liftingIndexOf(event.actionMasked, event.actionIndex),
-            buttonPressed = event.buttonState and MotionEvent.BUTTON_PRIMARY != 0,
-            eventTimeMs = event.eventTime,
-        )
+        touchpad.withEvent(event, xRange, yRange) { captured ->
+            frames.onCaptured(
+                slotId = slotId,
+                event = captured,
+                liftingIndex = liftingIndexOf(event.actionMasked, event.actionIndex),
+                buttonPressed = event.buttonState and MotionEvent.BUTTON_PRIMARY != 0,
+                eventTimeMs = event.eventTime,
+            )
+        }
         return true
     }
 

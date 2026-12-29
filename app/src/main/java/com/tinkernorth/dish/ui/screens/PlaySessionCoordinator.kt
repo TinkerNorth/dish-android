@@ -16,6 +16,7 @@ import com.tinkernorth.dish.composer.applyPlayAutoBind
 import com.tinkernorth.dish.composer.resolvePcLiveSession
 import com.tinkernorth.dish.composer.soundEndedMessageFor
 import com.tinkernorth.dish.composer.undoPlayAutoBind
+import com.tinkernorth.dish.composer.willPlayLandOnThisDevice
 import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
 import com.tinkernorth.dish.core.model.DisplaysCatalog
@@ -150,7 +151,6 @@ class PlaySessionCoordinator internal constructor(
     val state: StateFlow<PlaySessionUiState> = _state.asStateFlow()
 
     private val localEndingExpiryJobs = ConcurrentHashMap<String, Job>()
-    private val pendingConfirmContexts = ConcurrentHashMap<String, PlayAutoBindContext>()
     private val wakeJobs = ConcurrentHashMap<String, Job>()
 
     private val _events =
@@ -169,11 +169,9 @@ class PlaySessionCoordinator internal constructor(
         }
     }
 
-    // Pure read safe to call inside Compose remember blocks; expiry pruning runs via scheduled jobs.
-    fun activeLocalEndingFor(connectionId: String): EndedViewing? {
-        val entry = _state.value.localEndings[connectionId] ?: return null
-        return if (clockMs() - entry.recordedAtMs > LOCAL_ENDING_TTL_MS) null else entry.ending
-    }
+    // Pure read safe to call from non-Compose code; Compose callers should pass collected
+    // `playSessionState.localEndings` directly to top-level [activeLocalEndingFor].
+    fun activeLocalEndingFor(connectionId: String): EndedViewing? = activeLocalEndingFor(_state.value.localEndings, connectionId, clockMs())
 
     fun openShowOnPicker(connectionId: String) {
         _state.update {
@@ -320,18 +318,6 @@ class PlaySessionCoordinator internal constructor(
         screenController.stopThePictureAsync(connectionId)
     }
 
-    internal fun storePendingConfirmContext(
-        connectionId: String,
-        ctx: PlayAutoBindContext,
-    ) {
-        pendingConfirmContexts[connectionId] = ctx
-    }
-
-    internal fun pendingConfirmContextOrDefault(
-        connectionId: String,
-        pcName: String,
-    ): PlayAutoBindContext = pendingConfirmContexts[connectionId] ?: PlayAutoBindContext(pcName, emptyList(), 0, 0)
-
     internal fun replaceWakeJob(
         connectionId: String,
         startJob: () -> Job,
@@ -394,21 +380,18 @@ class PlaySessionCoordinator internal constructor(
     }
 
     fun dismissTvTakeover() {
-        val current = _state.value.pendingTakeoverPrompt ?: return
-        pendingConfirmContexts.remove(current.connectionId)
+        if (_state.value.pendingTakeoverPrompt == null) return
         _state.update { it.copy(pendingTakeoverPrompt = null) }
     }
 
     fun confirmTvTakeover() {
         val prompt = _state.value.pendingTakeoverPrompt ?: return
-        val ctx = pendingConfirmContexts.remove(prompt.connectionId) ?: PlayAutoBindContext(prompt.pcName, emptyList(), 0, 0)
         _state.update { it.copy(pendingTakeoverPrompt = null) }
-        scope.launch { executePlay(prompt.connectionId, prompt.appId, ctx, confirmedTakeover = true) }
+        scope.launch { executePlay(prompt.connectionId, prompt.appId, prompt.bindContext, confirmedTakeover = true) }
     }
 
     fun dismissMultiStreamJoin() {
-        val current = _state.value.pendingMultiStreamJoin ?: return
-        pendingConfirmContexts.remove(current.connectionId)
+        if (_state.value.pendingMultiStreamJoin == null) return
         _state.update { it.copy(pendingMultiStreamJoin = null) }
     }
 
@@ -445,7 +428,6 @@ class PlaySessionCoordinator internal constructor(
     ) {
         when (settlement) {
             MultiStreamJoinSettlement.Opened -> {
-                pendingConfirmContexts.remove(prompt.connectionId)
                 _state.update { it.copy(pendingMultiStreamJoin = null) }
                 applyAutoBind(prompt.connectionId, ctx)
                 _events.tryEmit(PlayUiEvent.OpenPlaySurface(prompt.connectionId))
@@ -453,12 +435,10 @@ class PlaySessionCoordinator internal constructor(
             is MultiStreamJoinSettlement.UpdatePrompt ->
                 _state.update { it.copy(pendingMultiStreamJoin = settlement.nextPrompt) }
             is MultiStreamJoinSettlement.ShowNotice -> {
-                pendingConfirmContexts.remove(prompt.connectionId)
                 _state.update { it.copy(pendingMultiStreamJoin = null) }
                 _events.tryEmit(PlayUiEvent.ShowNotice(settlement.messageRes))
             }
             is MultiStreamJoinSettlement.Failed -> {
-                pendingConfirmContexts.remove(prompt.connectionId)
                 _state.update { it.copy(pendingMultiStreamJoin = null) }
                 recordLocalEnding(prompt.connectionId, settlement.reason, app = settlement.app)
             }
@@ -636,8 +616,7 @@ class PlaySessionCoordinator internal constructor(
         multi: com.tinkernorth.dish.core.model.MultiStreamMeta,
         activeStreams: Int,
     ) {
-        pendingConfirmContexts[connectionId] = bindContext
-        val prompt = buildMultiStreamJoinPromptUi(connectionId, bindContext.pcName, appId, stateBefore, multi, activeStreams)
+        val prompt = buildMultiStreamJoinPromptUi(connectionId, bindContext.pcName, appId, stateBefore, multi, activeStreams, bindContext)
         _state.update { it.copy(pendingMultiStreamJoin = prompt) }
         scope.launch { refreshMultiStreamJoinDisplays(connectionId) }
     }
@@ -654,7 +633,6 @@ class PlaySessionCoordinator internal constructor(
         videoBefore: ScreenPlace,
     ) {
         val currentPlace = (videoBefore as? ScreenPlace.Cast)?.name.orEmpty()
-        pendingConfirmContexts[connectionId] = bindContext
         _state.update {
             it.copy(
                 pendingTakeoverPrompt =
@@ -663,6 +641,7 @@ class PlaySessionCoordinator internal constructor(
                         pcName = bindContext.pcName,
                         appId = appId,
                         currentPlaceLabel = currentPlace,
+                        bindContext = bindContext,
                     ),
             )
         }
@@ -749,16 +728,24 @@ private fun mergeDisplaysCatalogIntoJoinState(
     )
 }
 
+fun activeLocalEndingFor(
+    localEndings: Map<String, LocalPictureEnding>,
+    connectionId: String,
+    nowMs: Long = System.currentTimeMillis(),
+): EndedViewing? {
+    val entry = localEndings[connectionId] ?: return null
+    return if (nowMs - entry.recordedAtMs > LOCAL_ENDING_TTL_MS) null else entry.ending
+}
+
 private fun willPlayLandHere(
     isTelevision: Boolean,
     before: PcScreen?,
-): Boolean {
-    val videoBefore = before?.state?.video
-    return isTelevision ||
-        videoBefore == null ||
-        videoBefore == ScreenPlace.Nowhere ||
-        (videoBefore == ScreenPlace.Here && before.viewing?.picture == null)
-}
+): Boolean =
+    isTelevision ||
+        willPlayLandOnThisDevice(
+            video = before?.state?.video,
+            viewingPictureHere = before?.viewing?.picture != null,
+        )
 
 private fun didPlayOpenHere(
     isTelevision: Boolean,
