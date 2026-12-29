@@ -85,8 +85,4 @@ fun tofuVerdict(
     }
 
 // Lowercase hex SHA-256 of a DER-encoded cert. Pure so the verifier and tests share it.
-fun sha256FingerprintHex(certDer: ByteArray): String =
-    MessageDigest
-        .getInstance("SHA-256")
-        .digest(certDer)
-        .joinToString("") { "%02x".format(it) }
+fun sha256FingerprintHex(certDer: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(certDer).toHexString()

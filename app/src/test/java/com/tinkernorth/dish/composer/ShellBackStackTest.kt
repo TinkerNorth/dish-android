@@ -114,6 +114,15 @@ class ShellBackStackTest {
         val encoded = encodeShellBackStack(stack)
         assertEquals(stack, decodeShellBackStack(encoded))
 
+        val colonStack =
+            listOf(
+                ShellEntry.Tab(ShellPlace.HOME),
+                ShellEntry.PcDetail("sat:[fe80::1]:9876", scrollToScreenAndSound = true),
+                ShellEntry.EditBinding("slot:1", preselectedHostId = "bt:AA:BB:CC:DD:EE:FF"),
+            )
+        assertEquals(colonStack, decodeShellBackStack(encodeShellBackStack(colonStack)))
+        assertEquals(listOf(ShellEntry.Tab(ShellPlace.HOME)), decodeShellBackStack(listOf("legacy:corrupt")))
+
         val pruned =
             reduceShellNav(
                 ShellNavState(backStack = stack),

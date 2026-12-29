@@ -141,7 +141,7 @@ internal fun splitRawDescriptors(raw: ByteArray?): Pair<String?, String?> {
     return device.ifEmpty { null } to configuration.ifEmpty { null }
 }
 
-internal fun hexOf(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and HEX_BYTE_MASK) }
+internal fun hexOf(bytes: ByteArray): String = bytes.toHexString()
 
 private const val STRING_DESCRIPTOR_TYPE = 3
 private const val STRING_HEADER_BYTES = 2

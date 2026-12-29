@@ -412,15 +412,16 @@ internal fun buildTvCompanionPairUri(
     clientPin: String,
     host: String? = null,
 ): String {
-    val encodedName = URLEncoder.encode(pcName, Charsets.UTF_8.name())
-    val encodedPin = URLEncoder.encode(clientPin, Charsets.UTF_8.name())
-    val hostPart =
-        host
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { "&host=${URLEncoder.encode(it, Charsets.UTF_8.name())}" }
-            .orEmpty()
-    return "dish://pair-relay?v=1$hostPart&name=$encodedName&pin=$encodedPin&protocol=satellite"
+    val params =
+        buildList {
+            add("v" to "1")
+            host?.trim()?.takeIf(String::isNotEmpty)?.let { add("host" to it) }
+            add("name" to pcName)
+            add("pin" to clientPin)
+            add("protocol" to "satellite")
+        }
+    val query = params.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8.name()).replace("+", "%20")}" }
+    return "dish://pair-relay?$query"
 }
 
 @Composable

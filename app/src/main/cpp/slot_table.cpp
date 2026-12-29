@@ -919,8 +919,7 @@ void SlotTable::refreshMirrors() {
     }
 }
 
-bool SlotTable::readDeviceState(const int32_t deviceId,
-                                int32_t out[gamepad::kDeviceStateFields]) {
+bool SlotTable::readDeviceState(const int32_t deviceId, int32_t out[gamepad::kDeviceStateFields]) {
     const int index = find(deviceId);
     if (index < 0) return false;
     const DeviceState s = readMirror(slots_[static_cast<size_t>(index)]);

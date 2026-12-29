@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.core.net.moonlight
 
+import com.tinkernorth.dish.core.net.urlHost
 import java.net.URLEncoder
 
 // Builds the Moonlight HTTP/HTTPS request URLs and query strings (Wolf
@@ -16,31 +17,31 @@ fun serverInfoHttp(
     address: String,
     httpPort: Int,
     uniqueId: String,
-): String = "http://$address:$httpPort/serverinfo?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
+): String = "http://${urlHost(address)}:$httpPort/serverinfo?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
 fun serverInfoHttps(
     address: String,
     httpsPort: Int,
     uniqueId: String,
-): String = "https://$address:$httpsPort/serverinfo?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
+): String = "https://${urlHost(address)}:$httpsPort/serverinfo?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
 fun pairHttp(
     address: String,
     httpPort: Int,
     params: Map<String, String>,
-): String = "http://$address:$httpPort/pair?" + encodeMoonlightQuery(params)
+): String = "http://${urlHost(address)}:$httpPort/pair?" + encodeMoonlightQuery(params)
 
 fun pairHttps(
     address: String,
     httpsPort: Int,
     params: Map<String, String>,
-): String = "https://$address:$httpsPort/pair?" + encodeMoonlightQuery(params)
+): String = "https://${urlHost(address)}:$httpsPort/pair?" + encodeMoonlightQuery(params)
 
 fun appList(
     address: String,
     httpsPort: Int,
     uniqueId: String,
-): String = "https://$address:$httpsPort/applist?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
+): String = "https://${urlHost(address)}:$httpsPort/applist?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
 /**
  * /launch carries the app id, rikey/rikeyid, display mode, surround audio layout, and optional
@@ -74,7 +75,7 @@ fun launch(
             val scale = options.scaleFactor
             if (scale != null && scale > 0) put("scaleFactor", scale.toString())
         }
-    return "https://$address:$httpsPort/launch?" + encodeMoonlightQuery(params)
+    return "https://${urlHost(address)}:$httpsPort/launch?" + encodeMoonlightQuery(params)
 }
 
 fun resume(
@@ -103,14 +104,14 @@ fun resume(
                 if (scale != null && scale > 0) put("scaleFactor", scale.toString())
             }
         }
-    return "https://$address:$httpsPort/resume?" + encodeMoonlightQuery(params)
+    return "https://${urlHost(address)}:$httpsPort/resume?" + encodeMoonlightQuery(params)
 }
 
 fun cancel(
     address: String,
     httpsPort: Int,
     uniqueId: String,
-): String = "https://$address:$httpsPort/cancel?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
+): String = "https://${urlHost(address)}:$httpsPort/cancel?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
 internal fun encodeMoonlightQuery(params: Map<String, String>): String =
     params.entries.joinToString("&") { (k, v) ->

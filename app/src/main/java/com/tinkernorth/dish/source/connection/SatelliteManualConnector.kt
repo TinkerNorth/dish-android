@@ -7,6 +7,7 @@ import com.tinkernorth.dish.core.model.CatalogDto
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
 import com.tinkernorth.dish.core.net.HttpReply
+import com.tinkernorth.dish.core.net.isIpv4Literal
 import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.repository.ConnectionStore
@@ -100,7 +101,7 @@ internal fun resolveManualSatelliteServer(server: DiscoveredServer): ManualServe
     val host = server.ip.trim()
     if (isIpv6Literal(host)) return ManualServerResolution.Failed(ConnectionError.Ipv6Unsupported)
     if (isPrivateHostLiteral(host)) return ManualServerResolution.Ready(server.copy(ip = host))
-    if (isNumericIpv4Literal(host)) return ManualServerResolution.Failed(ConnectionError.ServerUnreachable)
+    if (isIpv4Literal(host)) return ManualServerResolution.Failed(ConnectionError.ServerUnreachable)
     val resolved = runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
     val ipv4 = resolved.filterIsInstance<Inet4Address>().firstOrNull()?.hostAddress
     return when {
@@ -109,11 +110,6 @@ internal fun resolveManualSatelliteServer(server: DiscoveredServer): ManualServe
         else -> ManualServerResolution.Failed(ConnectionError.ServerUnreachable)
     }
 }
-
-private fun isNumericIpv4Literal(host: String): Boolean =
-    host.split('.').let { parts -> parts.size == IPV4_PART_COUNT && parts.all { p -> p.isNotEmpty() && p.all { it in '0'..'9' } } }
-
-private const val IPV4_PART_COUNT = 4
 
 private val SATELLITE_CAPABILITY_KEYS =
     setOf(

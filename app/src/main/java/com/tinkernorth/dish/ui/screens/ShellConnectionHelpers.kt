@@ -11,6 +11,7 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
+import com.tinkernorth.dish.core.net.parseHostPortInput
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
@@ -88,7 +89,7 @@ internal fun findConnectionIdForPairRelay(
 ): String? {
     val hostPrefix =
         relay.host
-            ?.substringBefore(':')
+            ?.let { parseHostPortInput(it)?.host }
             ?.trim()
             .orEmpty()
     val name = relay.pcName?.trim().orEmpty()

@@ -6,10 +6,8 @@ private const val IPV4_OCTETS = 4
 private const val OCTET_MAX_DIGITS = 3
 private const val OCTET_MAX = 255
 private const val IPV6_GROUPS = 8
-private const val IPV6_BYTES = 16
 private const val HEXTET_MAX_DIGITS = 4
 private const val HEX_RADIX = 16
-private const val BYTE_MASK = 0xFF
 
 // RFC 1918 private blocks, RFC 6598 CGNAT (Tailscale), plus the link-local and loopback blocks a
 // LAN or mesh-VPN receiver may sit on.
@@ -25,11 +23,10 @@ private const val LINK_LOCAL_SECOND_OCTET = 254
 private const val LOOPBACK_FIRST_OCTET = 127
 
 // fc00::/7 unique local, fe80::/10 link-local.
-private const val UNIQUE_LOCAL_FIRST_BYTE_FC = 0xfc
-private const val UNIQUE_LOCAL_FIRST_BYTE_FD = 0xfd
-private const val LINK_LOCAL_FIRST_BYTE = 0xfe
-private const val LINK_LOCAL_PREFIX_MASK = 0xc0
-private const val LINK_LOCAL_PREFIX = 0x80
+private const val IPV6_ULA_MASK = 0xFE00
+private const val IPV6_ULA_PREFIX = 0xFC00
+private const val IPV6_LINK_LOCAL_MASK = 0xFFC0
+private const val IPV6_LINK_LOCAL_PREFIX = 0xFE80
 
 /**
  * True only for a numeric IP literal in a private/local range, parsed without
@@ -45,8 +42,8 @@ fun isPrivateHostLiteral(host: String): Boolean {
         } else {
             host
         }
-    parseIpv4(candidate)?.let { return isPrivateIpv4(it) }
-    parseIpv6(candidate)?.let { return isPrivateIpv6(it) }
+    parseIpv4Octets(candidate)?.let { return isPrivateIpv4(it) }
+    ipv6Groups(candidate)?.let { return isPrivateIpv6(it) }
     return false
 }
 
@@ -57,14 +54,17 @@ fun isPrivateHostLiteral(host: String): Boolean {
  */
 fun isIpv6Literal(host: String): Boolean {
     val unbracketed = if (host.startsWith("[") && host.endsWith("]")) host.substring(1, host.length - 1) else host
-    val address = unbracketed.substringBefore('%')
-    return parseIpv6(address) != null
+    return ipv6Groups(unbracketed.substringBefore('%')) != null
 }
+
+/** True for a canonical dotted-decimal IPv4 literal (no leading zeroes, each octet 0..255). */
+fun isIpv4Literal(host: String): Boolean = parseIpv4Octets(host) != null
 
 /** Brackets bare IPv6 literals for URI/URL authority slots; leaves IPv4, hostnames, and bracketed hosts untouched. */
 fun urlHost(host: String): String = if (!host.startsWith("[") && isIpv6Literal(host)) "[$host]" else host
 
-private fun parseIpv4(host: String): IntArray? {
+/** Parses a canonical dotted-decimal IPv4 literal into its 4 octets (0..255), or null. */
+fun parseIpv4Octets(host: String): IntArray? {
     val parts = host.split('.')
     if (parts.size != IPV4_OCTETS) return null
     val octets = IntArray(IPV4_OCTETS)
@@ -90,16 +90,6 @@ private fun isPrivateIpv4(o: IntArray): Boolean =
         o[0] == LOOPBACK_FIRST_OCTET -> true
         else -> false
     }
-
-private fun parseIpv6(host: String): IntArray? {
-    val groups = ipv6Groups(host) ?: return null
-    val bytes = IntArray(IPV6_BYTES)
-    for (i in 0 until IPV6_GROUPS) {
-        bytes[i * 2] = (groups[i] ushr Byte.SIZE_BITS) and BYTE_MASK
-        bytes[i * 2 + 1] = groups[i] and BYTE_MASK
-    }
-    return bytes
-}
 
 // "::" stands for the run of zero groups that makes the address eight long, and for at least one
 // of them; null means it stood for none, which is not a legal literal.
@@ -137,7 +127,7 @@ private fun splitHextets(fragment: String): List<Int>? {
     val groups = ArrayList<Int>(tokens.size + 1)
     for ((index, token) in tokens.withIndex()) {
         if (token.contains('.')) {
-            val v4 = if (index == tokens.size - 1) parseIpv4(token) else null
+            val v4 = if (index == tokens.size - 1) parseIpv4Octets(token) else null
             if (v4 == null) return null
             groups.add((v4[0] shl Byte.SIZE_BITS) or v4[1])
             groups.add((v4[2] shl Byte.SIZE_BITS) or v4[3])
@@ -149,9 +139,9 @@ private fun splitHextets(fragment: String): List<Int>? {
     return groups
 }
 
-private fun isPrivateIpv6(b: IntArray): Boolean {
-    val isLoopback = b.copyOfRange(0, IPV6_BYTES - 1).all { it == 0 } && b[IPV6_BYTES - 1] == 1
-    val isUniqueLocal = b[0] == UNIQUE_LOCAL_FIRST_BYTE_FC || b[0] == UNIQUE_LOCAL_FIRST_BYTE_FD
-    val isLinkLocal = b[0] == LINK_LOCAL_FIRST_BYTE && (b[1] and LINK_LOCAL_PREFIX_MASK) == LINK_LOCAL_PREFIX
+private fun isPrivateIpv6(g: IntArray): Boolean {
+    val isLoopback = g[0] == 0 && g[1] == 0 && g[2] == 0 && g[3] == 0 && g[4] == 0 && g[5] == 0 && g[6] == 0 && g[7] == 1
+    val isUniqueLocal = (g[0] and IPV6_ULA_MASK) == IPV6_ULA_PREFIX
+    val isLinkLocal = (g[0] and IPV6_LINK_LOCAL_MASK) == IPV6_LINK_LOCAL_PREFIX
     return isLoopback || isUniqueLocal || isLinkLocal
 }

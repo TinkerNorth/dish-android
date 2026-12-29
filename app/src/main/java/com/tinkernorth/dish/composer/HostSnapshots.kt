@@ -4,6 +4,8 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.net.HttpReply
+import com.tinkernorth.dish.core.update.UpdateVersion
+import com.tinkernorth.dish.core.update.parseSemVerPrefix
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -80,18 +82,14 @@ fun satelliteHostSnapshot(
     }
 
 // The first Satellite with GET /api/connections/{id}/diagnostics.
-private val ROUTE_SINCE = listOf(2, 3, 0)
+private val ROUTE_SINCE = UpdateVersion(2, 3, 0)
 
 // Decided from the serverVersion the app already holds, never from a 404: a host that has the route
 // also answers 404 for a connection it does not know. A version the app never read is not older,
 // so the route is asked and the answer says what it is.
 fun isOlderSatellite(serverVersion: String?): Boolean {
-    val parts = serverVersion?.substringBefore('-')?.split('.')?.map { it.toIntOrNull() } ?: return false
-    if (parts.isEmpty() || parts.any { it == null }) return false
-    val numbers = parts.filterNotNull()
-    val padded = ROUTE_SINCE.indices.map { numbers.getOrElse(it) { 0 } }
-    val firstDifference = padded.indices.firstOrNull { padded[it] != ROUTE_SINCE[it] } ?: return false
-    return padded[firstDifference] < ROUTE_SINCE[firstDifference]
+    val parsed = parseSemVerPrefix(serverVersion) ?: return false
+    return parsed < ROUTE_SINCE
 }
 
 // An older Satellite is not asked: what the app fetched from it stands in.

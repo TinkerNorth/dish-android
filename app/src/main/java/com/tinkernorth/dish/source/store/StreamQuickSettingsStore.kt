@@ -108,16 +108,6 @@ private fun applyOverrideToDefaults(override: StreamSettingsOverride): StreamQui
     )
 }
 
-internal fun encodeQuickSettings(s: StreamQuickSettings): String =
-    listOf(
-        s.resolution.wire,
-        s.bitrateMbps.toString(),
-        s.hdr.wire,
-        s.pacing.wire,
-        s.codec.wire,
-        s.audioChannels.wire,
-    ).joinToString("|")
-
 internal fun decodeQuickSettings(raw: String?): StreamQuickSettings {
     if (raw.isNullOrBlank()) return StreamQuickSettings()
     if (raw.trimStart().startsWith("{")) return decodeGlobalStreamSettings(raw)

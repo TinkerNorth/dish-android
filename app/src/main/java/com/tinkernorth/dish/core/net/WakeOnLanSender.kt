@@ -38,10 +38,9 @@ fun buildWakeOnLanPacket(macAddress: String): ByteArray? {
  * `192.168.1.255`) when [hostIp] is a private IPv4 literal, or null otherwise.
  */
 fun directedBroadcastForIpv4(hostIp: String?): String? {
-    if (hostIp.isNullOrBlank()) return null
-    val parts = hostIp.trim().split('.')
-    if (parts.size != 4) return null
-    val octets = parts.map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }
+    val trimmed = hostIp?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    if (!isPrivateHostLiteral(trimmed)) return null
+    val octets = parseIpv4Octets(trimmed) ?: return null
     return "${octets[0]}.${octets[1]}.${octets[2]}.255"
 }
 

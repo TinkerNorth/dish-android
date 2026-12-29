@@ -3,9 +3,13 @@
 
 package com.tinkernorth.dish.composer
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
 /**
  * Pure top-level tab places mirrored by `DishPlace` in `ui/screens` (D-111).
  */
+@Serializable
 enum class ShellPlace {
     HOME,
     CONTROLLERS,
@@ -17,29 +21,42 @@ enum class ShellPlace {
  * Ordered navigation entries on the single-Activity Dish shell back stack (D-111, NAV-AND-10..22).
  * Invariant: `backStack.first()` is always `ShellEntry.Tab(ShellPlace.HOME)`.
  */
+@Serializable
 sealed interface ShellEntry {
+    @Serializable
+    @SerialName("tab")
     data class Tab(
         val place: ShellPlace,
     ) : ShellEntry
 
+    @Serializable
+    @SerialName("pc")
     data class PcDetail(
         val connectionId: String,
         val scrollToScreenAndSound: Boolean = false,
     ) : ShellEntry
 
+    @Serializable
+    @SerialName("lib")
     data class AppLibrary(
         val connectionId: String,
     ) : ShellEntry
 
+    @Serializable
+    @SerialName("ctrl")
     data class ControllerDetail(
         val slotId: String,
     ) : ShellEntry
 
+    @Serializable
+    @SerialName("edit")
     data class EditBinding(
         val slotId: String,
         val preselectedHostId: String? = null,
     ) : ShellEntry
 
+    @Serializable
+    @SerialName("remap")
     data class ButtonRemap(
         val slotId: String,
     ) : ShellEntry

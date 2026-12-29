@@ -16,6 +16,7 @@ import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamHdrPreference
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SCREEN
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.core.net.parseHostPortInput
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.main.SlotInputType
@@ -260,7 +261,7 @@ internal class ShellPlayCommandHandler(
         connectionsUi: ConnectionsUiState,
     ) {
         val mac = viewModels.connections.rememberedMacFor(connectionId) ?: return
-        val ip = knownSatelliteRowForPlay(connectionId, connectionsUi)?.summary?.detail?.substringBefore(':')
+        val ip = knownSatelliteRowForPlay(connectionId, connectionsUi)?.summary?.detail?.let { parseHostPortInput(it)?.host }
         playSheets?.wakePc(connectionId, mac, ip)
     }
 

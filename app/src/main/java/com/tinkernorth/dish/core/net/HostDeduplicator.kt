@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.core.net
 
 import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
+import java.net.URI
 import java.util.Locale
 
 /**
@@ -131,11 +132,90 @@ private fun candidatePriorityRank(c: ProtocolHostCandidate): Int =
             }
     }
 
-/** Parses a single `host[:port]` input (including bracketed IPv6 `[::1]:9443`). */
+/** Parses a single `host[:port]` input (including bracketed or bare IPv6). */
 data class ParsedHostInput(
     val host: String,
     val explicitPort: Int?,
+    val isIpv6: Boolean = false,
 )
+
+enum class AuthorityParseError {
+    HOST_MISSING,
+    HOST_INVALID,
+    PORT_INVALID,
+}
+
+sealed interface AuthorityParseResult {
+    data class Accepted(
+        val value: ParsedHostInput,
+    ) : AuthorityParseResult
+
+    data class Rejected(
+        val error: AuthorityParseError,
+    ) : AuthorityParseResult
+}
+
+/**
+ * Canonical `host[:port]` parser using [java.net.URI] plus a bare-IPv6 pre-check.
+ * Accepts IPv4 literals, hostnames, bracketed IPv6 (`[fe80::1]`, `[fd00::1]:9443`), and bare IPv6.
+ */
+fun parseAuthorityHostPort(raw: String?): AuthorityParseResult {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return AuthorityParseResult.Rejected(AuthorityParseError.HOST_MISSING)
+    return when {
+        trimmed.startsWith('[') -> parseBracketedAuthority(trimmed)
+        isIpv6Literal(trimmed) -> AuthorityParseResult.Accepted(ParsedHostInput(trimmed, explicitPort = null, isIpv6 = true))
+        trimmed.count { it == ':' } > 1 -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
+        ':' in trimmed -> parseHostColonPortAuthority(trimmed)
+        else -> AuthorityParseResult.Accepted(ParsedHostInput(trimmed, explicitPort = null, isIpv6 = false))
+    }
+}
+
+private fun parseBracketedAuthority(trimmed: String): AuthorityParseResult {
+    val closeIdx = trimmed.indexOf(']')
+    val host = if (closeIdx > 1) trimmed.substring(1, closeIdx).trim() else ""
+    val tail = if (closeIdx > 1) trimmed.substring(closeIdx + 1).trim() else ""
+    return when {
+        closeIdx <= 1 || !isIpv6Literal(host) -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
+        tail.isEmpty() -> AuthorityParseResult.Accepted(ParsedHostInput(host, explicitPort = null, isIpv6 = true))
+        !tail.startsWith(':') -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
+        else -> {
+            val port = parseValidTcpPort(tail.substring(1))
+            if (port == null) {
+                AuthorityParseResult.Rejected(AuthorityParseError.PORT_INVALID)
+            } else {
+                validateWithUri("[$host]:$port", host, port, isIpv6 = true)
+            }
+        }
+    }
+}
+
+private fun parseHostColonPortAuthority(trimmed: String): AuthorityParseResult {
+    val host = trimmed.substringBefore(':').trim()
+    val port = parseValidTcpPort(trimmed.substringAfter(':'))
+    return when {
+        host.isEmpty() -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_MISSING)
+        port == null -> AuthorityParseResult.Rejected(AuthorityParseError.PORT_INVALID)
+        else -> validateWithUri("$host:$port", host, port, isIpv6 = false)
+    }
+}
+
+private fun validateWithUri(
+    authority: String,
+    host: String,
+    port: Int,
+    isIpv6: Boolean,
+): AuthorityParseResult {
+    val uri = runCatching { URI("http://$authority") }.getOrNull()
+    val uriOk = uri != null && !uri.host.isNullOrEmpty() && uri.port == port
+    return if (uriOk) {
+        AuthorityParseResult.Accepted(ParsedHostInput(host, explicitPort = port, isIpv6 = isIpv6))
+    } else {
+        AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
+    }
+}
+
+private fun parseValidTcpPort(raw: String): Int? = raw.trim().toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT }
 
 fun parseHostPortInput(raw: String): ParsedHostInput? {
     val cleaned =
@@ -145,53 +225,16 @@ fun parseHostPortInput(raw: String): ParsedHostInput? {
             .removePrefix("http://")
             .substringBefore('/')
             .trim()
-    return when {
-        cleaned.isEmpty() -> null
-        cleaned.startsWith("[") -> parseBracketedIpv6HostPort(cleaned)
-        cleaned.count { it == ':' } == 1 -> parseSingleColonHostPort(cleaned)
-        else -> ParsedHostInput(cleaned, null)
-    }
+    return (parseAuthorityHostPort(cleaned) as? AuthorityParseResult.Accepted)?.value
 }
 
-private fun parseBracketedIpv6HostPort(cleaned: String): ParsedHostInput? {
-    val close = cleaned.indexOf(']')
-    val host = if (close > 1) cleaned.substring(1, close).trim() else ""
-    val after = if (close > 1) cleaned.substring(close + 1) else ""
-    val portValid = !after.startsWith(":") || after.substring(1).toIntOrNull()?.let { it in 1..65535 } == true
-    val port = if (after.startsWith(":")) after.substring(1).toIntOrNull() else null
-    return if (host.isNotEmpty() && portValid) ParsedHostInput(host, port) else null
-}
-
-private fun parseSingleColonHostPort(cleaned: String): ParsedHostInput? {
-    val idx = cleaned.indexOf(':')
-    val host = cleaned.substring(0, idx).trim()
-    val port = cleaned.substring(idx + 1).toIntOrNull()?.takeIf { it in 1..65535 }
-    return if (host.isNotEmpty() && port != null) ParsedHostInput(host, port) else null
-}
-
-/** True for RFC 1918 / link-local / loopback / CGNAT addresses that get the 800 ms LAN probe budget. */
+/** True for RFC 1918 / link-local / loopback / CGNAT / ULA addresses or local hostnames (800 ms LAN probe budget). */
 fun isPrivateLanHost(host: String): Boolean {
     val h = host.trim().lowercase(Locale.ROOT)
-    if (h == "localhost" || h.endsWith(".local")) return true
-    val parts = h.split('.')
-    val a = parts.getOrNull(0)?.toIntOrNull()
-    val b = parts.getOrNull(1)?.toIntOrNull()
-    return parts.size == 4 && a != null && b != null && isPrivateIpv4Prefix(a, b)
+    return h == "localhost" || h.endsWith(".local") || isPrivateHostLiteral(h)
 }
 
-private fun isPrivateIpv4Prefix(
-    a: Int,
-    b: Int,
-): Boolean =
-    when (a) {
-        10, 127 -> true
-        172 -> b in 16..31
-        192 -> b == 168
-        169 -> b == 254
-        100 -> b in 64..127
-        else -> false
-    }
-
+private const val MAX_TCP_PORT = 65535
 private const val MAC_HEX_LENGTH = 12
 private const val ALL_ZERO_MAC_HEX = "000000000000"
 private const val BROADCAST_MAC_HEX = "FFFFFFFFFFFF"

@@ -72,9 +72,8 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_setSe
     usbparsers::setServedDevices(rows.data(), rows.size());
 }
 
-JNIEXPORT jint JNICALL
-Java_com_tinkernorth_dish_core_jni_ModelTableNative_lookupModelCapabilities(JNIEnv*, jobject,
-                                                                            jint vid, jint pid) {
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ModelTableNative_lookupModelCapabilities(
+    JNIEnv*, jobject, jint vid, jint pid) {
     return static_cast<jint>(
         usbparsers::modelCapabilities(dish_bits::low16(vid), dish_bits::low16(pid)));
 }

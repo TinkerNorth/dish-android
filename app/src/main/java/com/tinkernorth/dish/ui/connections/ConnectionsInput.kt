@@ -3,7 +3,10 @@
 
 package com.tinkernorth.dish.ui.connections
 
+import com.tinkernorth.dish.core.net.AuthorityParseError
+import com.tinkernorth.dish.core.net.AuthorityParseResult
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.core.net.parseAuthorityHostPort
 
 private const val MIN_PORT = 1
 private const val MAX_PORT = 65535
@@ -34,22 +37,21 @@ internal fun parseTypedSatellite(
     httpsPort: String?,
     udpPort: String?,
 ): TypedSatelliteResult {
-    val parsedHost = parseHostPort(host, parsePort(httpsPort) ?: DEFAULT_HTTPS_PORT_FALLBACK)
+    val parsedHost = parseAuthorityHostPort(host)
     val https = parsePort(httpsPort)
     val udp = parsePort(udpPort)
     val hostMissing = host?.trim().isNullOrEmpty()
-    val hostInvalid = parsedHost is HostPortResult.Rejected
-    val portsInvalid = https == null || udp == null
-    if (hostInvalid || portsInvalid) {
+    val rejected = parsedHost as? AuthorityParseResult.Rejected
+    if (rejected != null || https == null || udp == null) {
         return TypedSatelliteResult.Rejected(
-            hostMissing = hostMissing || (parsedHost as? HostPortResult.Rejected)?.problem == HostPortProblem.HOST_MISSING,
-            httpsPortInvalid = https == null || (parsedHost as? HostPortResult.Rejected)?.problem == HostPortProblem.PORT_INVALID,
+            hostMissing = hostMissing || rejected?.error == AuthorityParseError.HOST_MISSING,
+            httpsPortInvalid = https == null || rejected?.error == AuthorityParseError.PORT_INVALID,
             udpPortInvalid = udp == null,
             hostIsIpv6 = false,
         )
     }
-    val accepted = (parsedHost as HostPortResult.Accepted).value
-    val effectiveHttps = if (hostHasExplicitPort(host.orEmpty())) accepted.port else https
+    val accepted = (parsedHost as AuthorityParseResult.Accepted).value
+    val effectiveHttps = accepted.explicitPort ?: https
     return TypedSatelliteResult.Accepted(TypedSatellite(accepted.host, effectiveHttps, udp))
 }
 
@@ -83,17 +85,6 @@ internal fun parseTypedMoonlightHost(text: String?): TypedMoonlightResult =
                 },
             )
     }
-
-private fun hostHasExplicitPort(raw: String): Boolean {
-    val trimmed = raw.trim()
-    if (trimmed.startsWith('[')) {
-        val close = trimmed.indexOf(']')
-        return close > 0 && trimmed.substring(close + 1).trim().startsWith(':')
-    }
-    return trimmed.count { it == ':' } == 1
-}
-
-private const val DEFAULT_HTTPS_PORT_FALLBACK = 9443
 
 internal fun parsePort(text: String?): Int? {
     val port = text?.trim()?.toIntOrNull() ?: return null

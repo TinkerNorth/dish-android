@@ -56,10 +56,6 @@ const val MANIFEST_MAX_BYTES = 64 * 1024
 
 private const val STRINGS_PREFIX = "strings/"
 private const val JSON_SUFFIX = ".json"
-private const val HEX_DIGITS = "0123456789abcdef"
-private const val NIBBLE_BITS = 4
-private const val NIBBLE_MASK = 0x0F
-private const val BYTE_MASK = 0xFF
 private val STRINGS_PATH = Regex("^strings/[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?\\.json$")
 
 fun manifestIsNewer(
@@ -67,16 +63,7 @@ fun manifestIsNewer(
     remoteVersion: Int,
 ): Boolean = remoteVersion > activeVersion
 
-fun sha256Hex(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-    val out = StringBuilder(digest.size * 2)
-    for (b in digest) {
-        val value = b.toInt() and BYTE_MASK
-        out.append(HEX_DIGITS[value shr NIBBLE_BITS])
-        out.append(HEX_DIGITS[value and NIBBLE_MASK])
-    }
-    return out.toString()
-}
+fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 
 fun checkFile(
     bytes: ByteArray,

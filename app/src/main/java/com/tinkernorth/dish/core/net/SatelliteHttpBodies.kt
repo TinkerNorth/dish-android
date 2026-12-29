@@ -3,6 +3,10 @@
 
 package com.tinkernorth.dish.core.net
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import java.net.URLEncoder
 
 // The request bodies, headers and paths of the satellite REST routes (docs/contract.md), kept
@@ -17,28 +21,49 @@ internal const val HEADER_ETAG = "ETag"
 internal const val MIME_JSON = "application/json"
 
 private const val PAIR_STATUS_PATH = "/api/pair/status"
-private const val SCREEN_REQUEST = ""","screen":true"""
-private const val LOWEST_PRINTABLE = ' '
-private const val UNICODE_ESCAPE = "\\u%04x"
 
-// JSON string escaping for the values interpolated into the bodies below (a device name is the
-// user's own text): the two-character escapes JSON names, then \u00XX for the rest of C0.
-internal fun jsonEscape(s: String): String =
-    buildString(s.length) {
-        for (c in s) appendJsonEscaped(c)
+@OptIn(ExperimentalSerializationApi::class)
+private val bodyJson =
+    Json {
+        encodeDefaults = true
+        explicitNulls = false
     }
 
-private fun StringBuilder.appendJsonEscaped(c: Char) {
-    when {
-        c == '"' -> append("\\\"")
-        c == '\\' -> append("\\\\")
-        c == '\n' -> append("\\n")
-        c == '\r' -> append("\\r")
-        c == '\t' -> append("\\t")
-        c < LOWEST_PRINTABLE -> append(UNICODE_ESCAPE.format(c.code))
-        else -> append(c)
-    }
-}
+@Serializable
+private data class HostFeaturesRequestDto(
+    val mouseControl: Boolean,
+    val screen: Boolean? = null,
+)
+
+@Serializable
+private data class SessionPutRequestDto(
+    val deviceId: String,
+    val deviceName: String,
+    val protocolVersion: Int,
+    val controllers: JsonElement,
+    val hostFeatures: HostFeaturesRequestDto,
+    val clientFormFactor: String? = null,
+    val clientPlatform: String? = null,
+)
+
+@Serializable
+private data class PairRequestDto(
+    val deviceId: String,
+    val deviceName: String,
+    val protocolVersion: Int,
+    val pin: String,
+    val clientPin: String,
+)
+
+@Serializable
+private data class DisconnectRequestDto(
+    val deviceId: String,
+)
+
+@Serializable
+private data class ErrorBodyDto(
+    val error: String,
+)
 
 // PUT /api/connections: the declarative session upsert. `descriptorsJson` is the prebuilt
 // `[{...}, ...]` controllers array (ControllerDescriptor owns its shape). `screen` is named only
@@ -53,18 +78,19 @@ internal fun sessionPutBody(
     requestScreen: Boolean = false,
     clientFormFactor: String? = null,
     clientPlatform: String? = null,
-): String {
-    val formFactorPart =
-        if (!clientFormFactor.isNullOrBlank()) ""","clientFormFactor":"${jsonEscape(clientFormFactor)}"""" else ""
-    val platformPart =
-        if (!clientPlatform.isNullOrBlank()) ""","clientPlatform":"${jsonEscape(clientPlatform)}"""" else ""
-    return """{"deviceId":"${jsonEscape(deviceId)}",""" +
-        """"deviceName":"${jsonEscape(deviceName)}",""" +
-        """"protocolVersion":$protocolVersion,""" +
-        """"controllers":$descriptorsJson,""" +
-        """"hostFeatures":{"mouseControl":$requestMouseControl${if (requestScreen) SCREEN_REQUEST else ""}}""" +
-        """$formFactorPart$platformPart}"""
-}
+): String =
+    bodyJson.encodeToString(
+        SessionPutRequestDto.serializer(),
+        SessionPutRequestDto(
+            deviceId = deviceId,
+            deviceName = deviceName,
+            protocolVersion = protocolVersion,
+            controllers = bodyJson.parseToJsonElement(descriptorsJson),
+            hostFeatures = HostFeaturesRequestDto(mouseControl = requestMouseControl, screen = if (requestScreen) true else null),
+            clientFormFactor = clientFormFactor?.takeIf(String::isNotBlank),
+            clientPlatform = clientPlatform?.takeIf(String::isNotBlank),
+        ),
+    )
 
 // POST /api/pair. `pin` drives Path A (the dish entered the satellite's PIN); `clientPin` drives
 // Path B (the dish shows its own PIN for the operator to accept). Both ride in the body; the
@@ -76,18 +102,25 @@ internal fun pairBody(
     pin: String,
     clientPin: String,
 ): String =
-    """{"deviceId":"${jsonEscape(deviceId)}",""" +
-        """"deviceName":"${jsonEscape(deviceName)}",""" +
-        """"protocolVersion":$protocolVersion,""" +
-        """"pin":"${jsonEscape(pin)}",""" +
-        """"clientPin":"${jsonEscape(clientPin)}"}"""
+    bodyJson.encodeToString(
+        PairRequestDto.serializer(),
+        PairRequestDto(
+            deviceId = deviceId,
+            deviceName = deviceName,
+            protocolVersion = protocolVersion,
+            pin = pin,
+            clientPin = clientPin,
+        ),
+    )
 
 // DELETE /api/connections/{id} names the device the session belongs to.
-internal fun disconnectBody(deviceId: String): String = """{"deviceId":"${jsonEscape(deviceId)}"}"""
+internal fun disconnectBody(deviceId: String): String =
+    bodyJson.encodeToString(DisconnectRequestDto.serializer(), DisconnectRequestDto(deviceId))
 
 // A transport failure surfaces in the same {error} shape a satellite sends, so callers' decode
 // path stays uniform.
-internal fun requestFailedBody(cause: String?): String = """{"error":"${jsonEscape("request failed: $cause")}"}"""
+internal fun requestFailedBody(cause: String?): String =
+    bodyJson.encodeToString(ErrorBodyDto.serializer(), ErrorBodyDto("request failed: $cause"))
 
 // GET /api/catalog revalidates through If-None-Match only once there is an ETag to offer.
 internal fun catalogHeaders(

@@ -14,7 +14,9 @@ changed the workflow or bumped fastlane, instead of at the next tag.
 What it cannot show is the upload itself. "Play Listing Sync" with validate_only (its default) runs
 supply against the Play API with the real credentials and commits nothing.
 """
+import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,18 +24,51 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github/workflows"
 SUPPLY = "fastlane supply"
-STEP_START = re.compile(r"^      - ", re.MULTILINE)
 OPTION = re.compile(r"(?<![\w-])--([a-z][a-z0-9_]*)")
+YAML_TO_JSON = (
+    'require "date"; require "yaml"; require "json"; '
+    "puts JSON.generate(YAML.safe_load(STDIN.read, permitted_classes: [Date, Time]))"
+)
 LIST_OPTIONS = (
     'require "fastlane"; require "supply"; '
     'Supply::Options.available_options.each { |o| puts [o.key, o.deprecated ? "deprecated" : "current"].join(" ") }'
 )
 
 
+def parse_workflow_yaml(workflow_text):
+    """Parse a workflow YAML document using Ruby stdlib YAML.safe_load (0 PyYAML on CI)."""
+    ruby = shutil.which("ruby")
+    if ruby:
+        out = subprocess.run(
+            [ruby, "-e", YAML_TO_JSON],
+            input=workflow_text,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return json.loads(out.stdout)
+    # Local fallback only when ruby is absent (e.g. Windows dev hosts without Ruby on PATH).
+    import yaml  # noqa: PLC0415
+
+    return yaml.safe_load(workflow_text)
+
+
 def steps(workflow_text):
-    """The steps of a workflow, each as the text from its `- ` to the next step's."""
-    starts = [match.start() for match in STEP_START.finditer(workflow_text)]
-    return [workflow_text[start:end] for start, end in zip(starts, starts[1:] + [len(workflow_text)])]
+    """The `run` scripts of every step across all jobs in a workflow YAML document."""
+    doc = parse_workflow_yaml(workflow_text)
+    if not isinstance(doc, dict):
+        return []
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return []
+    scripts = []
+    for job in jobs.values():
+        if not isinstance(job, dict):
+            continue
+        for step in job.get("steps") or ():
+            if isinstance(step, dict) and isinstance(step.get("run"), str):
+                scripts.append(step["run"])
+    return scripts
 
 
 def used_options(workflow_text):

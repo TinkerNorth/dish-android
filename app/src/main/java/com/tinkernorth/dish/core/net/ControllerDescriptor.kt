@@ -2,6 +2,34 @@
 
 package com.tinkernorth.dish.core.net
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+private val descriptorJson = Json { encodeDefaults = true }
+
+@Serializable
+private data class ControllerCapsDto(
+    val rumble: Boolean,
+    val motion: Boolean,
+    val analogTriggers: Boolean,
+    val lightbar: Boolean,
+    val triggerEffects: Boolean,
+    val playerLeds: Boolean,
+    val mic: Boolean,
+    val speaker: Boolean,
+    val hapticAudio: Boolean,
+    val extendedButtons: Boolean,
+)
+
+@Serializable
+private data class ControllerDescriptorDto(
+    val ctrlIdx: Int,
+    val type: Int,
+    val caps: ControllerCapsDto,
+    val touchpadMode: String,
+)
+
 /**
  * Builds the `controllers` array of the session PUT (and the single-descriptor
  * body of the controller PUT). A descriptor is always sent WHOLE: a toggle is
@@ -16,30 +44,7 @@ data class ControllerDescriptor(
 ) {
     val wantsMouseControl: Boolean get() = touchpadMode == TOUCHPAD_MODE_MOUSE
 
-    fun toJson(): String =
-        buildString {
-            append("{\"ctrlIdx\":").append(ctrlIdx)
-            append(",\"type\":").append(type)
-            append(",\"caps\":{")
-            append("\"rumble\":").append((caps and CAP_RUMBLE) != 0)
-            append(",\"motion\":").append((caps and CAP_MOTION) != 0)
-            append(",\"analogTriggers\":").append((caps and CAP_ANALOG_TRIGGERS) != 0)
-            append(",\"lightbar\":").append((caps and CAP_LIGHTBAR) != 0)
-            append(",\"triggerEffects\":").append((caps and CAP_TRIGGER_EFFECTS) != 0)
-            append(",\"playerLeds\":").append((caps and CAP_PLAYER_LEDS) != 0)
-            append(",\"mic\":").append((caps and CAP_MIC) != 0)
-            append(",\"speaker\":").append((caps and CAP_SPEAKER) != 0)
-            append(",\"hapticAudio\":").append((caps and CAP_HAPTIC_AUDIO) != 0)
-            append(",\"extendedButtons\":").append((caps and CAP_EXTENDED_BUTTONS) != 0)
-            append("}")
-            append(",\"touchpadMode\":\"").append(sanitizedMode()).append("\"}")
-        }
-
-    private fun sanitizedMode(): String =
-        when (touchpadMode) {
-            TOUCHPAD_MODE_DS4, TOUCHPAD_MODE_MOUSE, TOUCHPAD_MODE_OFF -> touchpadMode
-            else -> TOUCHPAD_MODE_OFF
-        }
+    fun toJson(): String = descriptorJson.encodeToString(ControllerDescriptorDto.serializer(), toDto())
 
     companion object {
         // Mirror of satellite core/types.h CAP_*: wire constants.
@@ -72,5 +77,34 @@ data class ControllerDescriptor(
     }
 }
 
+private fun ControllerDescriptor.toDto(): ControllerDescriptorDto {
+    val mode =
+        when (touchpadMode) {
+            ControllerDescriptor.TOUCHPAD_MODE_DS4,
+            ControllerDescriptor.TOUCHPAD_MODE_MOUSE,
+            ControllerDescriptor.TOUCHPAD_MODE_OFF,
+            -> touchpadMode
+            else -> ControllerDescriptor.TOUCHPAD_MODE_OFF
+        }
+    return ControllerDescriptorDto(
+        ctrlIdx = ctrlIdx,
+        type = type,
+        caps =
+            ControllerCapsDto(
+                rumble = (caps and ControllerDescriptor.CAP_RUMBLE) != 0,
+                motion = (caps and ControllerDescriptor.CAP_MOTION) != 0,
+                analogTriggers = (caps and ControllerDescriptor.CAP_ANALOG_TRIGGERS) != 0,
+                lightbar = (caps and ControllerDescriptor.CAP_LIGHTBAR) != 0,
+                triggerEffects = (caps and ControllerDescriptor.CAP_TRIGGER_EFFECTS) != 0,
+                playerLeds = (caps and ControllerDescriptor.CAP_PLAYER_LEDS) != 0,
+                mic = (caps and ControllerDescriptor.CAP_MIC) != 0,
+                speaker = (caps and ControllerDescriptor.CAP_SPEAKER) != 0,
+                hapticAudio = (caps and ControllerDescriptor.CAP_HAPTIC_AUDIO) != 0,
+                extendedButtons = (caps and ControllerDescriptor.CAP_EXTENDED_BUTTONS) != 0,
+            ),
+        touchpadMode = mode,
+    )
+}
+
 fun controllersArrayJson(descriptors: List<ControllerDescriptor>): String =
-    descriptors.joinToString(prefix = "[", postfix = "]", separator = ",") { it.toJson() }
+    descriptorJson.encodeToString(ListSerializer(ControllerDescriptorDto.serializer()), descriptors.map(ControllerDescriptor::toDto))
