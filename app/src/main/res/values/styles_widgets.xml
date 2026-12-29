@@ -100,41 +100,6 @@
     </style>
 
     <!-- ============================================================
-         EMPTY STATE TEXT. Three-style ramp: base (geometry + text
-         appearance) plus two context variants. The base is never used
-         on its own; callsites pick either Picker or Section so the
-         empty-state row carries the right breathing room for its
-         surroundings.
-           - Picker: nested inside a slot card body. Small top margin
-             so it sits just under the prior picker row.
-           - Section: standalone empty-state row inside a section (no
-             surrounding card). Vertical padding so the section
-             divider above/below doesn't crowd it.
-         ============================================================ -->
-    <style name="Widget.Dish.EmptyStateText" parent="">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textAppearance">@style/TextAppearance.Dish.BodySmall</item>
-    </style>
-
-    <!-- Used by `picker_empty_label.xml`, inflated by ControllerAdapter
-         when the slot picker has no connections to show. -->
-
-    <!-- Used by `activity_connections.xml`'s tvSatelliteEmpty + tvBtEmpty.
-         Vertical padding (instead of margin) keeps the empty-state row's
-         click area the full height so the inter-section divider above/
-         below visually separates it from the section header / next
-         section, not from the text bounds.
-         paddingTop + paddingBottom (not paddingVertical) because
-         android:paddingVertical is API 26+ and style items can't carry
-         a tools:targetApi annotation: same rule that pinned autofill
-         attributes inline on `Widget.Dish.EditText.Pin`. -->
-    <style name="Widget.Dish.EmptyStateText.Section">
-        <item name="android:paddingTop">@dimen/spacing_xl</item>
-        <item name="android:paddingBottom">@dimen/spacing_xl</item>
-    </style>
-
-    <!-- ============================================================
          SWITCH: Material 3 MaterialSwitch with the empty-label /
          no-side-text configuration the design uses everywhere a
          switch shows up. Thumb + track colors are picked up from

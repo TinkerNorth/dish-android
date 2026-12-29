@@ -65,6 +65,4 @@
     <string name="settings_setup_wizard_body">Veja as opções de conexão e controle. Pode rodar quantas vezes quiser.</string>
     <string name="settings_help_title">Ajuda e FAQ</string>
     <string name="settings_help_body">Conceitos, dicas de desempenho e solução de problemas.</string>
-    <string name="dashboard_add_controller_title">Adicionar um controle</string>
-    <string name="dashboard_add_controller_body">Com fio, Bluetooth ou na tela.</string>
 </resources>

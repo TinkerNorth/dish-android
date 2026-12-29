@@ -85,8 +85,6 @@
     <color name="colorPrimary">@color/teal_600</color>
     <color name="colorPrimaryDark">@color/teal_700</color>
     <color name="colorPrimaryMid">@color/teal_700</color>
-    <color name="colorPrimaryFill">@color/teal_600_a14</color>
-    <color name="colorOnPrimaryFill">@color/teal_700</color>
 
     <!-- ===== M3 tonal containers ===== -->
     <color name="colorPrimaryContainer">@color/signal_cyan_50</color>
@@ -107,17 +105,13 @@
     <color name="colorIconContainerFill">@color/teal_600_a12</color>
     <color name="colorSurfaceDim">@color/cloud_450</color>
     <color name="colorBrandGlyph">@color/teal_500</color>
-    <color name="colorDisabled">@color/slate_450</color>
-    <color name="colorDisabledFill">@color/ink_on_light_a12</color>
 
     <!-- ===== Severity ===== -->
     <color name="colorSuccess">@color/green_700</color>
     <color name="colorSuccessFill">@color/green_700_a16</color>
     <color name="colorSuccessOutline">@color/green_300</color>
     <color name="colorError">@color/red_700</color>
-    <color name="colorErrorFill">@color/red_700_a16</color>
     <color name="colorWarning">@color/amber_700</color>
-    <color name="colorWarningFill">@color/amber_700_a16</color>
 
     <!-- ===== Scrim ===== -->
     <color name="colorOverlayScrim">@color/ink_900_a80</color>

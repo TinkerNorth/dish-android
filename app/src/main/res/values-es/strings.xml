@@ -213,8 +213,6 @@
     <string name="battery_unknown_level">--</string>
 
     <!-- Descripción dinámica de la batería para lectores de pantalla. -->
-    <string name="battery_desc">Batería del mando %1$s, %2$s</string>
-    <string name="battery_desc_level_unknown">nivel desconocido</string>
     <string name="battery_state_charging">cargando</string>
     <string name="battery_state_low">baja, sin cargar</string>
     <string name="battery_state_discharging">con batería</string>
@@ -517,7 +515,6 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Sin vincular</string>
-    <string name="binding_action_configure">Editar vinculación</string>
     <string name="binding_activity_title">Editar vinculación</string>
     <string name="binding_activity_apply">Aplicar</string>
     <string name="binding_apply_success_detail">%1$s está activo en %2$s.</string>

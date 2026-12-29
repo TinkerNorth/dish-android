@@ -210,8 +210,6 @@
     <string name="battery_unknown_level">--</string>
 
     <!-- Dinamički opis baterije za čitače ekrana. -->
-    <string name="battery_desc">Baterija kontrolera %1$s, %2$s</string>
-    <string name="battery_desc_level_unknown">nepoznat nivo</string>
     <string name="battery_state_charging">puni se</string>
     <string name="battery_state_low">slaba, ne puni se</string>
     <string name="battery_state_discharging">na bateriji</string>
@@ -514,7 +512,6 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Nije povezano</string>
-    <string name="binding_action_configure">Uredi povezivanje</string>
     <string name="binding_activity_title">Uredi povezivanje</string>
     <string name="binding_activity_apply">Primijeni</string>
     <string name="binding_apply_success_detail">%1$s je aktivan na %2$s.</string>

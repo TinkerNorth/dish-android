@@ -65,21 +65,15 @@ way a device-wide uiMode change does.
 | `colorOnPrimary` | `cloud_50` | `navy_900` | text on filled primary controls |
 | `colorPrimary` | `teal_600` | `signal_cyan_500` | brand accent |
 | `colorPrimaryDark` | `teal_700` | `signal_cyan_700` | deep accent / pressed fill |
-| `colorPrimaryFill` | `teal_600_a14` | `signal_cyan_250` | tonal button fill |
-| `colorOnPrimaryFill` | `teal_700` | `signal_cyan_500` | text + icon on tonal fill / status fix |
 | `colorMuted` | `slate_600` | `slate_300` | secondary text + chrome |
 | `colorOutline` | `teal_600_a20` | `signal_cyan_300` | component + card borders |
 | `colorCardStroke` | `teal_600_a20` | `signal_cyan_300` | card stroke |
 | `colorIconContainerFill` | `teal_600_a12` | `signal_cyan_100` | subtle fills |
 | `colorBrandGlyph` | `teal_500` | `signal_cyan_400` | brand glyphs inside surface-dim tiles |
-| `colorDisabled` | `slate_450` | `slate_550` | disabled control text + icon |
-| `colorDisabledFill` | `ink_on_light_a12` | `paper_50_a12` | disabled tonal button fill |
 | `colorSuccess` | `green_700` | `green_500` | status: success |
 | `colorSuccessFill` | `green_700_a16` | `green_500_a16` | success tinted fill |
 | `colorError` | `red_700` | `red_400` | status: error |
-| `colorErrorFill` | `red_700_a16` | `red_400_a16` | error status band fill |
 | `colorWarning` | `amber_700` | `amber_500` | status: warning |
-| `colorWarningFill` | `amber_700_a16` | `amber_500_a16` | warning status band fill |
 | `colorPulse` | `pulse_pink_700` | `pulse_pink_500` | donate pulse accent |
 | `colorPulseFill` | `pulse_pink_700_a12` | `pulse_pink_200` | donate pulse fill |
 | `colorOverlayScrim` | `ink_900_a80` | (same) | modal scrims (`Widget.Dish.Scrim`) |
@@ -130,10 +124,10 @@ the first time a layout actually needs to toggle `isEnabled` on a text view
 **Primitives** (value-encoded dp/sp):
 
 - dp scale: `size_1, _2, _3, _4, _6, _8, _9, _10, _11, _12, _14, _15,
-  _16, _18, _20, _22, _24, _28, _32, _36, _40, _48, _52, _80, _96, _140,
+  _16, _18, _20, _22, _24, _28, _32, _36, _40, _48, _80, _96, _140,
   _160, _280, _600` (literal dp value in name). `0dp` is intentionally NOT here: it is
   reserved as the idiomatic Android "weight-distributed child" sentinel.
-- sp scale: `text_10, _11, _12, _13, _14, _15, _16, _18, _22, _24, _48` (`text_48`
+- sp scale: `text_10, _11, _12, _13, _14, _15, _18, _22, _24, _48` (`text_48`
   is the low-power clock).
 - donate dp scale: `size_56`, in `src/donate/res/values/dimens_primitives.xml`:
   the sizes only the donate screens use. Only the flavours that take tips build
@@ -148,8 +142,8 @@ the first time a layout actually needs to toggle `isEnabled` on a text view
 |---|---|
 | spacing T-shirt scale | `spacing_xs` (4) → `spacing_6xl` (24) in 10 steps |
 | strokes + corners | `border_thin`, `divider_height`, `corner_chip`, `corner_picker_row`, `corner_button`, `corner_card`, `corner_notification`, `corner_pill` |
-| icon sizes | `icon_dot[_lg]`, `icon_battery`, `icon_picker_glyph`, `icon_section_header`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg` |
-| card | `card_padding[_horizontal/_bottom]`, `card_bleed_inset`, `card_margin_bottom`, `card_tile_size`, `card_tile_glyph`, `card_header_min_height`, `card_status_min_height`, `card_status_mark_col`, `card_status_mark_size`, `card_fact_mark_size`, `card_rate_icon_size`, `card_fact_min_height`, `card_stacked_fact_gap`, `card_empty_row_min_height`, `card_action_bar_height`, `card_action_icon_width`, `card_action_button_inset`, `card_action_icon_size` |
+| icon sizes | `icon_dot[_lg]`, `icon_picker_glyph`, `icon_section_header`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg` |
+| card | `card_padding`, `card_margin_bottom`, `card_status_min_height`, `card_status_mark_size` |
 | inline picker row | `picker_row_padding`, `picker_row_margin_top`, `picker_section_margin_top`, `picker_section_padding_bottom`, `picker_label_margin_end` |
 | chip | `chip_padding_horizontal/_vertical`, `chip_margin_end` |
 | dialog / overlay | `dialog_inline_max_width` |
@@ -182,8 +176,7 @@ them. Re-introduce when a surface needs to pin to the canonical scale
 
 | Token | Value | Use |
 |---|---|---|
-| `motion_duration_spinner` | 1200 ms | DishLoaders spinner + dots loop |
-| `motion_duration_bar` | 1400 ms | DishLoaders bar loop (intentional different cadence) |
+| `motion_duration_spinner` | 1200 ms | DishSpinnerDrawable loop |
 | `motion_duration_battery` | 3600 ms | charging-battery AVD full ramp |
 | `motion_duration_bolt_pulse` | 750 ms | charging-battery bolt sinusoidal opacity loop |
 
@@ -263,13 +256,6 @@ the M3 base sets `letterSpacing=0` (no tracking) and `textAllCaps=false`
 | `Display` | 22sp | primary | monospace | bold | none | none |
 | `Display.Large` | 24sp | primary | sans-serif | bold | 0.12 | none |
 | `Hero` | 48sp | low-power text | sans-serif-light | normal | 0.04 | none |
-| `CardHeading` | 16sp | on-surface | sans-serif-medium | normal | none | none |
-| `CardDetail` | 14sp | muted | sans-serif | normal | none | none |
-| `CardLabel` | 12sp | muted | sans-serif-medium | normal | none | none |
-| `CardValue` | 14sp | on-surface | sans-serif | normal | none | none |
-| `CardStatus` | 14sp | on-surface | sans-serif-medium | normal | none | none |
-| `CardMono` | 12sp | on-surface | monospace | normal | none | none |
-| `CardMonoDetail` | 12sp | muted | monospace | normal | none | none |
 
 Every style has `parent=""` so the attribute list is fully enumerated: no
 surprise inheritance from Material/AppCompat text-appearance defaults.
@@ -338,8 +324,6 @@ wires `materialButtonStyle = Widget.Dish.Button` as the global default):
 | `Widget.Dish.StatusDot.Small` | `""` | `icon_dot` size + `dot_circle` background | small status indicators |
 | `Widget.Dish.StatusDot.Large` | `""` | `icon_dot_lg` size + `dot_circle` background | slot-card / row status indicators |
 | `Widget.Dish.LowPower` | `""` | `match_parent` both ways, `colorLowPowerBackground` fill, `gone` by default; takes no taps, because the gamepad host swallows the gesture that wakes the screen | the low-power dim's root (`overlay_low_power.xml`) |
-| `Widget.Dish.EmptyStateText` | `""` | base: `match_parent` width, `TextAppearance.Dish.BodySmall` | never used directly; pick a variant |
-| `Widget.Dish.EmptyStateText.Section` | `Widget.Dish.EmptyStateText` | + `spacing_xl` vertical padding | `tvSatelliteEmpty` + `tvBtEmpty` in `activity_connections.xml` (standalone empty-state row inside a section, no surrounding card) |
 | `Widget.Dish.Switch` | `Widget.Material3.CompoundButton.MaterialSwitch` | hides side labels (`textOn`/`textOff` empty, `showText=false`); thumb + track colors come from the Material theme | every `com.google.android.material.materialswitch.MaterialSwitch` in the app (M3 widget class, different from the M2 `SwitchMaterial` the codebase used pre-migration) |
 | `Widget.Dish.EditText.Pin` | `Widget.AppCompat.EditText` | numeric input, center gravity, `text_display` size, `colorOnSurface`, monospace, 0.30 spacing, `bg_pair_pin_field` drawable, `card_padding` padding | pair-PIN entry field (API 26+ `autofillHints` + `importantForAutofill` stay inline at the callsite; style items can't carry `tools:targetApi`) |
 | `Widget.Dish.Icon.Section` | `""` | `icon_section_header` size, no tint | leading multi-tone icons on section headers (ic_satellite, ic_bluetooth) |

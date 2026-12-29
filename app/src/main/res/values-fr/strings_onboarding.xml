@@ -65,6 +65,4 @@
     <string name="settings_setup_wizard_body">Parcourez les options de connexion et de manette. Relançable à tout moment.</string>
     <string name="settings_help_title">Aide et FAQ</string>
     <string name="settings_help_body">Concepts, conseils de performance et dépannage.</string>
-    <string name="dashboard_add_controller_title">Ajouter une manette</string>
-    <string name="dashboard_add_controller_body">Filaire, Bluetooth ou à l\'écran.</string>
 </resources>
