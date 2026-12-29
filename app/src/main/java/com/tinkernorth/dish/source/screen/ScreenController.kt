@@ -3,7 +3,6 @@
 
 package com.tinkernorth.dish.source.screen
 
-import android.os.Build
 import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.composer.ScreenControlPort
@@ -18,8 +17,6 @@ import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.RememberedScreenApps
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
-import com.tinkernorth.dish.core.model.SOUND_CHANNELS
-import com.tinkernorth.dish.core.model.SOUND_CHANNELS_71
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.ScreenStream
@@ -86,8 +83,8 @@ internal class PcScreenLinks(
     private val stores: ScreenSessionStores,
     val viewers: ScreenViewers,
     val native: ControllerRepository,
-    private val device: ViewerDeviceSource,
-    private val satellites: SatelliteConnectionManager,
+    device: ViewerDeviceSource,
+    satellites: SatelliteConnectionManager,
     private val scope: CoroutineScope,
     private val onOpened: (String) -> Unit,
 ) {
@@ -96,50 +93,19 @@ internal class PcScreenLinks(
     val rememberedApps: RememberedScreenAppsRepository? get() = stores.rememberedApps
     val streamSettings: StreamSettingsRepository? get() = stores.streamSettings
 
-    // Without the codecs whose decoder has already shown nothing. Null for a viewer that is closed.
-    fun describe(held: HeldViewer): ViewerDto? {
-        val salt = held.viewer.saltForThePc() ?: return null
-        val panel = device.panel()
-        val decoders = device.decoders(panel).filterNot { it.codec in held.spent }
-        val maxAudioCaps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) SOUND_CHANNELS_71 else SOUND_CHANNELS
-        return viewerDescriptor(
-            port = held.viewer.port,
-            salt = salt,
-            panel = panel,
-            decoders = decoders,
-            link = device.link(),
-            hasHardwareAes = viewers.hasHardwareAes,
-            audioMaxChannels = maxAudioCaps,
-            audioPreferredChannels = device.audioMaxChannels(),
+    private val offerBuilder =
+        ScreenOfferBuilder(
+            device = device,
+            hasHardwareAes = { viewers.hasHardwareAes },
+            peerFor = satellites::peerFor,
         )
-    }
 
-    // Null when the session is gone, or the stream is in a codec this device never offered.
+    fun describe(held: HeldViewer): ViewerDto? = offerBuilder.describe(held)
+
     fun offerFor(
         id: String,
         stream: ScreenStream,
-    ): ViewerOffer? {
-        val peer = satellites.peerFor(id) ?: return null
-        val codec = stream.video?.codec
-        val panel = device.panel()
-        val decoder = device.decoders(panel).firstOrNull { it.codec == codec }
-        if (codec != null && decoder == null) return null
-        val allowHdr10 = panel.hdr10 && decoder?.hdr10 == true
-        val adaptiveMaxWidth =
-            if (decoder != null) minOf(decoder.maxWidth, maxOf(ADAPTIVE_CEILING_WIDTH, panel.width)) else 0
-        val adaptiveMaxHeight =
-            if (decoder != null) minOf(decoder.maxHeight, maxOf(ADAPTIVE_CEILING_HEIGHT, panel.height)) else 0
-        return ViewerOffer(
-            hostIp = peer.server.ip,
-            pairingKey = peer.pairingKey,
-            stream = stream,
-            decoderName = decoder?.name.orEmpty(),
-            soundBurstFrames = device.soundBurstFrames(),
-            allowHdr10 = allowHdr10,
-            maxDecoderWidth = adaptiveMaxWidth,
-            maxDecoderHeight = adaptiveMaxHeight,
-        )
-    }
+    ): ViewerOffer? = offerBuilder.offerFor(id, stream)
 
     fun onStreamOpened(id: String) = onOpened(id)
 
@@ -566,6 +532,3 @@ class ScreenController
             private const val MAX_REMEMBERED_LIBRARY_APPS = 500
         }
     }
-
-private const val ADAPTIVE_CEILING_WIDTH = 3840
-private const val ADAPTIVE_CEILING_HEIGHT = 2160

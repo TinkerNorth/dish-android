@@ -539,6 +539,7 @@ private val ACTIVITY_PARAM_ALLOWLIST =
         "app/src/main/java/com/tinkernorth/dish/ui/common/MicChipController.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/common/NotificationsAsk.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/common/NotificationsOffer.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/PipWindowHost.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/common/StreamTileController.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/connections/BluetoothHostPairingFlow.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/connections/ConnectionsRowListeners.kt",

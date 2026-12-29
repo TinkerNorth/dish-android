@@ -11,24 +11,16 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
-import com.tinkernorth.dish.composer.HostLiveTelemetry
 import com.tinkernorth.dish.composer.HostTelemetryStore
-import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
-import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_MOUSE
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
-import com.tinkernorth.dish.core.model.isSatelliteBackendUnavailable
-import com.tinkernorth.dish.core.net.HostProtocolKind
-import com.tinkernorth.dish.core.net.UniversalHostProber
-import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
-import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
@@ -36,16 +28,10 @@ import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
 import com.tinkernorth.dish.source.connection.UniversalHostProbeService
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
-import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
-import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.RememberedMacStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.system.isTelevision
-import com.tinkernorth.dish.ui.common.connectionErrorWords
-import com.tinkernorth.dish.ui.common.moonlightErrorText
-import com.tinkernorth.dish.ui.main.ContextStringLookup
-import com.tinkernorth.dish.ui.main.resolveCardText
 import com.tinkernorth.dish.ui.main.resolveComputeDispatcher
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -70,7 +56,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Provider
 
@@ -138,11 +123,12 @@ class ConnectionsViewModel
         private val moonlight: MoonlightConnectionManager get() = hosts.moonlight
         private val store: ConnectionStore get() = hosts.store
         private val hostFeatures: SatelliteHostFeaturesStore get() = hosts.hostFeatures
-        private val hostTelemetry: HostTelemetryStore get() = hosts.hostTelemetry
 
         private val defaultVirtualName: String = context.getString(R.string.default_virtual_controller_name)
         private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope, defaultDispatcher)
         private val isTelevision: Boolean = runCatching { context.isTelevision() }.getOrDefault(false)
+
+        private val manualForms = ManualHostFormCoordinator(context, hub, hosts)
 
         private data class SatBtSlice(
             val discovered: List<DiscoveredServer>,
@@ -200,11 +186,8 @@ class ConnectionsViewModel
                 .distinctUntilChanged()
 
         private val satelliteLiveSlice: Flow<SatelliteLiveSlice> =
-            combine(
-                satelliteOccupancyFlow,
-                satellite.linkDiagnostics,
-                ::SatelliteLiveSlice,
-            ).distinctUntilChanged()
+            combine(satelliteOccupancyFlow, satellite.linkDiagnostics, ::SatelliteLiveSlice)
+                .distinctUntilChanged()
 
         private data class CardContextSlice(
             val padNames: Map<String, String>,
@@ -217,6 +200,8 @@ class ConnectionsViewModel
             gamepadRegistry.devices
                 .map(::padNamesForDevices)
                 .distinctUntilChanged()
+
+        private val telemetryProjector = ConnectionsTelemetryProjector(context, hub, hosts, padNamesFlow)
 
         private val touchpadModesFlow: Flow<Map<String, String>> =
             capabilityComposer.state
@@ -233,13 +218,8 @@ class ConnectionsViewModel
             caps.keys.associateWith(capabilityComposer::touchpadWireMode)
 
         private val cardContext: Flow<CardContextSlice> =
-            combine(
-                padNamesFlow,
-                mouseSurfaceStore.state,
-                touchpadModesFlow,
-                satelliteLiveSlice,
-                ::cardContextOf,
-            ).distinctUntilChanged()
+            combine(padNamesFlow, mouseSurfaceStore.state, touchpadModesFlow, satelliteLiveSlice, ::cardContextOf)
+                .distinctUntilChanged()
 
         private fun cardContextOf(
             names: Map<String, String>,
@@ -251,178 +231,25 @@ class ConnectionsViewModel
                 names.keys.filterTo(hashSetOf()) { slotId ->
                     (touchpadModes[slotId] ?: capabilityComposer.touchpadWireMode(slotId)) == TOUCHPAD_MODE_MOUSE
                 }
-            return CardContextSlice(
-                padNames = names,
-                openMouseSlots = openMouse,
-                mouseWireSlots = mouseWireSlots,
-                liveSlice = liveSlice,
-            )
+            return CardContextSlice(names, openMouse, mouseWireSlots, liveSlice)
         }
 
         fun rememberedMacFor(connectionId: String): String? = hosts.rememberedMacs?.macFor(connectionId)
 
         internal fun buildUiFlow(computeDispatcher: CoroutineDispatcher = effectiveComputeDispatcher): Flow<ConnectionsUiState> =
-            combine(
-                satBt,
-                hub.connections,
-                moonlightSlice,
-                hostFeatures.state,
-                cardContext,
-                ::buildConnectionsUi,
-            ).distinctUntilChanged()
+            combine(satBt, hub.connections, moonlightSlice, hostFeatures.state, cardContext, ::buildConnectionsUi)
+                .distinctUntilChanged()
                 .flowOn(computeDispatcher)
 
         val ui: StateFlow<ConnectionsUiState> =
             buildUiFlow(effectiveComputeDispatcher)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ConnectionsUiState.Empty)
 
-        /**
-         * O(visible) per-host live RTT leaf backed by [HostTelemetryStore]. Only wakes the
-         * subscribed host card's status row when RTT changes, and stops polling 5 s after
-         * the last host card leaves composition.
-         */
-        fun pcStatusTelemetryFor(connectionId: String): Flow<PcStatusTelemetry> =
-            hostTelemetry
-                .telemetryFor(connectionId)
-                .map(::statusTelemetryOf)
-                .distinctUntilChanged()
+        fun pcStatusTelemetryFor(connectionId: String): Flow<PcStatusTelemetry> = telemetryProjector.pcStatusTelemetryFor(connectionId)
 
-        /**
-         * O(visible) per-host live session & occupancy leaf backed by [HostTelemetryStore].
-         * Exposes live `ownSlots`, `otherSlots`, `maxSlots`, `showSlotMeter`, raw `retryAtMs`
-         * deadline, and localized `occupancySummary` without rebuilding [ConnectionsUiState].
-         */
-        fun pcSessionTelemetryFor(connectionId: String): Flow<PcSessionTelemetry> =
-            combine(
-                hostTelemetry.telemetryFor(connectionId),
-                summaryFlowFor(connectionId),
-                padNamesFlow,
-                ::sessionTelemetryOf,
-            ).distinctUntilChanged()
+        fun pcSessionTelemetryFor(connectionId: String): Flow<PcSessionTelemetry> = telemetryProjector.pcSessionTelemetryFor(connectionId)
 
-        /**
-         * O(visible) live telemetry leaf for [PcDetailScreen] carrying RTT, protocol version,
-         * backend availability, and active slot occupancy without rebuilding [ConnectionsUiState].
-         */
-        fun pcDetailTelemetryFor(connectionId: String): Flow<PcLiveDetailTelemetry> =
-            combine(
-                hostTelemetry.telemetryFor(connectionId),
-                summaryFlowFor(connectionId),
-                hostFeatures.state.map { it[connectionId] }.distinctUntilChanged(),
-                ::detailTelemetryOf,
-            ).distinctUntilChanged()
-
-        private fun detailTelemetryOf(
-            live: HostLiveTelemetry?,
-            summary: ConnectionSummary?,
-            features: HostFeatureSet?,
-        ): PcLiveDetailTelemetry {
-            val isLive = summary?.live == LinkState.Connected || summary?.live == LinkState.Unstable
-            if (!isLive || summary.kind == ConnectionKind.BLUETOOTH) {
-                return PcLiveDetailTelemetry(isLive = false)
-            }
-            val ownSlots = ownSlotsFor(summary.kind, live, summary)
-            val otherSlots = if (summary.kind == ConnectionKind.SATELLITE) live?.otherSlots ?: 0 else 0
-            val maxSlots = maxSlotsFor(summary.kind, live)
-            val satConn = if (summary.kind == ConnectionKind.SATELLITE) satellite.get(summary.id) else null
-            val protocolVersion =
-                satConn
-                    ?.sessionFacts
-                    ?.value
-                    ?.protocolVersion
-                    ?.takeIf { it > 0 }
-                    ?: features?.protocolVersion?.takeIf { it > 0 }
-            val backendAvailable =
-                if (summary.kind == ConnectionKind.SATELLITE) {
-                    !isSatelliteBackendUnavailable(
-                        capabilitiesBackendUnavailable = features?.backendUnavailable == true,
-                        ackBackendAvailable = live?.ackBackendAvailable,
-                        ackActiveControllers = live?.ackActiveControllers ?: 0,
-                    )
-                } else {
-                    null
-                }
-            return PcLiveDetailTelemetry(
-                isLive = true,
-                rttMs = live?.rttMs,
-                protocolVersion = protocolVersion,
-                backendAvailable = backendAvailable,
-                ownSlots = ownSlots,
-                otherSlots = otherSlots,
-                maxSlots = maxSlots,
-            )
-        }
-
-        private fun summaryFlowFor(connectionId: String): Flow<ConnectionSummary?> =
-            hub.connections
-                .map { conns -> conns.firstOrNull { it.id == connectionId } }
-                .distinctUntilChanged()
-
-        private fun statusTelemetryOf(live: HostLiveTelemetry?): PcStatusTelemetry {
-            val rtt = live?.rttMs
-            return PcStatusTelemetry(
-                rttMs = rtt,
-                latencyText = rtt?.let { String.format(Locale.ROOT, "%d ms", it) },
-            )
-        }
-
-        private fun sessionTelemetryOf(
-            live: HostLiveTelemetry?,
-            summary: ConnectionSummary?,
-            padNames: Map<String, String>,
-        ): PcSessionTelemetry {
-            val kind = summary?.kind
-            val online = summary?.live == LinkState.Connected
-            val ownSlots = ownSlotsFor(kind, live, summary)
-            val otherSlots = if (online && kind == ConnectionKind.SATELLITE) live?.otherSlots ?: 0 else 0
-            val maxSlots = maxSlotsFor(kind, live)
-            val showSlotMeter = online && maxSlots > 0 && kind != ConnectionKind.BLUETOOTH
-            return PcSessionTelemetry(
-                ownSlots = ownSlots,
-                otherSlots = otherSlots,
-                maxSlots = maxSlots,
-                showSlotMeter = showSlotMeter,
-                retryAtMs = live?.retryAtMs,
-                occupancySummary = occupancySummaryFor(online, summary, padNames, ownSlots, maxSlots, otherSlots),
-            )
-        }
-
-        private fun ownSlotsFor(
-            kind: ConnectionKind?,
-            live: HostLiveTelemetry?,
-            summary: ConnectionSummary?,
-        ): Int =
-            when (kind) {
-                ConnectionKind.MOONLIGHT -> maxOf(live?.ownSlots ?: 0, summary?.boundSlotIds?.size ?: 0)
-                ConnectionKind.SATELLITE, ConnectionKind.BLUETOOTH -> summary?.registeredSlotIds?.size ?: 0
-                null -> live?.ownSlots ?: 0
-            }
-
-        private fun maxSlotsFor(
-            kind: ConnectionKind?,
-            live: HostLiveTelemetry?,
-        ): Int =
-            when (kind) {
-                ConnectionKind.SATELLITE -> live?.maxSlots?.takeIf { it > 0 } ?: DEFAULT_SATELLITE_SLOTS
-                ConnectionKind.MOONLIGHT -> live?.maxSlots?.takeIf { it > 0 } ?: DEFAULT_MOONLIGHT_SLOTS
-                ConnectionKind.BLUETOOTH -> 0
-                null -> live?.maxSlots ?: 0
-            }
-
-        private fun occupancySummaryFor(
-            online: Boolean,
-            summary: ConnectionSummary?,
-            padNames: Map<String, String>,
-            ownSlots: Int,
-            maxSlots: Int,
-            otherSlots: Int,
-        ): String? {
-            if (!online || summary == null || summary.kind == ConnectionKind.BLUETOOTH) return null
-            val boundPadNames = summary.registeredSlotIds.mapNotNull { padNames[it] }
-            return onlineSessionValue(boundPadNames, ownSlots, maxSlots, otherSlots)
-                .text
-                ?.let { spec -> resolveCardText(context, spec) }
-        }
+        fun pcDetailTelemetryFor(connectionId: String): Flow<PcLiveDetailTelemetry> = telemetryProjector.pcDetailTelemetryFor(connectionId)
 
         private fun buildConnectionsUi(
             slice: SatBtSlice,
@@ -496,16 +323,11 @@ class ConnectionsViewModel
             conns
                 .filter { it.kind == ConnectionKind.SATELLITE }
                 .associate { conn ->
-                    conn.id to pointerPadNamesFor(conn, ctxSlice)
+                    conn.id to
+                        conn.boundSlotIds
+                            .filter { slotId -> slotId !in ctxSlice.openMouseSlots && slotId in ctxSlice.mouseWireSlots }
+                            .mapNotNull { ctxSlice.padNames[it] }
                 }
-
-        private fun pointerPadNamesFor(
-            conn: ConnectionSummary,
-            ctxSlice: CardContextSlice,
-        ): List<String> =
-            conn.boundSlotIds
-                .filter { slotId -> slotId !in ctxSlice.openMouseSlots && slotId in ctxSlice.mouseWireSlots }
-                .mapNotNull { ctxSlice.padNames[it] }
 
         private fun moonlightRttMs(conns: List<ConnectionSummary>): Map<String, Long> =
             conns
@@ -517,55 +339,12 @@ class ConnectionsViewModel
             address: ParsedSatelliteAddress,
             onPairingRequired: (DiscoveredServer) -> Unit,
             onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
-        ): CustomConnectionSubmitResult {
-            val isDefaultPorts =
-                address.httpsPort == UniversalHostProber.DEFAULT_SATELLITE_PORT &&
-                    address.udpPort == DEFAULT_SATELLITE_UDP_PORT
-            if (isDefaultPorts) {
-                val probed = hosts.hostProber?.probe(address.host)
-                if (probed != null && probed.protocol != HostProtocolKind.SATELLITE) {
-                    return submitManualMoonlight(
-                        ParsedHostPort(probed.host, probed.port, isIpv6 = isIpv6Literal(probed.host)),
-                        onPairMoonlight,
-                    )
-                }
-            }
-            val server =
-                DiscoveredServer(
-                    name = address.host,
-                    ip = address.host,
-                    udpPort = address.udpPort,
-                    pairPort = address.httpsPort,
-                    httpPort = address.httpsPort,
-                    source = DiscoverySource.MANUAL,
-                )
-            return when (val result = satellite.connectManual(server)) {
-                is ManualSatelliteConnectResult.Connected -> CustomConnectionSubmitResult.Done
-                is ManualSatelliteConnectResult.PairingRequired -> {
-                    onPairingRequired(result.server)
-                    CustomConnectionSubmitResult.Done
-                }
-                is ManualSatelliteConnectResult.Failed ->
-                    CustomConnectionSubmitResult.Error(
-                        connectionErrorWords(result.error, ContextStringLookup(context)).body,
-                    )
-            }
-        }
+        ): CustomConnectionSubmitResult = manualForms.submitManualSatellite(address, onPairingRequired, onPairMoonlight)
 
         internal suspend fun submitManualMoonlight(
             hostPort: ParsedHostPort,
             onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
-        ): CustomConnectionSubmitResult =
-            when (val result = moonlight.probeAndAddManualHost(hostPort.host, hostPort.port)) {
-                is MoonlightManualAddResult.Added -> {
-                    if (!result.alreadyPaired) onPairMoonlight(result.host)
-                    CustomConnectionSubmitResult.Done
-                }
-                is MoonlightManualAddResult.Failed ->
-                    CustomConnectionSubmitResult.Error(
-                        moonlightErrorText(result.error, ContextStringLookup(context)),
-                    )
-            }
+        ): CustomConnectionSubmitResult = manualForms.submitManualMoonlight(hostPort, onPairMoonlight)
 
         internal suspend fun updateRememberedSatelliteAddress(
             connectionId: String,
@@ -573,32 +352,7 @@ class ConnectionsViewModel
             onHostIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
             onPairingRequired: (DiscoveredServer) -> Unit,
         ): CustomConnectionSubmitResult =
-            when (
-                val result =
-                    satellite.updateRememberedAddress(
-                        connectionId = connectionId,
-                        host = address.host,
-                        udpPort = address.udpPort,
-                        httpPort = address.httpsPort,
-                        pairPort = address.httpsPort,
-                        beforeReconnect = hub::retargetConnectionBindings,
-                    )
-            ) {
-                is ManualSatelliteConnectResult.Connected -> {
-                    if (result.connectionId != connectionId) onHostIdChanged(connectionId, result.connectionId)
-                    CustomConnectionSubmitResult.Done
-                }
-                is ManualSatelliteConnectResult.PairingRequired -> {
-                    val nextId = satelliteConnectionIdFor(result.server)
-                    if (nextId != connectionId) onHostIdChanged(connectionId, nextId)
-                    onPairingRequired(result.server)
-                    CustomConnectionSubmitResult.Done
-                }
-                is ManualSatelliteConnectResult.Failed ->
-                    CustomConnectionSubmitResult.Error(
-                        connectionErrorWords(result.error, ContextStringLookup(context)).body,
-                    )
-            }
+            manualForms.updateRememberedSatelliteAddress(connectionId, address, onHostIdChanged, onPairingRequired)
 
         internal suspend fun updateRememberedMoonlightAddress(
             connectionId: String,
@@ -606,54 +360,15 @@ class ConnectionsViewModel
             onHostIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
             onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
         ): CustomConnectionSubmitResult =
-            when (
-                val result =
-                    moonlight.updateRememberedAddress(
-                        oldHostId = connectionId,
-                        address = hostPort.host,
-                        httpPort = hostPort.port,
-                        beforeRemoveOld = hub::retargetConnectionBindings,
-                    )
-            ) {
-                is MoonlightManualAddResult.Added -> {
-                    if (result.host.id != connectionId) onHostIdChanged(connectionId, result.host.id)
-                    if (!result.alreadyPaired) onPairMoonlight(result.host)
-                    CustomConnectionSubmitResult.Done
-                }
-                is MoonlightManualAddResult.Failed ->
-                    CustomConnectionSubmitResult.Error(
-                        moonlightErrorText(result.error, ContextStringLookup(context)),
-                    )
-            }
+            manualForms.updateRememberedMoonlightAddress(connectionId, hostPort, onHostIdChanged, onPairMoonlight)
 
-        internal fun rememberedSatelliteAddressPrefill(connectionId: String): Pair<String, String>? {
-            val remembered = store.remembered().firstOrNull { it.id == connectionId } ?: return null
-            val hostPort =
-                if (remembered.httpPort > 0 && remembered.httpPort != DEFAULT_SATELLITE_HTTP_PORT) {
-                    "${remembered.ip}:${remembered.httpPort}"
-                } else {
-                    remembered.ip
-                }
-            val udp =
-                if (remembered.udpPort > 0 && remembered.udpPort != DEFAULT_SATELLITE_UDP_PORT) {
-                    remembered.udpPort.toString()
-                } else {
-                    ""
-                }
-            return hostPort to udp
-        }
+        internal fun rememberedSatelliteAddressPrefill(connectionId: String): Pair<String, String>? =
+            manualForms.rememberedSatelliteAddressPrefill(connectionId)
 
-        internal fun rememberedMoonlightAddressPrefill(connectionId: String): String? {
-            val host = moonlight.rememberedHost(connectionId) ?: return null
-            return if (host.httpPort > 0 && host.httpPort != MoonlightHost.DEFAULT_HTTP_PORT) {
-                "${host.address}:${host.httpPort}"
-            } else {
-                host.address
-            }
-        }
+        internal fun rememberedMoonlightAddressPrefill(connectionId: String): String? =
+            manualForms.rememberedMoonlightAddressPrefill(connectionId)
 
         private val _moonlightPin = MutableStateFlow<MoonlightPinPrompt?>(null)
-
         val moonlightPin: StateFlow<MoonlightPinPrompt?> = _moonlightPin.asStateFlow()
 
         private var moonlightPairingJob: Job? = null
@@ -712,8 +427,6 @@ private fun occupancyMapFlow(conns: Map<String, SatelliteConnection>): Flow<Map<
 }
 
 private const val STOP_TIMEOUT_MS = 5_000L
-private const val DEFAULT_SATELLITE_HTTP_PORT = 9443
-private const val DEFAULT_SATELLITE_UDP_PORT = 9876
 
 /** On a TV (`D-97`/`D-98`), Bluetooth HID gadget hosts are omitted while Satellite and Moonlight/Sunshine/Apollo/Wolf PCs appear. */
 internal fun filterConnectionsUiForPlatform(
