@@ -37,9 +37,10 @@ template <typename ViewerT, size_t MaxSlots = 16> class ViewerTable {
             if (tags_[i].load(std::memory_order_relaxed) != 0U) continue;
             while (users_[i].load(std::memory_order_seq_cst) != 0U) { std::this_thread::yield(); }
             const int32_t handle = nextFreeHandleLocked();
+            if (++slotGen_[i] == 0U) slotGen_[i] = 1U;
             slots_[i] = std::move(viewer);
             retired_[i].store(false, std::memory_order_seq_cst);
-            tags_[i].store(tagOf(handle), std::memory_order_seq_cst);
+            tags_[i].store(packTag(slotGen_[i], handle), std::memory_order_seq_cst);
             return handle;
         }
         return 0;
@@ -61,19 +62,28 @@ template <typename ViewerT, size_t MaxSlots = 16> class ViewerTable {
 
     // Lock-free reader access (0 locks, 0 shared_ptr refcount updates). Invokes `fn(ViewerT&)`
     // while holding an active-user pin on the slot so concurrent remove() waits before destroying
-    // the viewer. Returns `fallback` when handle is invalid or closed.
+    // the viewer. Conditionally noexcept so throwing callbacks unwind cleanly without terminating.
+    // Returns `fallback` when handle is invalid or closed.
     template <typename R, typename ReadFn>
-    R readWith(const int32_t handle, const R fallback, ReadFn&& fn) const noexcept {
+    R readWith(const int32_t handle, const R fallback, ReadFn&& fn) const
+        noexcept(noexcept(fn(*slots_[0]))) {
         if (handle <= 0) return fallback;
-        const int idx = indexOf(handle);
+        uint64_t expectedTag = 0;
+        const int idx = findSlot(handle, expectedTag);
         if (idx < 0) return fallback;
         const auto i = static_cast<size_t>(idx);
         users_[i].fetch_add(1U, std::memory_order_seq_cst);
         const bool ok = !retired_[i].load(std::memory_order_seq_cst) &&
-                        tags_[i].load(std::memory_order_seq_cst) == tagOf(handle);
-        R result = ok ? fn(*slots_[i]) : fallback;
-        users_[i].fetch_sub(1U, std::memory_order_seq_cst);
-        return result;
+                        tags_[i].load(std::memory_order_seq_cst) == expectedTag;
+        if (!ok) {
+            users_[i].fetch_sub(1U, std::memory_order_seq_cst);
+            return fallback;
+        }
+        struct UserPin {
+            std::atomic<uint32_t>& counter;
+            ~UserPin() noexcept { counter.fetch_sub(1U, std::memory_order_seq_cst); }
+        } const pin{users_[i]};
+        return fn(*slots_[i]);
     }
 
     // Marks the handle retired, drains any in-flight lock-free readers, clears the slot tag, and
@@ -95,16 +105,25 @@ template <typename ViewerT, size_t MaxSlots = 16> class ViewerTable {
     }
 
   private:
-    static constexpr uint64_t tagOf(const int32_t handle) noexcept {
-        return (uint64_t{1} << 32U) | static_cast<uint32_t>(handle);
+    static constexpr uint64_t packTag(const uint32_t generation, const int32_t handle) noexcept {
+        return (static_cast<uint64_t>(generation) << 32U) | static_cast<uint32_t>(handle);
+    }
+
+    int findSlot(const int32_t handle, uint64_t& matchedTag) const noexcept {
+        const auto target = static_cast<uint32_t>(handle);
+        for (size_t i = 0; i < MAX_VIEWERS; ++i) {
+            const uint64_t tag = tags_[i].load(std::memory_order_acquire);
+            if (tag != 0U && static_cast<uint32_t>(tag & 0xFFFF'FFFFULL) == target) {
+                matchedTag = tag;
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
     }
 
     int indexOf(const int32_t handle) const noexcept {
-        const uint64_t tag = tagOf(handle);
-        for (size_t i = 0; i < MAX_VIEWERS; ++i) {
-            if (tags_[i].load(std::memory_order_acquire) == tag) return static_cast<int>(i);
-        }
-        return -1;
+        uint64_t ignored = 0;
+        return findSlot(handle, ignored);
     }
 
     int32_t nextFreeHandleLocked() noexcept {
@@ -116,6 +135,7 @@ template <typename ViewerT, size_t MaxSlots = 16> class ViewerTable {
 
     mutable TrackedMutex mutex_;
     std::array<std::atomic<uint64_t>, MAX_VIEWERS> tags_{};
+    std::array<uint32_t, MAX_VIEWERS> slotGen_{};
     mutable std::array<std::atomic<uint32_t>, MAX_VIEWERS> users_{};
     std::array<std::atomic<bool>, MAX_VIEWERS> retired_{};
     std::array<std::shared_ptr<ViewerT>, MAX_VIEWERS> slots_{};

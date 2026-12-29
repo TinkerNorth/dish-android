@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -249,6 +250,61 @@ TEST(ViewerTable, HandlesStayStrictlyMonotonicAcrossRepeatedAddRemoveCycles) {
         prev = h;
         EXPECT_EQ(table.find(h)->id, i);
         table.remove(h);
+    }
+    EXPECT_EQ(live.load(), 0);
+}
+
+TEST(ViewerTable, ReadWithPropagatesExceptionsAndReleasesUserPin) {
+    std::atomic<int> live{0};
+    ViewerTable<DummyViewer, 2> table("test.noexcept");
+    const int32_t h = table.add(std::make_unique<DummyViewer>(55, live));
+    ASSERT_GT(h, 0);
+
+    const auto noexceptReader = [](const DummyViewer& v) noexcept { return v.readId(); };
+    const auto throwingReader = [](const DummyViewer&) -> int32_t {
+        throw std::runtime_error("reader boom");
+    };
+    static_assert(noexcept(table.readWith<int32_t>(h, -1, noexceptReader)),
+                  "readWith must stay noexcept for noexcept callbacks");
+    static_assert(!noexcept(table.readWith<int32_t>(h, -1, throwingReader)),
+                  "readWith must not be noexcept for throwing callbacks");
+
+    EXPECT_THROW(static_cast<void>(table.readWith<int32_t>(h, -1, throwingReader)),
+                 std::runtime_error);
+    // If UserPin failed to unwind users_, remove() would spin forever.
+    table.remove(h);
+    EXPECT_EQ(live.load(), 0);
+}
+
+TEST(ViewerTable, SingleSlotGenerationReuseRejectsStaleHandlesWithZeroLocks) {
+    std::atomic<int> live{0};
+    ViewerTable<DummyViewer, 1> table("test.aba");
+    std::vector<int32_t> retired;
+    retired.reserve(64);
+
+    lockstats::reset();
+    for (int i = 0; i < 64; ++i) {
+        const int32_t h = table.add(std::make_unique<DummyViewer>(i + 1, live));
+        ASSERT_GT(h, 0);
+        {
+            const ScopedThreadRole hot(ThreadRole::UiInput);
+            EXPECT_EQ(
+                table.readWith<int32_t>(h, -1, [](const DummyViewer& v) noexcept { return v.id; }),
+                i + 1);
+            for (const int32_t stale : retired) {
+                EXPECT_EQ(table.readWith<int32_t>(
+                              stale, -1, [](const DummyViewer& v) noexcept { return v.id; }),
+                          -1);
+            }
+        }
+        table.remove(h);
+        retired.push_back(h);
+    }
+
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    for (const lockstats::LockStats& lock : snap.locks) {
+        EXPECT_FALSE(lock.role(ThreadRole::UiInput).touched())
+            << "readWith acquired tracked lock " << lock.name;
     }
     EXPECT_EQ(live.load(), 0);
 }

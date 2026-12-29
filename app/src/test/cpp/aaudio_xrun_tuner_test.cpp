@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 using namespace dish_screen;
@@ -127,4 +128,21 @@ TEST(AAudioXRunTuner, ResetRestartsEscalationWindowAndBaselineCounters) {
     EXPECT_FALSE(tuner.shouldPoll(5099));
     EXPECT_EQ(tuner.evaluate(5100, 10, 20, 2048), std::nullopt);
     EXPECT_EQ(tuner.evaluate(5200, 10, 21, 2048), 960);
+}
+
+TEST(AAudioXRunTuner, CanEscalateTracksBurstCapAndClampsInt64Overflow) {
+    AAudioXRunTuner tuner;
+    tuner.reset(0, 2, 4, 0, 0, 0);
+    EXPECT_FALSE(tuner.canEscalate());
+
+    tuner.reset(128, 2, 3, 0, 0, 0);
+    EXPECT_TRUE(tuner.canEscalate());
+    EXPECT_EQ(tuner.evaluate(100, 1, 0, 2048), 384);
+    EXPECT_FALSE(tuner.canEscalate());
+
+    // Huge burstFrames * currentBursts must use int64_t and clamp to INT32_MAX without signed UB.
+    const int32_t hugeBurst = std::numeric_limits<int32_t>::max() / 2;
+    tuner.reset(hugeBurst, 2, 4, 0, 0, 0);
+    EXPECT_TRUE(tuner.canEscalate());
+    EXPECT_EQ(tuner.evaluate(100, 1, 0, 0), std::numeric_limits<int32_t>::max());
 }

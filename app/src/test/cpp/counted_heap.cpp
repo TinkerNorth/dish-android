@@ -95,6 +95,12 @@ void operator delete(void* at, std::align_val_t) noexcept { freeAligned(at); }
 void operator delete[](void* at, std::align_val_t) noexcept { freeAligned(at); }
 void operator delete(void* at, size_t, std::align_val_t) noexcept { freeAligned(at); }
 void operator delete[](void* at, size_t, std::align_val_t) noexcept { freeAligned(at); }
+void operator delete(void* at, std::align_val_t, const std::nothrow_t&) noexcept {
+    freeAligned(at);
+}
+void operator delete[](void* at, std::align_val_t, const std::nothrow_t&) noexcept {
+    freeAligned(at);
+}
 
 #else
 

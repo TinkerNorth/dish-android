@@ -229,7 +229,7 @@ class AAudioOutput final : public SoundOutput {
     // Tunes AAudio's internal buffer up by one burst (capped at maxBursts) if hardware xruns or
     // PlaybackBuffer dry underruns occur, throttled to 10 Hz off the RT audio callback thread.
     void tuneBufferForXRuns(const uint32_t bufferTimesDry) noexcept {
-        if (stream_ == nullptr) return;
+        if (stream_ == nullptr || !xrunTuner_.canEscalate()) return;
         const int64_t nowMs = steadyNowMs();
         if (!xrunTuner_.shouldPoll(nowMs)) return;
         const AAudio& a = aaudio();

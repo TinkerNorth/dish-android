@@ -5,6 +5,7 @@
 // beacons, heartbeat/receive threads, and outbound input/audio/desktop datagrams.
 
 #include <jni.h>
+#include <sodium.h>
 
 #include <atomic>
 #include <cstddef>
@@ -95,9 +96,13 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_setConne
     uint8_t key[SESSION_KEY_BYTES] = {};
     if (!dish_jni::copyExactBytes(env, tokenArr, token, sizeof(token)) ||
         !dish_jni::copyExactBytes(env, keyArr, key, sizeof(key))) {
+        sodium_memzero(token, sizeof(token));
+        sodium_memzero(key, sizeof(key));
         return;
     }
     dish_session::setConnectionParams(s, token, key, static_cast<int32_t>(protocolVersion));
+    sodium_memzero(token, sizeof(token));
+    sodium_memzero(key, sizeof(key));
     dish_log::info("Session %d params set (protocol=%d)", handle,
                    static_cast<int>(protocolVersion));
 }

@@ -95,14 +95,10 @@ void MoonlightMediaViewer::Stream::halt() noexcept {
     stop.store(true, std::memory_order_release);
     if (wakeFd >= 0) dish_screen::writeWake(wakeFd);
     if (rxThread.joinable()) rxThread.join();
-    if (picture) {
-        picture->stop();
-        picture.reset();
-    }
-    if (sound) {
-        sound->stop();
-        sound.reset();
-    }
+    // Stop worker threads without resetting the unique_ptrs: concurrent shared_ptr<Stream> holders
+    // (e.g. setSound) can safely reach the stopped wrappers until ~Stream destroys them.
+    if (picture) picture->stop();
+    if (sound) sound->stop();
 }
 
 void MoonlightMediaViewer::Stream::sendPings(const uint32_t seq) noexcept {
@@ -363,9 +359,9 @@ void MoonlightMediaViewer::setWindow(ANativeWindow* const window) {
 }
 
 void MoonlightMediaViewer::setSound(const bool on) {
+    const std::lock_guard<TrackedMutex> lock(guard_);
     soundOn_.store(on, std::memory_order_release);
-    const auto s = current();
-    if (s && s->sound) s->sound->setOn(on);
+    if (stream_ && stream_->sound) stream_->sound->setOn(on);
 }
 
 void MoonlightMediaViewer::setPicturePacing(const dish_screen::PacingMode pacing) {

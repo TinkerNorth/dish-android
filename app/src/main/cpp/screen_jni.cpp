@@ -157,7 +157,7 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
     jintArray numbers) {
     return guarded(jboolean{JNI_FALSE}, [&]() -> jboolean {
         const auto viewer = viewers().find(handle);
-        if (!viewer || numbers == nullptr) return JNI_FALSE;
+        if (!viewer || numbers == nullptr || hostPort < 1 || hostPort > 65535) return JNI_FALSE;
         sockaddr_in host{};
         StreamOffer offer;
         const jsize numLen = env->GetArrayLength(numbers);

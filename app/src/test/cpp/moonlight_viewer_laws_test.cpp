@@ -328,3 +328,48 @@ TEST_P(MoonlightViewerPathLaws, AllFiveMediaRolesTakeZeroLocksAndAllocateZeroHea
         EXPECT_EQ(counted_heap::takenBy(roles[i]), heapBefore[i]) << threadRoleName(roles[i]);
     }
 }
+
+TEST(MoonlightViewerConcurrency, ConcurrentSetSoundReadAndStartCloseAreRaceFree) {
+    MoonlightMediaViewer viewer([](ANativeWindow*) {});
+    MoonlightViewerConfig cfg{};
+    cfg.videoHost.sin_family = AF_INET;
+    cfg.videoHost.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    cfg.videoHost.sin_port = htons(47998);
+    cfg.audioHost = cfg.videoHost;
+    cfg.audioHost.sin_port = htons(48000);
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.fps = 60;
+    cfg.maxFrameBytes = 65536;
+    cfg.audioChannels = 2;
+
+    std::atomic<bool> stop{false};
+    std::thread soundToggler([&] {
+        bool on = true;
+        while (!stop.load(std::memory_order_acquire)) {
+            viewer.setSound(on);
+            on = !on;
+            std::this_thread::yield();
+        }
+    });
+    std::thread reader([&] {
+        while (!stop.load(std::memory_order_acquire)) {
+            static_cast<void>(viewer.read());
+            static_cast<void>(viewer.pollLossFeedback());
+            std::this_thread::yield();
+        }
+    });
+
+    stand_ins::Seen seen;
+    for (int i = 0; i < 25; ++i) {
+        ASSERT_TRUE(viewer.start(
+            cfg, std::make_unique<stand_ins::InstantDecoder>(seen),
+            std::make_unique<QueueOutput>(std::make_unique<stand_ins::AskingQueue>(seen), 96)));
+        std::this_thread::sleep_for(1ms);
+        viewer.close();
+    }
+
+    stop.store(true, std::memory_order_release);
+    soundToggler.join();
+    reader.join();
+}

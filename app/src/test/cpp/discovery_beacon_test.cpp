@@ -173,3 +173,45 @@ TEST(DiscoveryBeacon, DiscoverServersOnInvalidSocketReturnsEmptyArray) {
     std::atomic<bool> cancelled{false};
     EXPECT_EQ(discoverServersOnSocket(-1, 50, cancelled), "[]");
 }
+
+TEST(DiscoveryBeacon, RejectsStrictRfc8259ViolationsAndOverDeepNesting) {
+    std::string entry;
+    // Trailing commas in object or array.
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite",})", "192.168.1.2", entry));
+    EXPECT_FALSE(
+        formatDiscoveryEntry(R"({"service":"satellite","arr":[1,2,]})", "192.168.1.2", entry));
+    // Interleaved nesting (separate brace/bracket counters would miss this).
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","a":[{]})", "192.168.1.2", entry));
+    // Unquoted tokens, missing commas, truncated literals.
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite" garbage})", "192.168.1.2", entry));
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite",foo:1})", "192.168.1.2", entry));
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","a":tru})", "192.168.1.2", entry));
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","a":fals})", "192.168.1.2", entry));
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","a":nul})", "192.168.1.2", entry));
+    // Invalid string escapes and malformed \uXXXX escapes.
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","n":"\z"})", "192.168.1.2", entry));
+    EXPECT_FALSE(
+        formatDiscoveryEntry(R"({"service":"satellite","n":"\u123G"})", "192.168.1.2", entry));
+    EXPECT_FALSE(
+        formatDiscoveryEntry(R"({"service":"satellite","n":"\u12"})", "192.168.1.2", entry));
+    // Invalid JSON number syntax (leading zero, trailing dot, missing exponent digits).
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","p":01})", "192.168.1.2", entry));
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","p":1.})", "192.168.1.2", entry));
+    EXPECT_FALSE(formatDiscoveryEntry(R"({"service":"satellite","p":1e+})", "192.168.1.2", entry));
+    // Over-deep nesting (> 32 levels) rejected without blowing the stack.
+    std::string deep = R"({"service":"satellite","a":)";
+    deep.append(40U, '[');
+    deep.append(40U, ']');
+    deep.push_back('}');
+    EXPECT_FALSE(formatDiscoveryEntry(deep, "192.168.1.2", entry));
+}
+
+TEST(DiscoveryBeacon, AcceptsRfc8259NumbersLiteralsUnicodeEscapesAndRealSatelliteBeacons) {
+    std::string entry;
+    const std::string realBeacon =
+        R"({"service":"satellite","name":"Living\u0020Room","port":8443,"tlsPort":8444,)"
+        R"("protocol":7,"hdr":true,"legacy":false,"note":null,"gain":-1.25e+2,"emptyObj":{},)"
+        R"("emptyArr":[],"escapes":"\"\\\/\b\f\n\r\t"})";
+    ASSERT_TRUE(formatDiscoveryEntry(realBeacon, "192.168.68.100", entry));
+    EXPECT_EQ(entry.substr(entry.size() - 23U), R"(,"ip":"192.168.68.100"})");
+}

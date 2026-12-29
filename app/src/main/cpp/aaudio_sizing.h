@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace dish_screen {
@@ -65,9 +66,12 @@ class AAudioXRunTuner {
         lastCheckMs_ = nowMs;
     }
 
+    constexpr bool canEscalate() const noexcept {
+        return burstFrames_ > 0 && currentBursts_ < maxBursts_;
+    }
+
     constexpr bool shouldPoll(const int64_t nowMs) const noexcept {
-        return burstFrames_ > 0 && currentBursts_ < maxBursts_ &&
-               nowMs - lastCheckMs_ >= POLL_INTERVAL_MS;
+        return canEscalate() && nowMs - lastCheckMs_ >= POLL_INTERVAL_MS;
     }
 
     constexpr std::optional<int32_t> evaluate(const int64_t nowMs, const int32_t hardwareXRuns,
@@ -81,7 +85,11 @@ class AAudioXRunTuner {
         if (hadXRun) lastXRuns_ = hardwareXRuns;
         if (hadDry) lastTimesDry_ = bufferTimesDry;
         ++currentBursts_;
-        const int32_t target = burstFrames_ * currentBursts_;
+        const int64_t rawTarget =
+            static_cast<int64_t>(burstFrames_) * static_cast<int64_t>(currentBursts_);
+        const int32_t target = rawTarget > std::numeric_limits<int32_t>::max()
+                                   ? std::numeric_limits<int32_t>::max()
+                                   : static_cast<int32_t>(rawTarget);
         return capacityFrames > 0 ? std::min(target, capacityFrames) : target;
     }
 

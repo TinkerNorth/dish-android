@@ -112,8 +112,11 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_sealCo
             return -1;
         }
         if (plainLen > 2048) return -1;
-        if (env->GetArrayLength(plain) < plainLen ||
-            env->GetArrayLength(outBuf) < outOffset + plainLen + static_cast<jint>(GCM_TAG_BYTES)) {
+        const jsize inArrLen = env->GetArrayLength(plain);
+        const jsize outArrLen = env->GetArrayLength(outBuf);
+        const auto tagBytes = static_cast<jint>(GCM_TAG_BYTES);
+        if (inArrLen < plainLen || outOffset > outArrLen || outArrLen - outOffset < plainLen ||
+            (outArrLen - outOffset) - plainLen < tagBytes) {
             return -1;
         }
         uint8_t iv[AES128_BLOCK_BYTES];
@@ -158,8 +161,10 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openCo
             return -1;
         }
         const jint plainLen = totalLen - static_cast<jint>(GCM_TAG_BYTES);
-        if (plainLen > 2048 || env->GetArrayLength(cipherAndTag) < offset + totalLen ||
-            env->GetArrayLength(plainOut) < plainLen) {
+        const jsize cipherArrLen = env->GetArrayLength(cipherAndTag);
+        const jsize plainArrLen = env->GetArrayLength(plainOut);
+        if (plainLen > 2048 || offset > cipherArrLen || cipherArrLen - offset < totalLen ||
+            plainArrLen < plainLen) {
             return -1;
         }
         uint8_t iv[AES128_BLOCK_BYTES];
@@ -212,6 +217,10 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openVi
 
         const std::string ip = textOf(env, hostIp);
         if (ip.empty()) return 0;
+        if (in[ML_VIDEO_PORT] < 1 || in[ML_VIDEO_PORT] > 65535 || in[ML_AUDIO_PORT] < 0 ||
+            in[ML_AUDIO_PORT] > 65535) {
+            return 0;
+        }
         MoonlightViewerConfig cfg{};
         if (!dish_net::ipv4Destination(ip.c_str(), in[ML_VIDEO_PORT], cfg.videoHost)) return 0;
         if (in[ML_AUDIO_PORT] > 0 &&
@@ -231,7 +240,11 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openVi
         cfg.encryptAudio = in[ML_ENCRYPT_AUDIO] != 0;
         cfg.riKeyId = static_cast<uint32_t>(in[ML_RI_KEY_ID]);
 
-        if (aesKey != nullptr) static_cast<void>(bytesOf(env, aesKey, cfg.aesKey));
+        if (cfg.encryptAudio) {
+            if (!bytesOf(env, aesKey, cfg.aesKey)) return 0;
+        } else if (aesKey != nullptr) {
+            static_cast<void>(bytesOf(env, aesKey, cfg.aesKey));
+        }
         if (videoPing != nullptr) cfg.hasVideoPing = bytesOf(env, videoPing, cfg.videoPing);
         if (audioPing != nullptr) cfg.hasAudioPing = bytesOf(env, audioPing, cfg.audioPing);
 
