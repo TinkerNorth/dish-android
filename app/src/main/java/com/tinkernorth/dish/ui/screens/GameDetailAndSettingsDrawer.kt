@@ -63,6 +63,7 @@ import com.tinkernorth.dish.ui.kit.DishResponsiveRow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.LocalDishModalGuard
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.fallbackPaletteIndex
@@ -160,6 +161,7 @@ private fun GameDetailTrailingDrawer(
     onResetOverride: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    LocalDishModalGuard.current()
     BackHandler(enabled = true, onBack = onDismiss)
     val colors = DishTheme.colors
     val firstFocus = remember { FocusRequester() }

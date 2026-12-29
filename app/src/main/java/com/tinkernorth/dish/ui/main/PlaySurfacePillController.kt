@@ -403,7 +403,6 @@ internal class PlaySurfacePillController(
             controller = this,
             activity = activity,
             binding = binding,
-            isTelevision = isTelevision,
             hoverListener = overlayHoverListener,
         )
     }
@@ -429,6 +428,9 @@ internal class PlaySurfacePillController(
     internal fun onCloseDialogDismissed(dialog: DialogInterface) {
         if (closeDialog === dialog) {
             closeDialog = null
+            if (isTelevision && overlayOpen) {
+                binding.btnPlayActionCloseApp.requestFocus()
+            }
             scheduleOverlayAutoHide()
         }
     }
@@ -702,13 +704,10 @@ private fun wirePlayOverlayActionViews(
     controller: PlaySurfacePillController,
     activity: PlaySurfaceActivity,
     binding: ActivityPlaySurfaceBinding,
-    isTelevision: Boolean,
     hoverListener: View.OnHoverListener,
 ) {
     binding.playSummonHandle.setOnClickListener { controller.summonOverlay() }
-    if (!isTelevision) {
-        binding.playOverlayScrim.setOnClickListener { controller.dismissOverlay() }
-    }
+    binding.playOverlayScrim.setOnClickListener { controller.dismissOverlay() }
     binding.playTelemetryHud.contentDescription = activity.getString(R.string.dish_telemetry)
     binding.btnPlayBannerForceClose.setOnClickListener { controller.onBannerForceCloseClicked() }
     binding.btnPlayActionResume.setOnClickListener { controller.dismissOverlay() }

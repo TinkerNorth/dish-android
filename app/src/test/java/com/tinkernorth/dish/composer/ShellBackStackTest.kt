@@ -124,4 +124,27 @@ class ShellBackStackTest {
             pruned.backStack,
         )
     }
+
+    @Test
+    fun `cross-tab detail history preserves ControllerDetail and EditBinding parents on Back (NAV-AND-11-12)`() {
+        // HOME -> PcDetail -> Back -> HOME (not CONNECTIONS).
+        val pcFromHome =
+            reduceShellNav(ShellNavState(), ShellNavEvent.PushDetail(ShellEntry.PcDetail("pc1", true))).state
+        val backHome = reduceShellNav(pcFromHome, ShellNavEvent.BackPressed).state
+        assertEquals(listOf(ShellEntry.Tab(ShellPlace.HOME)), backHome.backStack)
+
+        // HOME -> ControllerDetail -> Tab(SETTINGS) -> Back -> ControllerDetail -> Back -> HOME.
+        val ctrl = reduceShellNav(ShellNavState(), ShellNavEvent.PushDetail(ShellEntry.ControllerDetail("slot1"))).state
+        val toSettings = ctrl.copy(backStack = ctrl.backStack + ShellEntry.Tab(ShellPlace.SETTINGS))
+        val backToCtrl = reduceShellNav(toSettings, ShellNavEvent.BackPressed).state
+        assertEquals(ShellEntry.ControllerDetail("slot1"), backToCtrl.topEntry)
+        val backToRoot = reduceShellNav(backToCtrl, ShellNavEvent.BackPressed).state
+        assertEquals(ShellEntry.Tab(ShellPlace.HOME), backToRoot.topEntry)
+
+        // HOME -> EditBinding -> Tab(CONNECTIONS) -> Back -> EditBinding.
+        val edit = reduceShellNav(ShellNavState(), ShellNavEvent.PushDetail(ShellEntry.EditBinding("slot1"))).state
+        val toConns = edit.copy(backStack = edit.backStack + ShellEntry.Tab(ShellPlace.CONNECTIONS))
+        val backToEdit = reduceShellNav(toConns, ShellNavEvent.BackPressed).state
+        assertEquals(ShellEntry.EditBinding("slot1"), backToEdit.topEntry)
+    }
 }

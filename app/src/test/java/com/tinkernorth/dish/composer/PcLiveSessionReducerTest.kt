@@ -130,17 +130,59 @@ class PcLiveSessionReducerTest {
     }
 
     @Test
-    fun `active Cast session resolves Open remote and Pull to this device`() {
-        val state =
+    fun `active Cast session distinguishes CASTING_BY_SELF vs CASTING_BY_OTHER (M2)`() {
+        val otherCast =
             ScreenState(
                 epoch = 8,
-                video = ScreenPlace.Cast("cast:tv1", "Living Room TV"),
+                video = ScreenPlace.Cast("cast:tv1", "Living Room TV", sentBySelf = false),
                 multiStream = MultiStreamMeta(supported = true, callerRole = "admin", activeStreamCount = 1),
             )
+        val liveOther = resolvePcLiveSession(otherCast, viewingHere = false)
+        assertTrue(liveOther.castingElsewhere)
+        assertEquals("Living Room TV", liveOther.castTargetName)
+        assertEquals(PcLiveActionKind.OPEN_REMOTE, liveOther.primaryAction)
+        assertEquals(PcLiveActionKind.PULL_TO_THIS_DEVICE, liveOther.secondaryAction)
+
+        val selfCast =
+            otherCast.copy(video = ScreenPlace.Cast("cast:tv1", "Living Room TV", sentBySelf = true))
+        val liveSelf = resolvePcLiveSession(selfCast, viewingHere = false)
+        assertEquals(PcLiveActionKind.OPEN_REMOTE, liveSelf.primaryAction)
+        assertEquals(PcLiveActionKind.STOP_CASTING, liveSelf.secondaryAction)
+    }
+
+    @Test
+    fun `running game in sessions or apps takes priority over desktop app id (MS-AND-12)`() {
+        val desktop = ScreenApp("desktop", ScreenAppKind.DESKTOP, "Desktop", running = true)
+        val state =
+            ScreenState(
+                epoch = 9,
+                apps = listOf(desktop, re4),
+                app = CurrentApp("desktop", starting = false),
+                video = ScreenPlace.AnotherDevice,
+                multiStream = MultiStreamMeta(supported = true, activeStreamCount = 1),
+                sessions =
+                    listOf(
+                        SessionSummaryInfo(
+                            displayId = "phys:0",
+                            displayLabel = "Display 1",
+                            activeAppId = "re4",
+                            activeAppName = "Resident Evil 4",
+                            viewerCount = 1,
+                        ),
+                    ),
+            )
         val live = resolvePcLiveSession(state, viewingHere = false)
-        assertTrue(live.castingElsewhere)
-        assertEquals("Living Room TV", live.castTargetName)
-        assertEquals(PcLiveActionKind.OPEN_REMOTE, live.primaryAction)
-        assertEquals(PcLiveActionKind.PULL_TO_THIS_DEVICE, live.secondaryAction)
+        assertEquals("re4", live.activeAppId)
+        assertEquals("Resident Evil 4", live.activeAppName)
+        val closeable =
+            closeableAppFor(
+                com.tinkernorth.dish.source.screen.PcScreen(
+                    grant =
+                        com.tinkernorth.dish.core.model
+                            .ScreenGrant(asked = true, granted = true),
+                    state = state,
+                ),
+            )
+        assertEquals("re4", closeable?.id)
     }
 }

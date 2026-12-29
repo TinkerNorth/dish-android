@@ -15,6 +15,16 @@ struct AAudioBufferPlan {
     int32_t maxBursts = 4;
 };
 
+// Resolves whether an opened AAudio stream actually received LOW_LATENCY mode (LIVE-AND-1).
+// On Android TV / Shield / HDMI / BT, requesting LOW_LATENCY often succeeds while silently
+// downgrading to PERFORMANCE_MODE_NONE. Fall back conservatively to false when the runtime query
+// symbol is unavailable so buffer sizing never under-provisions a downgraded stream.
+constexpr bool resolveGrantedAAudioLowLatency(const int32_t grantedMode,
+                                              const int32_t lowLatencyModeConstant,
+                                              const bool hasPerformanceModeQuery) noexcept {
+    return hasPerformanceModeQuery && grantedMode == lowLatencyModeConstant;
+}
+
 // Pure host-testable AAudio buffer sizing policy (LIVE-AND-1).
 // On Android TV / Shield DirectOutputThread (AAUDIO_PERFORMANCE_MODE_NONE or surround > 2 ch),
 // a 2-burst (512 frame / 10.7 ms) AAudio buffer underruns under normal Wi-Fi jitter (AudioFlinger

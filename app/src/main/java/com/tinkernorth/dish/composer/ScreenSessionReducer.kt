@@ -55,9 +55,11 @@ fun reconcileV8ScreenStateCore(
     val markedStreams = state.streams.map { if (it.id == enrichedV8.id) it.copy(isSelf = true) else it }
     val markedRoster = state.roster.map { if (it.streamId == enrichedV8.id) it.copy(isSelf = true) else it }
     val effectiveVideo = if (enrichedV8.video != null) ScreenPlace.Here else state.video
+    val effectiveAudio = if (enrichedV8.hasSound) state.audio.copy(on = ScreenPlace.Here) else state.audio
     val merged =
         state.copy(
             video = effectiveVideo,
+            audio = effectiveAudio,
             stream = enrichedV8,
             streams = markedStreams,
             roster = markedRoster,

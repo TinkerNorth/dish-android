@@ -14,6 +14,7 @@ import com.tinkernorth.dish.core.model.StreamAudioRequestDto
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamCreateRequestDto
 import com.tinkernorth.dish.core.model.StreamPatchRequestDto
+import com.tinkernorth.dish.core.model.StreamSessionModePreference
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.model.soundRouteToV8AudioRoute
 import com.tinkernorth.dish.core.model.toWireQuickSettings
@@ -35,14 +36,21 @@ internal fun buildStreamCreateRequest(
     audioRoute: StreamAudioRouteV8,
     viewer: ViewerDto,
     resolved: ResolvedStreamSettings?,
+    audioSource: String? = null,
 ): StreamCreateRequestDto =
     StreamCreateRequestDto(
         app = app,
         displaySource = displayTarget,
         inputPolicy = requestedInputMode?.wire,
         takeOver = takeOver.takeIf { it },
-        audio = StreamAudioRequestDto(audioRoute.wire),
+        audio = StreamAudioRequestDto(route = audioRoute.wire, source = audioSource),
         viewer = viewer,
+        sessionMode =
+            resolved
+                ?.effective
+                ?.sessionMode
+                ?.takeIf { it != StreamSessionModePreference.AUTO }
+                ?.wire,
         quickSettings = resolved?.toWireQuickSettings(includeAutoResets = false),
     )
 
@@ -50,10 +58,12 @@ internal fun buildStreamPatchRequest(
     displayId: String? = null,
     audioRoute: StreamAudioRouteV8? = null,
     resolved: ResolvedStreamSettings? = null,
+    audioSource: String? = null,
 ): StreamPatchRequestDto =
     StreamPatchRequestDto(
         displaySource = displayId?.takeIf(String::isNotBlank)?.let { DisplayTargetRequestDto(mode = "attach", displayId = it) },
-        audio = audioRoute?.let { StreamAudioRequestDto(it.wire) },
+        audio = audioRoute?.let { StreamAudioRequestDto(route = it.wire, source = audioSource) },
+        sessionMode = resolved?.effective?.sessionMode?.wire,
         quickSettings = resolved?.toWireQuickSettings(includeAutoResets = true),
     )
 

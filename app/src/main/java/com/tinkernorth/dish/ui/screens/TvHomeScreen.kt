@@ -105,6 +105,17 @@ internal fun TvHomeScreen(
         }
     }
 
+    val focusedPcId =
+        when (val target = focusedTarget) {
+            is TvHomeFocusTarget.LaneHeader -> target.laneId
+            is TvHomeFocusTarget.LaneTile -> target.laneId
+            is TvHomeFocusTarget.LaneAction -> target.laneId
+            else -> null
+        }
+    LaunchedEffect(focusedPcId) {
+        if (focusedPcId != null) onIntent(HomeIntent.FocusPlayLane(focusedPcId))
+    }
+
     LaunchedEffect(tabActive, drawerExpanded, drawerClosedToken) {
         val canFocusHome = tabActive && !drawerExpanded
         val needsRestore = drawerClosedToken > 0 || focusedTarget != null

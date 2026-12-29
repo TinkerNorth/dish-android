@@ -445,6 +445,20 @@ TEST(AAudioSizing, DeepensBufferForNonLowLatencyOrSurroundWhileKeepingStereoLowL
     EXPECT_EQ(phone20.initialBufferFrames, 192);
     EXPECT_EQ(phone20.initialBursts, 2);
     EXPECT_EQ(phone20.maxBursts, 4);
+
+    // Granted performance mode resolution: silently downgraded NONE (e.g. Shield HDMI/BT) or
+    // missing query symbol must conservatively resolve to non-low-latency deep buffering.
+    constexpr int32_t MODE_NONE = 10;
+    constexpr int32_t MODE_LOW_LATENCY = 12;
+    const bool downgraded = resolveGrantedAAudioLowLatency(MODE_NONE, MODE_LOW_LATENCY, true);
+    EXPECT_FALSE(downgraded);
+    const AAudioBufferPlan downgradedStereo = planAAudioBuffer(256, 2048, 2, downgraded);
+    EXPECT_GE(downgradedStereo.initialBufferFrames, 1024);
+    EXPECT_EQ(downgradedStereo.initialBursts, 4);
+    EXPECT_EQ(downgradedStereo.maxBursts, 6);
+
+    EXPECT_FALSE(resolveGrantedAAudioLowLatency(MODE_LOW_LATENCY, MODE_LOW_LATENCY, false));
+    EXPECT_TRUE(resolveGrantedAAudioLowLatency(MODE_LOW_LATENCY, MODE_LOW_LATENCY, true));
 }
 
 TEST(SoundDecoder, Pcm16SurroundRemapsVorbisToAndroidChannelOrder) {

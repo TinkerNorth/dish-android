@@ -126,6 +126,7 @@ internal fun StreamRosterSheet(
     onRemoveViewer: (streamId: Long) -> Unit,
     onTogglePanicMute: (muted: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onLeaveStream: (() -> Unit)? = null,
 ) {
     if (LocalIsTelevision.current) {
         TvStreamRosterDrawer(
@@ -133,6 +134,7 @@ internal fun StreamRosterSheet(
             onCyclePolicy = onCyclePolicy,
             onRemoveViewer = onRemoveViewer,
             onTogglePanicMute = onTogglePanicMute,
+            onLeaveStream = onLeaveStream,
             onDismiss = onDismiss,
         )
         return
@@ -159,6 +161,7 @@ internal fun StreamRosterSheet(
                 onCyclePolicy = onCyclePolicy,
                 onRemoveViewer = onRemoveViewer,
                 onTogglePanicMute = onTogglePanicMute,
+                onLeaveStream = onLeaveStream,
             )
             Spacer(modifier = Modifier.height(DishSpace.s4))
         }
@@ -171,6 +174,7 @@ private fun TvStreamRosterDrawer(
     onCyclePolicy: (streamId: Long, nextMode: InputControlMode) -> Unit,
     onRemoveViewer: (streamId: Long) -> Unit,
     onTogglePanicMute: (muted: Boolean) -> Unit,
+    onLeaveStream: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     LocalDishModalGuard.current()
@@ -226,6 +230,7 @@ private fun TvStreamRosterDrawer(
                 onCyclePolicy = onCyclePolicy,
                 onRemoveViewer = onRemoveViewer,
                 onTogglePanicMute = onTogglePanicMute,
+                onLeaveStream = onLeaveStream,
             )
         }
     }
@@ -237,6 +242,7 @@ private fun StreamRosterBody(
     onCyclePolicy: (streamId: Long, nextMode: InputControlMode) -> Unit,
     onRemoveViewer: (streamId: Long) -> Unit,
     onTogglePanicMute: (muted: Boolean) -> Unit,
+    onLeaveStream: (() -> Unit)?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
         if (ui.isAdmin) {
@@ -255,6 +261,7 @@ private fun StreamRosterBody(
                     canManage = ui.isAdmin && !member.isSelf,
                     onCyclePolicy = { onCyclePolicy(member.streamId, member.inputMode.nextCycle()) },
                     onRemoveViewer = { onRemoveViewer(member.streamId) },
+                    onLeaveStream = if (member.isSelf) onLeaveStream else null,
                 )
             }
         }
@@ -267,6 +274,7 @@ private fun StreamRosterMemberCard(
     canManage: Boolean,
     onCyclePolicy: () -> Unit,
     onRemoveViewer: () -> Unit,
+    onLeaveStream: (() -> Unit)?,
 ) {
     DishCard {
         Row(
@@ -294,6 +302,14 @@ private fun StreamRosterMemberCard(
                 }
             }
             InputPolicyPill(mode = member.inputMode)
+        }
+        if (onLeaveStream != null) {
+            Spacer(modifier = Modifier.height(DishSpace.s3))
+            DishSecondaryButton(
+                text = stringResource(id = R.string.dish_leave_stream),
+                onClick = onLeaveStream,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         if (canManage) {
             Spacer(modifier = Modifier.height(DishSpace.s3))

@@ -88,6 +88,18 @@ data class VideoStreamOverride(
 
     companion object {
         val EMPTY = VideoStreamOverride()
+        val ALL_AUTO =
+            VideoStreamOverride(
+                resolution = StreamResolutionPreset.AUTO,
+                refreshRateHz = STREAM_REFRESH_AUTO_HZ,
+                hdr = StreamHdrPreference.AUTO,
+                bitrateMbps = STREAM_BITRATE_AUTO_MBPS,
+                pacing = StreamFramePacing.BALANCED,
+                codec = StreamCodecPreference.AUTO,
+                chroma = StreamChromaPreference.YUV_420,
+                displayStrategy = StreamDisplayStrategyPreference.AUTO,
+                sessionMode = StreamSessionModePreference.AUTO,
+            )
     }
 }
 

@@ -447,7 +447,8 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
             )
         }
         onboarding.markWelcomeCompleted()
-        nav.finishSetupToDashboard()
+        val fromSettings = intent.getBooleanExtra(DishNavigator.EXTRA_LAUNCHED_FROM_SETTINGS, false)
+        nav.finishSetupToDashboard(fromSettings = fromSettings)
     }
 
     // Tapping a type commits it and advances; the Bluetooth host's type is fixed

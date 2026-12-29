@@ -346,6 +346,12 @@ class ScreenController
             }
         }
 
+        fun refreshAsync(id: String) {
+            if (sessions.containsKey(id)) {
+                scope.launch { refresh(id) }
+            }
+        }
+
         suspend fun setCastOverlay(
             id: String,
             mode: CastOverlayMode,

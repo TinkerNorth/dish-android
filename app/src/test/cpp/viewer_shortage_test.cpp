@@ -164,7 +164,10 @@ class Shortage : public ::testing::Test {
 } // namespace
 
 TEST_F(Shortage, AStreamThatFindsNoMemoryIsNotOpenedAndTheNextOneIs) {
-    EXPECT_GT(failEach(allocationsLeft), 30);
+    // FrameStore::ParityPool pools 3 parity buffers instead of 16 per-slot buffers (-13 heap
+    // allocations on cold open, bringing total open allocations from ~40 down to 27). failEach
+    // still exercises OOM recovery across every single allocation site during ScreenViewer::open.
+    EXPECT_GT(failEach(allocationsLeft), 20);
     EXPECT_TRUE(
         screen_rig::eventually([&] { return seen.window.load() == stand_ins::windowAt(1); }));
 }

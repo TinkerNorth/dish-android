@@ -8,6 +8,7 @@ import com.tinkernorth.dish.composer.ScreenWish
 import com.tinkernorth.dish.composer.ViewerStep
 import com.tinkernorth.dish.composer.applyPatchToV8Stream
 import com.tinkernorth.dish.composer.didSoundFail
+import com.tinkernorth.dish.composer.isTerminalStayDownEndReason
 import com.tinkernorth.dish.composer.mergeStreamsRosterIntoState
 import com.tinkernorth.dish.composer.screenWishFor
 import com.tinkernorth.dish.composer.takeOffThisDeviceWish
@@ -581,17 +582,29 @@ internal class PcScreenSession(
     }
 
     // The state holds what comes next: another stream, or the reason this one stopped. A PC that no
-    // longer answers leaves the reason its last datagrams gave.
+    // longer answers leaves the reason its last datagrams gave. Terminal stop reasons (e.g.
+    // ADMIN_STOPPED) stay down without auto-reconnecting until explicit user action (ERR-WIRE-13).
     private suspend fun afterTheEnd(
         endedId: Long,
         status: ViewerStatus,
     ) {
-        val result = if (status.endReason == EndReason.RESTARTED) readUntilReplaced(endedId) else read()
+        val reason = status.endReason
+        if (isTerminalStayDownEndReason(reason) && reason != null) {
+            turn.withLock {
+                val ended = openStream
+                if (ended?.id != endedId) return@withLock
+                letGo()
+                val what = if (ended.video != null) EndedPart.PICTURE else EndedPart.SOUND
+                ownEnd = EndedViewing(reason, what, app = screen?.state?.app?.id, epoch = (lastEpoch ?: 0L) + 1L)
+                showTheEnd(ownEnd)
+            }
+            return
+        }
+        val result = if (reason == EndReason.RESTARTED) readUntilReplaced(endedId) else read()
         turn.withLock {
             val ended = openStream
             if (ended?.id != endedId) return@withLock
             letGo()
-            val reason = status.endReason
             if (result != ScreenResult.DONE && reason != null) {
                 val what = if (ended.video != null) EndedPart.PICTURE else EndedPart.SOUND
                 showTheEnd(EndedViewing(reason, what, app = screen?.state?.app?.id, epoch = lastEpoch ?: 0))

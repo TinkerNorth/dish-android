@@ -40,6 +40,7 @@ struct AAudio {
     int32_t (*getXRunCount)(AAudioStream*) = nullptr;
     int32_t (*getBufferSizeInFrames)(AAudioStream*) = nullptr;
     int32_t (*getBufferCapacityInFrames)(AAudioStream*) = nullptr;
+    aaudio_performance_mode_t (*getPerformanceMode)(AAudioStream*) = nullptr;
     void (*setBufferCapacityInFrames)(AAudioStreamBuilder*, int32_t) = nullptr;
     void (*setChannelMask)(AAudioStreamBuilder*, uint32_t) = nullptr;
     bool isWhole = true;
@@ -77,6 +78,7 @@ AAudio load() {
     findOptional(library, "AAudioStream_getXRunCount", a.getXRunCount);
     findOptional(library, "AAudioStream_getBufferSizeInFrames", a.getBufferSizeInFrames);
     findOptional(library, "AAudioStream_getBufferCapacityInFrames", a.getBufferCapacityInFrames);
+    findOptional(library, "AAudioStream_getPerformanceMode", a.getPerformanceMode);
     findOptional(library, "AAudioStreamBuilder_setBufferCapacityInFrames",
                  a.setBufferCapacityInFrames);
     findOptional(library, "AAudioStreamBuilder_setChannelMask", a.setChannelMask);
@@ -198,7 +200,12 @@ class AAudioOutput final : public SoundOutput {
         lastError = a.openStream(builder, &stream_);
         a.deleteBuilder(builder);
         if (lastError == AAUDIO_OK) {
-            openedLowLatency_ = isLowLatency;
+            const bool hasQuery = a.getPerformanceMode != nullptr;
+            const int32_t grantedMode = hasQuery
+                                            ? static_cast<int32_t>(a.getPerformanceMode(stream_))
+                                            : static_cast<int32_t>(AAUDIO_PERFORMANCE_MODE_NONE);
+            openedLowLatency_ = resolveGrantedAAudioLowLatency(
+                grantedMode, static_cast<int32_t>(AAUDIO_PERFORMANCE_MODE_LOW_LATENCY), hasQuery);
             return true;
         }
         stream_ = nullptr;

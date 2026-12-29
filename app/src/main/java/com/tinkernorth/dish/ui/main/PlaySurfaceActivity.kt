@@ -274,12 +274,16 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         if (::overlay.isInitialized) overlay.dismissPopups()
         overlayNav = PlayOverlayStackState()
         if (::layers.isInitialized) layers.onStop()
-        val leaving = !isChangingConfigurations
+        val shouldStopViewer = isFinishing && !isChangingConfigurations
         applyPlayDisplayLowLatency(window, false)
         clearPictureTargetMode()
         if (::media.isInitialized) media.applyWindowColorMode(hdr10 = false)
         if (::inputBridge.isInitialized) inputBridge.reset()
-        if (leaving) closePlaySurface(stopViewer = true)
+        if (shouldStopViewer) {
+            closePlaySurface(stopViewer = true)
+        } else if (!isChangingConfigurations && ::media.isInitialized) {
+            media.detachSurface()
+        }
         super.onStop()
     }
 
@@ -334,7 +338,6 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     private fun onPlaySurfaceBackPressed() {
-        if (chromeController?.closeTransientChrome() == true) return
         if (overlay.isDialogOpen) return
         if (overlayNav.isAnyOpen) {
             dispatchOverlayNav(PlayOverlayEvent.BackPressed)
@@ -345,6 +348,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             reconcilePointerCapture()
             return
         }
+        if (chromeController?.closeTransientChrome() == true) return
         dispatchOverlayNav(PlayOverlayEvent.BackPressed)
     }
 

@@ -305,11 +305,11 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
     jintArray numbers) {
     return guarded(jboolean{JNI_FALSE}, [&]() -> jboolean {
         const auto viewer = viewers().find(handle);
+        if (!viewer || numbers == nullptr) return JNI_FALSE;
         sockaddr_in host{};
         StreamOffer offer;
         const jsize numLen = env->GetArrayLength(numbers);
-        if (!viewer || numbers == nullptr ||
-            !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
+        if (!dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
             !bytesOf(env, pairingKey, offer.pairingKey) || !bytesOf(env, streamSalt, offer.salt) ||
             !bytesOf(env, viewerTag, offer.viewerTag) ||
             numLen < static_cast<jsize>(OPEN_ALLOW_HDR10 + 1) ||

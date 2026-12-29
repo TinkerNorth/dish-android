@@ -80,7 +80,7 @@ private fun EditBindingContentHost(
             )
         }
     if (editUi == null) {
-        EmptyDetailPane()
+        EmptyDetailPane(backEnabled = true, onBack = { onIntent(ShellIntent.CloseEditBinding) })
         return
     }
     EditBindingScreen(
@@ -136,7 +136,7 @@ private fun StackedBindingControllerSettingsHost(
                     )
                 },
             )
-        else -> EmptyDetailPane()
+        else -> EmptyDetailPane(backEnabled = true, onBack = { onIntent(ShellIntent.CloseControllerSettingsFromBinding) })
     }
 }
 

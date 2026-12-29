@@ -174,6 +174,29 @@ class SatelliteConnectionManagerUserDisconnectTest : SatelliteConnectionManagerF
             assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
         }
 
+    @Test
+    fun `a satellite kick blocks foreground AUTO_RECONNECT until explicit USER_INITIATED connect`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+            every { controllerRepo.getSessionCloseReason(any()) } returns SatelliteConnection.CLOSE_REASON_KICKED
+            scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
+            scope.testScheduler.runCurrent()
+            every { controllerRepo.getSessionCloseReason(any()) } returns -1
+
+            // Foreground AUTO_RECONNECT must NOT silently redial a kicked client (B4 / LIVE-AND-7).
+            mgr.connect(server, ConnectIntent.AUTO_RECONNECT)
+            scope.testScheduler.runCurrent()
+            assertSessionPuts(server.ip, 1)
+            assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
+
+            // Explicit user reconnect clears the kick hold and reconnects cleanly.
+            mgr.connect(server, ConnectIntent.USER_INITIATED)
+            scope.testScheduler.runCurrent()
+            assertSessionPuts(server.ip, 2)
+            assertEquals(SatelliteSessionState.Live, mgr.get(serverId)?.state?.value)
+        }
+
     // What the play model reads: a satellite the user disconnected is closed by them, so no pad waits
     // for it; one the manager ended itself is not.
     @Test

@@ -147,7 +147,9 @@ internal fun RichAppLibraryScreen(
     onResetGameOverride: (appId: String) -> Unit,
     modifier: Modifier = Modifier,
     fixedColumns: Int? = null,
+    viewerCount: Int = 1,
 ) {
+    val isTelevision = LocalIsTelevision.current
     var searchQuery by rememberSaveable(hostId) { mutableStateOf("") }
     var quickFilter by rememberSaveable(hostId) { mutableStateOf(AppLibraryQuickFilter.ALL) }
     var sourceFilter by rememberSaveable(hostId) { mutableStateOf<String?>(null) }
@@ -181,8 +183,9 @@ internal fun RichAppLibraryScreen(
     Box(
         modifier =
             modifier.fillMaxSize().onPreviewKeyEvent { event ->
-                handleLibraryHandheldKeys(
+                handleLibraryTvShortcutKeys(
                     event = event,
+                    isTelevision = isTelevision,
                     drawerOpen = derived.inspectedItem != null,
                     onOpenFocusedSettings = { (derived.focusedItem ?: derived.visibleItems.firstOrNull())?.let { inspectedAppId = it.id } },
                     onCycleFilter = { quickFilter = nextQuickFilter(quickFilter) },
@@ -200,6 +203,7 @@ internal fun RichAppLibraryScreen(
             onGameEffectiveChange = onGameEffectiveChange,
             onResetGameOverride = onResetGameOverride,
             onDismiss = { inspectedAppId = null },
+            viewerCount = viewerCount,
         )
     }
 }
@@ -328,13 +332,14 @@ private fun PhoneLibraryPosterGrid(
     }
 }
 
-private fun handleLibraryHandheldKeys(
+internal fun handleLibraryTvShortcutKeys(
     event: KeyEvent,
+    isTelevision: Boolean,
     drawerOpen: Boolean,
     onOpenFocusedSettings: () -> Unit,
     onCycleFilter: () -> Unit,
 ): Boolean {
-    if (drawerOpen || event.type != KeyEventType.KeyDown) return false
+    if (!isTelevision || drawerOpen || event.type != KeyEventType.KeyDown) return false
     return when (event.key) {
         Key.ButtonX, Key.Menu -> {
             onOpenFocusedSettings()

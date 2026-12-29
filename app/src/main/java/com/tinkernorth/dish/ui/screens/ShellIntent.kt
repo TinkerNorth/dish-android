@@ -180,6 +180,10 @@ sealed interface ShellIntent {
         val actionId: String,
     ) : ShellIntent
 
+    data class RefreshPlayHost(
+        val connectionId: String,
+    ) : ShellIntent
+
     data class OpenAppLibrary(
         val connectionId: String,
     ) : ShellIntent

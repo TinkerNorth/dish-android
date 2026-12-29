@@ -202,6 +202,7 @@ internal fun RichLibraryDetailOverlay(
     onGameEffectiveChange: (appId: String, com.tinkernorth.dish.core.model.StreamQuickSettings) -> Unit,
     onResetGameOverride: (appId: String) -> Unit,
     onDismiss: () -> Unit,
+    viewerCount: Int = 1,
 ) {
     if (inspectedItem == null) return
     GameDetailAndSettingsOverlay(
@@ -214,6 +215,7 @@ internal fun RichLibraryDetailOverlay(
         onEffectiveChange = { onGameEffectiveChange(inspectedItem.id, it) },
         onResetOverride = { onResetGameOverride(inspectedItem.id) },
         onDismiss = onDismiss,
+        viewerCount = viewerCount,
     )
 }
 

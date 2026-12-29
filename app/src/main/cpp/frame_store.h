@@ -121,6 +121,7 @@ class FrameStore {
     static constexpr size_t RECORDS = 64;
     static constexpr size_t RAISES = 16;
     static constexpr uint32_t DECODED_SPAN = 64;
+    static constexpr uint8_t NO_PARITY = 0xFFU;
 
     enum class State : uint8_t { Free, Filling, Complete, WithDecoder };
 
@@ -145,8 +146,9 @@ class FrameStore {
         // For each block, the rows of its parity shards in the order they came.
         std::array<std::array<uint8_t, MAX_BLOCK_DATA_SHARDS>, MAX_BLOCKS> rows{};
         std::unique_ptr<uint8_t[]> data;
-        // Borrowed index into parityPool_ while State::Filling with parity shards; -1 otherwise.
-        int8_t parityIdx = -1;
+        // Borrowed index into parityPool_ while State::Filling with parity shards; NO_PARITY
+        // otherwise. Unsigned so array indexing stays free of signed-char promotion warnings.
+        uint8_t parityIdx = NO_PARITY;
 
         bool isPending() const noexcept {
             return state == State::Filling || state == State::Complete;
@@ -170,8 +172,9 @@ class FrameStore {
     Slot* oldestPending() noexcept;
     Slot* slotFor(const VideoHeader& header, const ShardPlan& plan, uint64_t nowUs) noexcept;
     Slot* takeSlot(uint32_t frame) noexcept;
-    int8_t borrowParity() noexcept;
+    uint8_t borrowParity(const Slot& requester) noexcept;
     void releaseParity(Slot& slot) noexcept;
+    void dropSlotParity(Slot& slot) noexcept;
     bool placeShard(Slot& slot, uint32_t shard, const uint8_t* bytes, size_t len) noexcept;
     bool placeParity(Slot& slot, uint32_t index, const uint8_t* bytes) noexcept;
     void finishBlock(Slot& slot, uint32_t block) noexcept;

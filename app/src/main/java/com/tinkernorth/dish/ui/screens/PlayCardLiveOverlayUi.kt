@@ -123,7 +123,7 @@ internal fun playDestinationPillFor(
             )
         ScreenPlace.AnotherDevice ->
             DishPlayDestinationPillUi(
-                label = context.getString(R.string.cast_play_on_value, context.getString(R.string.dish_on_another_device)),
+                label = context.getString(R.string.dish_on_another_device),
                 isCasting = false,
             )
         else ->

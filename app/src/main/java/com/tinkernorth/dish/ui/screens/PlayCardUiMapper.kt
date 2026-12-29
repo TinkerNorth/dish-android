@@ -112,7 +112,7 @@ internal fun playCardUiFor(
     val pcName = row.summary.label
     val kindLabel = context.getString(R.string.dish_satellite)
     val address = row.summary.detail.takeIf { it.isNotBlank() }
-    val baseStatusUi = playStatusUiFor(context, facts.status)
+    val baseStatusUi = playStatusUiFor(context, facts.status, pcName = pcName)
     val liveOverlay = resolvePlayCardLiveOverlay(context, screen, input.linkState, baseStatusUi, isTelevision)
     val statusUi = liveOverlay.statusUi
     val tailMuted = if (facts.tailSoundOff) context.getString(R.string.dish_sound_off) else null

@@ -536,3 +536,55 @@ TEST(FrameStoreMemory, BoundedParityPoolKeeps4K60Under48MiBAndPreserves120FpsHea
     }
     EXPECT_EQ(store60.repaired(), 10u);
 }
+
+TEST(FrameStoreMemory, FourK60KeyFrameReclaimsParityFromTwoStalledPFramesWithoutStarvation) {
+    // At 4K60 max frame size, parityPoolCount_ is 2. Two stalled incomplete P-frames must not
+    // starve an incoming recovery IDR keyframe that also needs FEC parity repair.
+    FrameStore store60(MAX_FRAME_BYTES, 60);
+    auto placeOne = [&](const Sent& s, const bool isKey, const uint32_t idx, const uint64_t tUs) {
+        VideoHeader h;
+        h.keyframe = isKey;
+        h.frame = s.frame;
+        h.refFrame = s.refFrame;
+        h.frameBytes = s.cut.frameBytes;
+        h.dataShards = static_cast<uint16_t>(s.cut.dataShards);
+        h.parityShards = static_cast<uint16_t>(s.parity);
+        h.shard = static_cast<uint16_t>(idx);
+        const Bytes body =
+            idx < s.cut.dataShards ? s.cut.data[idx] : s.cut.parity(idx - s.cut.dataShards);
+        return store60.place(h, body.data(), body.size(), tUs);
+    };
+
+    // Establish initial reference frame 1 cleanly.
+    const Sent k1(1, 0, 20000, 2);
+    for (uint32_t i = 0; i < k1.cut.dataShards; ++i) placeOne(k1, true, i, 1000 + i);
+    ReadyFrame ready;
+    ASSERT_TRUE(store60.nextReady(ready));
+    store60.giveBack(ready.slot);
+
+    // Two incomplete P-frames (frames 2 and 3) each borrow 1 of the 2 parity pool buffers.
+    const Sent p2(2, 1, 20000, 2);
+    const Sent p3(3, 2, 20000, 2);
+    placeOne(p2, false, 0, 2000);
+    placeOne(p2, false, p2.cut.dataShards, 2001); // borrows parity #0
+    placeOne(p3, false, 0, 3000);
+    placeOne(p3, false, p3.cut.dataShards, 3001); // borrows parity #1
+
+    // Recovery IDR keyframe 4 arrives missing shard 0 and needing parity repair.
+    const Sent k4(4, 0, 20000, 2);
+    for (uint32_t idx = 1; idx < k4.total(); ++idx) { placeOne(k4, true, idx, 4000 + idx); }
+    ASSERT_TRUE(store60.nextReady(ready));
+    EXPECT_EQ(ready.frame, 4u);
+    EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), k4.bytes);
+    store60.giveBack(ready.slot);
+    EXPECT_EQ(store60.repaired(), 1u);
+
+    // startOver() must also release parity held by any remaining Filling slots.
+    store60.startOver(2);
+    const Sent k5(5, 0, 20000, 2);
+    for (uint32_t idx = 1; idx < k5.total(); ++idx) { placeOne(k5, true, idx, 5000 + idx); }
+    ASSERT_TRUE(store60.nextReady(ready));
+    EXPECT_EQ(ready.frame, 5u);
+    EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), k5.bytes);
+    store60.giveBack(ready.slot);
+}

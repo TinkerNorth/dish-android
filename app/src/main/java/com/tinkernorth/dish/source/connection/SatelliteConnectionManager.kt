@@ -582,9 +582,11 @@ class SatelliteConnectionManager
                         store.forgetSatelliteSharedKey(id)
                         gate.markStale(id)
                     }
-                    SatelliteConnection.CLOSE_REASON_REPLACED,
-                    SatelliteConnection.CLOSE_REASON_KICKED,
-                    -> gate.noteCloseReason(id, reason)
+                    SatelliteConnection.CLOSE_REASON_REPLACED -> gate.noteCloseReason(id, reason)
+                    SatelliteConnection.CLOSE_REASON_KICKED -> {
+                        gate.noteCloseReason(id, reason)
+                        gate.markClosedByPerson(id)
+                    }
                     else -> {
                         gate.noteCloseReason(id, reason)
                         scheduleRetry(conn, server, ConnectIntent.RETRY_AFTER_DEATH, closedAt)

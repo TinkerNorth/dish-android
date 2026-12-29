@@ -4,25 +4,41 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.ActiveStreamInfo
+import com.tinkernorth.dish.core.model.DisplayTargetRequestDto
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.HostSoundStrategy
+import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.MultiStreamMeta
+import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS_51
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS_71
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SeparateScreenReason
+import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamPatchResult
+import com.tinkernorth.dish.core.model.StreamQuickSettings
+import com.tinkernorth.dish.core.model.StreamSessionModePreference
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerAudioDto
+import com.tinkernorth.dish.core.model.ViewerDisplayDto
+import com.tinkernorth.dish.core.model.ViewerDto
+import com.tinkernorth.dish.core.model.ViewerSalt
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.core.net.displaysCatalogAnswer
 import com.tinkernorth.dish.core.net.screenStateAnswer
+import com.tinkernorth.dish.core.net.streamCreateBody
 import com.tinkernorth.dish.core.net.streamPatchAnswer
+import com.tinkernorth.dish.core.net.streamPatchBody
 import com.tinkernorth.dish.core.net.streamsRosterAnswer
+import com.tinkernorth.dish.source.screen.buildStreamCreateRequest
+import com.tinkernorth.dish.source.screen.buildStreamPatchRequest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -185,14 +201,66 @@ class ScreenSessionReducerTest {
         val polledState =
             ScreenState(
                 epoch = 12,
+                audio = ScreenSound(on = ScreenPlace.AnotherDevice, route = SoundRoute.WITH_THE_PICTURE),
                 multiStream = MultiStreamMeta(supported = true, capturedAudioChannels = 2),
                 streams = listOf(ActiveStreamInfo(99L, "d1", "Pixel", "phys:0", "Display 1", hasAudio = true, audioChannels = 8)),
             )
         val (reconciled, kept) = reconcileV8ScreenStateCore(polledState, v8Stream)
         assertNotNull(kept)
         assertEquals(ScreenPlace.Here, reconciled.video)
+        assertEquals(ScreenPlace.Here, reconciled.audio.on)
         assertEquals(2, reconciled.stream?.capturedChannels)
         assertTrue(reconciled.streams.single().isSelf)
+    }
+
+    @Test
+    fun `v8 create and patch requests serialize sessionMode and audio source cleanly (B5)`() {
+        val resolved =
+            ResolvedStreamSettings(
+                effective = StreamQuickSettings(sessionMode = StreamSessionModePreference.DESKTOP),
+                sources =
+                    com.tinkernorth.dish.core.model
+                        .ResolvedStreamSources(),
+                targetWidth = 1920,
+                targetHeight = 1080,
+                targetRefreshHz = 60,
+                hdr10Enabled = false,
+                bitrateKbps = 0,
+                resolvedAudioChannels = 2,
+            )
+        val createReq =
+            buildStreamCreateRequest(
+                app = "steam",
+                displayTarget = DisplayTargetRequestDto(mode = "attach", displayId = "phys:0"),
+                requestedInputMode = InputControlMode.INTERACTIVE,
+                takeOver = false,
+                audioRoute = StreamAudioRouteV8.WITH_STREAM,
+                viewer =
+                    ViewerDto(
+                        port = 9880,
+                        salt = ViewerSalt("00".repeat(16)),
+                        video = emptyList(),
+                        display = ViewerDisplayDto(1920, 1080, 60),
+                        audio = ViewerAudioDto(codecs = listOf("opus"), maxChannels = 2),
+                        aead = listOf("aes-256-gcm"),
+                        link = "wifi",
+                    ),
+                resolved = resolved,
+                audioSource = "exclude_voice",
+            )
+        val createJson = streamCreateBody(createReq)
+        assertTrue(createJson.contains(""""sessionMode":"desktop""""))
+        assertTrue(createJson.contains(""""source":"exclude_voice""""))
+
+        val patchReq =
+            buildStreamPatchRequest(
+                audioRoute = StreamAudioRouteV8.BOTH,
+                resolved = resolved,
+                audioSource = "app_process",
+            )
+        val patchJson = streamPatchBody(patchReq)
+        assertTrue(patchJson.contains(""""sessionMode":"desktop""""))
+        assertTrue(patchJson.contains(""""source":"app_process""""))
     }
 
     @Test

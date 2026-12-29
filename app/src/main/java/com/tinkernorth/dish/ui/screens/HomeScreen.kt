@@ -118,6 +118,10 @@ sealed interface HomeIntent {
         val connectionId: String,
         val actionId: String,
     ) : HomeIntent
+
+    data class FocusPlayLane(
+        val connectionId: String,
+    ) : HomeIntent
 }
 
 @Stable

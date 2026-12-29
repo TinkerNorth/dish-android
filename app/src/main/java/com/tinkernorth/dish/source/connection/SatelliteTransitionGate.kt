@@ -108,8 +108,9 @@ internal class SatelliteTransitionGate {
         intent: ConnectIntent,
     ): Int? =
         synchronized(lock) {
-            val isHeldDownByTheUser = intent != ConnectIntent.USER_INITIATED && conn.id in _closedByThePerson.value
-            if (isHeldDownByTheUser) return null
+            val wasKicked = _diagnostics.value[conn.id]?.closeReason == SatelliteConnection.CLOSE_REASON_KICKED
+            val isHeldDown = intent != ConnectIntent.USER_INITIATED && (conn.id in _closedByThePerson.value || wasKicked)
+            if (isHeldDown) return null
             if (conn.state.value != SatelliteSessionState.Idle) {
                 conn.updateServer(server)
                 return null

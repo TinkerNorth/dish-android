@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -30,11 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
@@ -140,6 +141,7 @@ internal fun PlayAudioStreamOverlay(
     callbacks: PlayAudioStreamCallbacks,
 ) {
     val firstFocus = remember { FocusRequester() }
+    val backKeyLatch = remember { PlayOverlayBackKeyLatch() }
     LaunchedEffect(isTelevision) {
         if (isTelevision) firstFocus.requestFocusWithRetry()
     }
@@ -149,7 +151,7 @@ internal fun PlayAudioStreamOverlay(
                 Modifier
                     .fillMaxSize()
                     .background(DishTheme.colors.scrim)
-                    .onPreviewKeyEvent { event -> handleAudioOverlayBackKey(event, callbacks.onDismiss) },
+                    .onPreviewKeyEvent { event -> backKeyLatch.handle(event, isTelevision, callbacks.onDismiss) },
         ) {
             val useTrailingDrawer = isTelevision || maxWidth >= AUDIO_WIDE_OVERLAY_THRESHOLD
             val dismissInteraction = remember { MutableInteractionSource() }
@@ -159,11 +161,20 @@ internal fun PlayAudioStreamOverlay(
                         .fillMaxSize()
                         .clickable(interactionSource = dismissInteraction, indication = null, onClick = callbacks.onDismiss),
             )
+            val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
             val panelModifier =
                 if (useTrailingDrawer) {
-                    Modifier.align(Alignment.CenterEnd).width(DishLayout.tvDrawerWidth).fillMaxHeight()
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .windowInsetsPadding(safeInsets)
+                        .width(DishLayout.tvDrawerWidth)
+                        .fillMaxHeight()
                 } else {
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * AUDIO_PORTRAIT_SHEET_MAX_FRACTION)
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(safeInsets)
+                        .fillMaxWidth()
+                        .heightIn(max = maxHeight * AUDIO_PORTRAIT_SHEET_MAX_FRACTION)
                 }
             PlayAudioStreamPanelCard(
                 ui = ui,
@@ -197,9 +208,10 @@ private fun PlayAudioStreamPanelCard(
                 .focusGroup()
                 .padding(DishSpace.s6),
     ) {
-        AudioStreamPanelHeader(hasParent = hasParent, firstFocus = firstFocus, onDismiss = callbacks.onDismiss)
+        AudioStreamPanelHeader(hasParent = hasParent, onDismiss = callbacks.onDismiss)
         AudioStreamPanelScrollBody(
             ui = ui,
+            primaryFocus = firstFocus,
             callbacks = callbacks,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
@@ -209,7 +221,6 @@ private fun PlayAudioStreamPanelCard(
 @Composable
 private fun AudioStreamPanelHeader(
     hasParent: Boolean,
-    firstFocus: FocusRequester,
     onDismiss: () -> Unit,
 ) {
     Row(
@@ -225,7 +236,6 @@ private fun AudioStreamPanelHeader(
         DishTextButton(
             text = stringResource(if (hasParent) R.string.dish_back else R.string.dish_resume),
             onClick = onDismiss,
-            modifier = Modifier.focusRequester(firstFocus),
         )
     }
 }
@@ -233,6 +243,7 @@ private fun AudioStreamPanelHeader(
 @Composable
 private fun AudioStreamPanelScrollBody(
     ui: PlayAudioStreamUi,
+    primaryFocus: FocusRequester,
     callbacks: PlayAudioStreamCallbacks,
     modifier: Modifier = Modifier,
 ) {
@@ -266,9 +277,17 @@ private fun AudioStreamPanelScrollBody(
                 color = colors.muted,
             )
         } else {
-            AudioRouteControl(ui = ui, onSelectRoute = callbacks.route.onSelectRoute)
+            AudioRouteControl(
+                ui = ui,
+                onSelectRoute = callbacks.route.onSelectRoute,
+                modifier = Modifier.focusRequester(primaryFocus),
+            )
         }
-        AudioLocalMuteControl(ui = ui, onSelectLocalMute = callbacks.route.onSelectLocalMute)
+        AudioLocalMuteControl(
+            ui = ui,
+            onSelectLocalMute = callbacks.route.onSelectLocalMute,
+            modifier = if (ui.isMoonlight) Modifier.focusRequester(primaryFocus) else Modifier,
+        )
         AudioFormatControl(ui = ui, onSelectChannels = callbacks.settings.onSelectChannels)
         if (!ui.isMoonlight) {
             AudioCaptureStrategyControl(ui = ui, onSelectStrategy = callbacks.settings.onSelectSoundStrategy)
@@ -313,16 +332,6 @@ private fun AudioLiveStateCard(ui: PlayAudioStreamUi) {
         DishEyebrow(text = stringResource(id = R.string.play_audio_state_eyebrow))
         facts.forEach { fact -> DishCardFactRow(fact = fact) }
     }
-}
-
-private fun handleAudioOverlayBackKey(
-    event: androidx.compose.ui.input.key.KeyEvent,
-    onDismiss: () -> Unit,
-): Boolean {
-    val isBack = event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonB
-    if (!isBack || event.type != KeyEventType.KeyDown) return false
-    onDismiss()
-    return true
 }
 
 private fun noopAudioOverlayClick() = Unit

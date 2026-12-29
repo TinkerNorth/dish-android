@@ -12,7 +12,14 @@ import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.MainUiState
 
 internal fun MainShellController.openButtonRemapFor(slotId: String) {
-    navViewModel.update { it.copy(showingRemapForSlotId = slotId) }
+    dispatchBackStack(
+        com.tinkernorth.dish.composer.ShellNavEvent
+            .PushDetail(
+                com.tinkernorth.dish.composer.ShellEntry
+                    .ButtonRemap(slotId),
+            ),
+        skipDirtyGuard = true,
+    )
 }
 
 internal fun MainShellController.performUnbind(

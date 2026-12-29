@@ -214,7 +214,7 @@ private fun ControllersDetailPane(
     onIntent: (ShellIntent) -> Unit,
 ) {
     if (effectiveSlotId == null) {
-        EmptyDetailPane()
+        EmptyDetailPane(backEnabled = showBack, onBack = { onIntent(ShellIntent.NavigateBack) })
         return
     }
     val vms = sources.viewModels
@@ -256,7 +256,7 @@ private fun ControllersDetailPane(
                     )
                 },
             )
-        else -> EmptyDetailPane()
+        else -> EmptyDetailPane(backEnabled = showBack, onBack = { onIntent(ShellIntent.NavigateBack) })
     }
 }
 

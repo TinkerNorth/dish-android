@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.main
 
 import android.media.AudioDeviceInfo
 import android.os.Build
+import androidx.compose.ui.input.key.KeyEvent
 import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.PlayOverlayMediaSnapshot
 import com.tinkernorth.dish.composer.PlaySoundActionState
@@ -32,11 +33,15 @@ import com.tinkernorth.dish.source.screen.ProbedAudioOutput
 import com.tinkernorth.dish.source.screen.probeAudioOutputFacts
 import com.tinkernorth.dish.ui.screens.BITRATE_GUIDE_TIER_RES
 import com.tinkernorth.dish.ui.screens.STREAM_BITRATE_PRESETS_MBPS
+import com.tinkernorth.dish.ui.screens.handleLibraryTvShortcutKeys
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.view.KeyEvent as AndroidKeyEvent
 
 class PlayAudioVideoSeparationTest {
     @Test
@@ -165,5 +170,94 @@ class PlayAudioVideoSeparationTest {
         val factsEarc = probeAudioOutputFacts(listOf(earc), listOf(earc), sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         assertEquals(SOUND_CHANNELS_71, factsEarc.maxChannels)
         assertEquals("HDMI eARC", factsEarc.outputLabel)
+    }
+
+    @Test
+    fun `D-113 phone and tablet never intercept ButtonB, ButtonX, or ButtonY while TV pairs KeyDown and KeyUp`() {
+        val dismissed = LatchCounter()
+        val latch = PlayOverlayBackKeyLatch()
+        val btnBDown = mockComposeKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_BUTTON_B)
+        val btnBUp = mockComposeKeyEvent(AndroidKeyEvent.ACTION_UP, AndroidKeyEvent.KEYCODE_BUTTON_B)
+
+        // Phone/tablet: ButtonB is NEVER intercepted on Down or Up.
+        assertFalse(latch.handle(btnBDown, isTelevision = false, onDismiss = dismissed::inc))
+        assertFalse(latch.handle(btnBUp, isTelevision = false, onDismiss = dismissed::inc))
+        assertEquals(0, dismissed.count)
+
+        // Android TV: ButtonB consumes Down, fires dismiss only on paired Up, and drops stray Up.
+        assertTrue(latch.handle(btnBDown, isTelevision = true, onDismiss = dismissed::inc))
+        assertEquals(0, dismissed.count)
+        assertTrue(latch.handle(btnBUp, isTelevision = true, onDismiss = dismissed::inc))
+        assertEquals(1, dismissed.count)
+        assertTrue(latch.handle(btnBUp, isTelevision = true, onDismiss = dismissed::inc))
+        assertEquals(1, dismissed.count)
+
+        // App library shortcuts: ButtonX / ButtonY ignored on phone/tablet, active on TV.
+        val settingsOpened = LatchCounter()
+        val filterCycled = LatchCounter()
+        val btnXDown = mockComposeKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_BUTTON_X)
+        val btnYDown = mockComposeKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_BUTTON_Y)
+        assertFalse(
+            handleLibraryTvShortcutKeys(
+                event = btnXDown,
+                isTelevision = false,
+                drawerOpen = false,
+                onOpenFocusedSettings = settingsOpened::inc,
+                onCycleFilter = filterCycled::inc,
+            ),
+        )
+        assertFalse(
+            handleLibraryTvShortcutKeys(
+                event = btnYDown,
+                isTelevision = false,
+                drawerOpen = false,
+                onOpenFocusedSettings = settingsOpened::inc,
+                onCycleFilter = filterCycled::inc,
+            ),
+        )
+        assertEquals(0, settingsOpened.count)
+        assertEquals(0, filterCycled.count)
+
+        assertTrue(
+            handleLibraryTvShortcutKeys(
+                event = btnXDown,
+                isTelevision = true,
+                drawerOpen = false,
+                onOpenFocusedSettings = settingsOpened::inc,
+                onCycleFilter = filterCycled::inc,
+            ),
+        )
+        assertTrue(
+            handleLibraryTvShortcutKeys(
+                event = btnYDown,
+                isTelevision = true,
+                drawerOpen = false,
+                onOpenFocusedSettings = settingsOpened::inc,
+                onCycleFilter = filterCycled::inc,
+            ),
+        )
+        assertEquals(1, settingsOpened.count)
+        assertEquals(1, filterCycled.count)
+    }
+
+    private fun mockComposeKeyEvent(
+        action: Int,
+        keyCode: Int,
+    ): KeyEvent {
+        val native =
+            mockk<AndroidKeyEvent>(relaxed = true) {
+                every { this@mockk.action } returns action
+                every { this@mockk.keyCode } returns keyCode
+            }
+        return KeyEvent(native)
+    }
+
+    private class LatchCounter {
+        var count: Int = 0
+            private set
+
+        fun inc() {
+            count++
+        }
     }
 }

@@ -37,8 +37,8 @@ fun pictureEndingStatusFor(ended: EndedViewing?): PlayCardStatus? {
         -> PlayCardStatus.PictureConnectionLost
         EndReason.STOPPED,
         EndReason.DISABLED_BY_HOST,
-        EndReason.ADMIN_STOPPED,
         -> PlayCardStatus.Stopped
+        EndReason.ADMIN_STOPPED -> PlayCardStatus.AdminStopped
     }
 }
 

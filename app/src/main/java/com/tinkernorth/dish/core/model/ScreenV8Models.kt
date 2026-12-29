@@ -474,6 +474,7 @@ data class DisplayTargetRequestDto(
 @Serializable
 data class StreamAudioRequestDto(
     val route: String,
+    val source: String? = null,
 )
 
 @Serializable
@@ -484,6 +485,7 @@ data class StreamCreateRequestDto(
     val takeOver: Boolean? = null,
     val audio: StreamAudioRequestDto? = null,
     val viewer: ViewerDto? = null,
+    val sessionMode: String? = null,
     val quickSettings: ScreenQuickSettingsDto? = null,
 )
 
@@ -491,6 +493,7 @@ data class StreamCreateRequestDto(
 data class StreamPatchRequestDto(
     val displaySource: DisplayTargetRequestDto? = null,
     val audio: StreamAudioRequestDto? = null,
+    val sessionMode: String? = null,
     val quickSettings: ScreenQuickSettingsDto? = null,
 )
 

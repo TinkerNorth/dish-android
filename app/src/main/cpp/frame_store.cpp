@@ -71,21 +71,50 @@ FrameStore::FrameStore(const uint32_t maxFrameBytes, const uint32_t targetFps)
     }
 }
 
-int8_t FrameStore::borrowParity() noexcept {
+uint8_t FrameStore::borrowParity(const Slot& requester) noexcept {
     for (size_t p = 0; p < parityPoolCount_; ++p) {
         if (!parityInUse_[p] && parityPool_[p] != nullptr) {
             parityInUse_[p] = true;
-            return static_cast<int8_t>(p);
+            return static_cast<uint8_t>(p);
         }
     }
-    return -1;
+    if (!slots_) return NO_PARITY;
+    // At 4K60 (parityPoolCount_ == 2), two stalled incomplete P-frames must never starve an
+    // incoming recovery IDR keyframe or a frame > 2 frames ahead. Reclaim cleanly by dropping the
+    // oldest eligible stalled Filling slot's parity bookkeeping (leaving already-completed blocks
+    // and received data shards intact so neither double-completion nor buffer corruption can
+    // occur).
+    Slot* victim = nullptr;
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& cand = (*slots_)[i];
+        if (&cand == &requester || cand.state != State::Filling || cand.parityIdx == NO_PARITY) {
+            continue;
+        }
+        if (cand.keyframe) continue;
+        const bool outranks =
+            requester.keyframe || (isNewer32(requester.frame, cand.frame) &&
+                                   static_cast<uint32_t>(requester.frame - cand.frame) > 2U);
+        if (!outranks) continue;
+        if (victim == nullptr || isNewer32(victim->frame, cand.frame)) victim = &cand;
+    }
+    if (victim == nullptr) return NO_PARITY;
+    const uint8_t reclaimed = victim->parityIdx;
+    dropSlotParity(*victim);
+    if (reclaimed < parityPoolCount_ && parityPool_[reclaimed] != nullptr) {
+        parityInUse_[reclaimed] = true;
+        return reclaimed;
+    }
+    return NO_PARITY;
 }
 
 void FrameStore::releaseParity(Slot& slot) noexcept {
-    if (slot.parityIdx >= 0 && static_cast<size_t>(slot.parityIdx) < parityPoolCount_) {
-        parityInUse_[static_cast<size_t>(slot.parityIdx)] = false;
-    }
-    slot.parityIdx = -1;
+    if (slot.parityIdx < parityPoolCount_) { parityInUse_[slot.parityIdx] = false; }
+    slot.parityIdx = NO_PARITY;
+}
+
+void FrameStore::dropSlotParity(Slot& slot) noexcept {
+    releaseParity(slot);
+    slot.parityHeld.fill(0);
 }
 
 FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) noexcept {
@@ -226,11 +255,11 @@ bool FrameStore::placeParity(Slot& slot, const uint32_t index, const uint8_t* by
     for (uint32_t i = 0; i < held; ++i) {
         if (rows[i] == row) return false;
     }
-    if (slot.parityIdx < 0) {
-        slot.parityIdx = borrowParity();
-        if (slot.parityIdx < 0) return false;
+    if (slot.parityIdx == NO_PARITY) {
+        slot.parityIdx = borrowParity(slot);
+        if (slot.parityIdx == NO_PARITY) return false;
     }
-    uint8_t* const parityBuf = parityPool_[static_cast<size_t>(slot.parityIdx)].get();
+    uint8_t* const parityBuf = parityPool_[slot.parityIdx].get();
     std::memcpy(parityBuf + size_t{block + held * plan.blocks} * plan.shardBytes, bytes,
                 plan.shardBytes);
     rows[held] = row;
@@ -241,7 +270,7 @@ bool FrameStore::placeParity(Slot& slot, const uint32_t index, const uint8_t* by
 
 void FrameStore::finishBlock(Slot& slot, const uint32_t block) noexcept {
     ++slot.blocksDone;
-    if (slot.parityHeld[block] == 0 || slot.parityIdx < 0) return;
+    if (slot.parityHeld[block] == 0 || slot.parityIdx == NO_PARITY) return;
     const ShardPlan& plan = slot.plan;
     MissingShards missing;
     const uint32_t count = plan.blockDataShards(block);
@@ -251,7 +280,7 @@ void FrameStore::finishBlock(Slot& slot, const uint32_t block) noexcept {
     }
     const size_t offset = size_t{block} * plan.shardBytes;
     const size_t stride = size_t{plan.blocks} * plan.shardBytes;
-    uint8_t* const parityBuf = parityPool_[static_cast<size_t>(slot.parityIdx)].get();
+    uint8_t* const parityBuf = parityPool_[slot.parityIdx].get();
     rebuildBlock(BlockShards{slot.data.get() + offset, stride, count, parityBuf + offset, stride,
                              slot.rows[block].data(), plan.shardBytes},
                  missing);
@@ -389,6 +418,11 @@ void FrameStore::startOver(const uint32_t life) noexcept {
     holdsReference_ = false;
     decodedBefore_ = 0;
     givenUp_ = 0;
+    if (!slots_) return;
+    for (size_t i = 0; i < activeSlots_; ++i) {
+        Slot& slot = (*slots_)[i];
+        if (slot.state == State::Filling && slot.parityIdx != NO_PARITY) { dropSlotParity(slot); }
+    }
 }
 
 bool FrameStore::advanceLate(const uint64_t nowUs) noexcept {

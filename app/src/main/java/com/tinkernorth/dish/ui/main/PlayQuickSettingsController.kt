@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
@@ -31,7 +32,6 @@ import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.screen.formatPanelAutoSummary
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
-import com.tinkernorth.dish.source.store.PerGameSettingsKey
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
@@ -121,7 +121,10 @@ internal class PlayQuickSettingsController(
         val perGame by deps.streamSettings.perGameOverrides.collectAsStateWithLifecycle()
         if (!isVisible) return
         val appId = currentAppId()
-        val editorUi = buildOverlayEditorUi(appId, panel, global, perPc, perGame, liveVideo, liveAudio, notice)
+        val editorUi =
+            remember(appId, panel, global, perPc, perGame, liveVideo, liveAudio, notice) {
+                buildOverlayEditorUi(appId, panel, liveVideo, liveAudio, notice)
+            }
         DishTheme(darkTheme = true) {
             PlayQuickSettingsOverlay(
                 ui = editorUi,
@@ -140,9 +143,6 @@ internal class PlayQuickSettingsController(
     private fun buildOverlayEditorUi(
         appId: String?,
         panel: com.tinkernorth.dish.source.screen.PanelFacts,
-        global: StreamQuickSettings,
-        perPc: Map<String, StreamSettingsOverride>,
-        perGame: Map<PerGameSettingsKey, StreamSettingsOverride>,
         liveVideo: VideoStreamOverride,
         liveAudio: AudioStreamOverride,
         notice: String?,
@@ -158,9 +158,6 @@ internal class PlayQuickSettingsController(
                     sdrLabel = activity.getString(R.string.dish_sdr),
                 ),
             )
-        val hasGameVideoOverride =
-            !appId.isNullOrBlank() && perGame[PerGameSettingsKey(connectionId, appId)]?.toVideoOverride()?.isEmpty == false
-        val hasPcVideoOverride = perPc[connectionId]?.toVideoOverride()?.isEmpty == false
         val capabilities = currentCapabilities()
         val liveNotice =
             notice
@@ -174,7 +171,7 @@ internal class PlayQuickSettingsController(
             sparseOverride = mergeStreamDomainOverrides(liveVideo, AudioStreamOverride.EMPTY),
             autoDisplaySummary = autoSummary,
             capabilities = capabilities,
-            showResetAll = !liveVideo.isEmpty || !global.toVideoConfig().isAllAuto || hasPcVideoOverride || hasGameVideoOverride,
+            showResetAll = !liveVideo.isEmpty || !resolved.effective.toVideoConfig().isAllAuto,
             isLiveSession = true,
             canSaveForGame = !appId.isNullOrBlank(),
             canSaveForPc = connectionId.isNotBlank(),
@@ -325,7 +322,17 @@ internal class PlayQuickSettingsController(
     }
 
     internal fun resetVideoLiveToDefaults() {
-        applyLiveVideoOverride(VideoStreamOverride.EMPTY)
+        val appId = currentAppId()
+        val panel = deps.deviceSource.panelState.value
+        val combined = mergeStreamDomainOverrides(liveVideoOverride.value, liveAudioOverride.value)
+        val currentEffective = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = combined, panel = panel)
+        val nextOverride =
+            when {
+                !liveVideoOverride.value.isEmpty -> VideoStreamOverride.EMPTY
+                !currentEffective.effective.toVideoConfig().isAllAuto -> VideoStreamOverride.ALL_AUTO
+                else -> VideoStreamOverride.EMPTY
+            }
+        applyLiveVideoOverride(nextOverride)
     }
 
     internal fun saveVideoForCurrentGame() {

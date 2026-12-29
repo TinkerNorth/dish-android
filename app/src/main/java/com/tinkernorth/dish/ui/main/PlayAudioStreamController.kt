@@ -476,10 +476,13 @@ internal class PlayAudioStreamController(
         override: AudioStreamRouteChoice?,
     ): AudioStreamRouteChoice {
         if (override != null) return override
-        return if (screen?.state?.audio?.route == SoundRoute.OFF) {
-            AudioStreamRouteChoice.OFF
-        } else {
-            AudioStreamRouteChoice.THIS_DEVICE_ONLY
+        val audio = screen?.state?.audio
+        val streamHasSound = screen?.state?.stream?.hasSound == true || screen?.viewing?.sound == true
+        return when {
+            audio?.route == SoundRoute.OFF -> AudioStreamRouteChoice.OFF
+            audio?.route == SoundRoute.ONE_DEVICE && audio.on != ScreenPlace.Here -> AudioStreamRouteChoice.PC_SPEAKERS_ONLY
+            !streamHasSound && audio != null && audio.on != ScreenPlace.Here -> AudioStreamRouteChoice.PC_SPEAKERS_ONLY
+            else -> AudioStreamRouteChoice.THIS_DEVICE_ONLY
         }
     }
 

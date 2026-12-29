@@ -87,6 +87,7 @@ internal fun AudioMoveHereConfirmBanner(
 internal fun AudioRouteControl(
     ui: PlayAudioStreamUi,
     onSelectRoute: (AudioStreamRouteChoice) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val deviceOnly = stringResource(id = R.string.dish_audio_route_this_device_only)
     val pcOnly = stringResource(id = R.string.dish_audio_route_pc_only)
@@ -108,6 +109,7 @@ internal fun AudioRouteControl(
             selected = ui.routeChoice,
             onSelect = onSelectRoute,
             enabled = ui.hostSupportsSound,
+            modifier = modifier,
         )
         DishText(
             text = stringResource(id = R.string.play_audio_route_help),
@@ -121,6 +123,7 @@ internal fun AudioRouteControl(
 internal fun AudioLocalMuteControl(
     ui: PlayAudioStreamUi,
     onSelectLocalMute: (AudioLocalMuteChoice) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val active = stringResource(id = R.string.play_audio_local_active)
     val muted = stringResource(id = R.string.play_audio_local_muted)
@@ -138,6 +141,7 @@ internal fun AudioLocalMuteControl(
             selected = ui.localMuteChoice,
             onSelect = onSelectLocalMute,
             enabled = ui.receivingSoundStream || ui.isMoonlight,
+            modifier = modifier,
         )
         DishText(
             text = stringResource(id = R.string.play_audio_local_help),

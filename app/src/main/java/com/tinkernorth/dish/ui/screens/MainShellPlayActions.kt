@@ -109,8 +109,32 @@ internal fun MainShellController.handlePlayLiveAction(
     when (action) {
         PcLiveActionKind.JOIN_STREAM ->
             playSession?.onJoinActiveStream(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
-        PcLiveActionKind.START_NEW_SCREEN ->
-            playSession?.onStartNewScreen(connectionId, buildPlayAutoBindContext(connectionId, connectionsUi))
+        PcLiveActionKind.START_NEW_SCREEN -> {
+            val panel = viewerDeviceSource?.panel()
+            val resolved =
+                if (panel != null) {
+                    streamSettings?.resolve(hostId = connectionId, appId = null, panel = panel)
+                } else {
+                    null
+                }
+            val targetWidth = resolved?.targetWidth ?: panel?.width ?: 1920
+            val targetHeight = resolved?.targetHeight ?: panel?.height ?: 1080
+            val targetRefresh = resolved?.targetRefreshHz ?: panel?.refreshHz ?: 60
+            val targetHdr =
+                when (resolved?.effective?.hdr) {
+                    com.tinkernorth.dish.core.model.StreamHdrPreference.OFF -> false
+                    com.tinkernorth.dish.core.model.StreamHdrPreference.ON -> true
+                    else -> panel?.hdr10 == true
+                }
+            playSession?.onStartNewScreen(
+                connectionId = connectionId,
+                bindContext = buildPlayAutoBindContext(connectionId, connectionsUi),
+                width = targetWidth,
+                height = targetHeight,
+                refreshHz = targetRefresh,
+                hdr10 = targetHdr,
+            )
+        }
         PcLiveActionKind.RETURN_TO_STREAM -> playSession?.onReturnToStream(connectionId)
         PcLiveActionKind.LEAVE_STREAM -> playSession?.onLeaveStream(connectionId)
         PcLiveActionKind.OPEN_REMOTE -> playSession?.openCastCompanion(connectionId)

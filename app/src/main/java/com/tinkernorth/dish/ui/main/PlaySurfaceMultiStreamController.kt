@@ -83,6 +83,7 @@ internal class PlaySurfaceMultiStreamController(
         }
         rosterOpen.value = true
         container.isVisible = true
+        activity.lifecycleScope.launch { screenController.refreshRoster(connectionId) }
     }
 
     private fun handleDestinationDismiss() {
@@ -93,6 +94,11 @@ internal class PlaySurfaceMultiStreamController(
     private fun handleRosterDismiss() {
         rosterContainer?.let(::closeRoster)
         onDismissOverlay()
+    }
+
+    private fun leaveStreamFromRoster() {
+        rosterContainer?.let(::closeRoster)
+        onLeaveStream()
     }
 
     fun closeRoster(container: ComposeView) {
@@ -206,6 +212,7 @@ internal class PlaySurfaceMultiStreamController(
                     onCyclePolicy = ::cyclePolicy,
                     onRemoveViewer = ::removeViewer,
                     onTogglePanicMute = ::togglePanicMute,
+                    onLeaveStream = ::leaveStreamFromRoster,
                     onDismiss = onDismiss,
                 )
             }

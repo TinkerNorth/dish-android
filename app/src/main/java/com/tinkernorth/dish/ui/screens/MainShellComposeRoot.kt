@@ -124,6 +124,7 @@ internal fun MainShellComposeRoot(
             ShellChromeAndContentLeaf(sources = sources, postureFlow = posture, modalRegistry = modalRegistry)
             ShellOverlaysLeaf(sources = sources)
             DeepLinkHydrationLeaf(sources = sources)
+            ShellEntityPrunerLeaf(sources = sources)
             PlayPendingReconcilerLeaf(sources = sources)
             if (streamDeps != null) {
                 ArtReadinessWatcherLeaf(sources = sources, streamDeps = streamDeps)
@@ -135,6 +136,35 @@ internal fun MainShellComposeRoot(
             )
             MoonlightPairingOverlayLeaf(connections = vms.connections)
             BluetoothSheetLeaf(btPairing = vms.btPairing)
+        }
+    }
+}
+
+@Composable
+private fun ShellEntityPrunerLeaf(sources: MainShellComposeSources) {
+    val controller = sources.controller
+    val slotIds by remember(sources) {
+        sources.viewModels.main.structuralUiState
+            .map { ui -> ui.slots.mapTo(hashSetOf()) { it.id } }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
+    val connIds by remember(sources) {
+        sources.viewModels.connections.ui
+            .map { ui ->
+                buildSet {
+                    ui.satelliteRows.filterIsInstance<com.tinkernorth.dish.ui.connections.SatelliteRow.Known>().forEach {
+                        add(it.summary.id)
+                    }
+                    ui.moonlightRows.filterIsInstance<com.tinkernorth.dish.ui.connections.MoonlightRow.Known>().forEach {
+                        add(it.summary.id)
+                    }
+                    ui.bluetoothSummaries.forEach { add(it.id) }
+                }
+            }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
+    LaunchedEffect(slotIds, connIds, controller) {
+        if (slotIds.isNotEmpty() || connIds.isNotEmpty()) {
+            controller.pruneStaleNavigationEntities(knownSlotIds = slotIds, knownConnectionIds = connIds)
         }
     }
 }

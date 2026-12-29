@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.SeparateScreenReason
@@ -78,12 +79,14 @@ fun resolvePcLiveSession(
     val castPlace = state?.video as? ScreenPlace.Cast
     val castSession = state?.sessions?.firstOrNull { it.includesCast }
     val casting = castPlace != null || castSession != null
+    val castingBySelf = castPlace?.sentBySelf == true || castSession?.isOwn == true
     val canSeparate = multi?.canStartSeparateScreen ?: multi?.virtualDisplayDriver?.canCreateVirtual ?: false
     val (activeAppId, activeAppName) = resolveLiveAppInfo(state)
     val (primary, secondary) =
         resolveLiveSessionActions(
             viewingHere = viewingHere,
             casting = casting,
+            castingBySelf = castingBySelf,
             multiSupported = multiSupported,
             activeCount = count,
             canSeparate = canSeparate,
@@ -107,10 +110,36 @@ fun resolvePcLiveSession(
 }
 
 private fun resolveLiveAppInfo(state: ScreenState?): Pair<String?, String?> {
-    val appId = state?.app?.id ?: state?.sessions?.firstOrNull { !it.activeAppId.isNullOrBlank() }?.activeAppId
+    if (state == null) return null to null
+    val topAppId = state.app?.id?.takeIf(String::isNotBlank)
+    val topIsDesktop =
+        topAppId == null ||
+            topAppId.equals(ScreenAppKind.DESKTOP.wire, ignoreCase = true) ||
+            state.apps.firstOrNull { it.id == topAppId }?.kind == ScreenAppKind.DESKTOP
+    val sessionGame =
+        state.sessions.firstOrNull { session ->
+            val id = session.activeAppId
+            !id.isNullOrBlank() &&
+                !id.equals(ScreenAppKind.DESKTOP.wire, ignoreCase = true) &&
+                state.apps.firstOrNull { it.id == id }?.kind != ScreenAppKind.DESKTOP
+        }
+    val runningNonDesktop =
+        if (topAppId == null || state.multiStream?.supported == true) {
+            state.apps.firstOrNull { it.running && it.kind != ScreenAppKind.DESKTOP }
+        } else {
+            null
+        }
+    val appId =
+        when {
+            !topIsDesktop -> topAppId
+            sessionGame?.activeAppId != null -> sessionGame.activeAppId
+            runningNonDesktop != null -> runningNonDesktop.id
+            else -> topAppId ?: state.sessions.firstOrNull { !it.activeAppId.isNullOrBlank() }?.activeAppId
+        }
     val appName =
-        appId?.let { id -> state?.apps?.firstOrNull { it.id == id }?.name }
-            ?: state?.sessions?.firstOrNull { !it.activeAppName.isNullOrBlank() }?.activeAppName
+        appId?.let { id -> state.apps.firstOrNull { it.id == id }?.name }
+            ?: sessionGame?.activeAppName?.takeIf(String::isNotBlank)
+            ?: state.sessions.firstOrNull { !it.activeAppName.isNullOrBlank() }?.activeAppName
     return appId to appName
 }
 
@@ -122,13 +151,14 @@ private fun resolveJoinableDisplayId(state: ScreenState?): String? =
 private fun resolveLiveSessionActions(
     viewingHere: Boolean,
     casting: Boolean,
+    castingBySelf: Boolean,
     multiSupported: Boolean,
     activeCount: Int,
     canSeparate: Boolean,
 ): Pair<PcLiveActionKind, PcLiveActionKind?> =
     when {
         viewingHere -> PcLiveActionKind.RETURN_TO_STREAM to PcLiveActionKind.LEAVE_STREAM
-        casting && !multiSupported -> PcLiveActionKind.OPEN_REMOTE to PcLiveActionKind.STOP_CASTING
+        casting && (castingBySelf || !multiSupported) -> PcLiveActionKind.OPEN_REMOTE to PcLiveActionKind.STOP_CASTING
         casting -> PcLiveActionKind.OPEN_REMOTE to PcLiveActionKind.PULL_TO_THIS_DEVICE
         activeCount > 0 && multiSupported ->
             PcLiveActionKind.JOIN_STREAM to (if (canSeparate) PcLiveActionKind.START_NEW_SCREEN else null)

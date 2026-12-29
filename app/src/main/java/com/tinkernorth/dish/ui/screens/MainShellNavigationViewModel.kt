@@ -6,6 +6,10 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import com.tinkernorth.dish.composer.ShellEntry
+import com.tinkernorth.dish.composer.ShellPlace
+import com.tinkernorth.dish.composer.decodeShellBackStack
+import com.tinkernorth.dish.composer.encodeShellBackStack
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,6 +26,7 @@ import javax.inject.Inject
  */
 @Immutable
 internal data class PersistedShellNavigationState(
+    val backStack: List<ShellEntry> = listOf(ShellEntry.Tab(ShellPlace.HOME)),
     val place: DishPlace = DishPlace.HOME,
     val selectedSlotId: String? = null,
     val selectedControllerIdentity: LogicalControllerIdentity? = null,
@@ -67,6 +72,7 @@ class MainShellNavigationViewModel
         }
 
         private companion object {
+            const val KEY_BACK_STACK = "shell_back_stack"
             const val KEY_PLACE = "shell_place"
             const val KEY_SELECTED_SLOT = "shell_selected_slot"
             const val PREFIX_SELECTED_IDENTITY = "shell_identity"
@@ -81,21 +87,39 @@ class MainShellNavigationViewModel
         }
 
         private fun restoreState(handle: SavedStateHandle): ShellNavigationState {
+            val encodedStack = handle.get<ArrayList<String>>(KEY_BACK_STACK)
             val placeName = handle.get<String>(KEY_PLACE)
             val place = DishPlace.entries.firstOrNull { it.name == placeName } ?: DishPlace.HOME
-            return ShellNavigationState(
-                place = place,
-                selectedSlotId = handle.get<String>(KEY_SELECTED_SLOT),
-                selectedControllerIdentity = restoreIdentity(handle, PREFIX_SELECTED_IDENTITY),
-                editingBindingSlotId = handle.get<String>(KEY_EDIT_BINDING_SLOT),
-                editingBindingIdentity = restoreIdentity(handle, PREFIX_EDIT_IDENTITY),
-                showingControllerSettingsFromBinding = handle.get<Boolean>(KEY_CTRL_SETTINGS_FROM_BINDING) ?: false,
-                showingRemapForSlotId = handle.get<String>(KEY_REMAP_SLOT),
-                selectedConnectionId = handle.get<String>(KEY_SELECTED_CONN),
-                selectedLibraryConnectionId = handle.get<String>(KEY_SELECTED_LIBRARY_CONN),
-                showAddAddressSheet = handle.get<Boolean>(KEY_ADD_ADDRESS_SHEET) ?: false,
-                updateChipDismissed = handle.get<Boolean>(KEY_UPDATE_DISMISSED) ?: false,
-            )
+            val base =
+                ShellNavigationState(
+                    place = place,
+                    selectedSlotId = handle.get<String>(KEY_SELECTED_SLOT),
+                    selectedControllerIdentity = restoreIdentity(handle, PREFIX_SELECTED_IDENTITY),
+                    editingBindingSlotId = handle.get<String>(KEY_EDIT_BINDING_SLOT),
+                    editingBindingIdentity = restoreIdentity(handle, PREFIX_EDIT_IDENTITY),
+                    showingControllerSettingsFromBinding = handle.get<Boolean>(KEY_CTRL_SETTINGS_FROM_BINDING) ?: false,
+                    showingRemapForSlotId = handle.get<String>(KEY_REMAP_SLOT),
+                    selectedConnectionId = handle.get<String>(KEY_SELECTED_CONN),
+                    selectedLibraryConnectionId = handle.get<String>(KEY_SELECTED_LIBRARY_CONN),
+                    showAddAddressSheet = handle.get<Boolean>(KEY_ADD_ADDRESS_SHEET) ?: false,
+                    updateChipDismissed = handle.get<Boolean>(KEY_UPDATE_DISMISSED) ?: false,
+                )
+            return if (encodedStack != null) {
+                val decoded = decodeShellBackStack(encodedStack)
+                if (decoded.size > 1) {
+                    base.projectBackStack(decoded)
+                } else {
+                    base.copy(backStack = decoded)
+                }
+            } else {
+                val fallbackStack =
+                    if (place == DishPlace.HOME) {
+                        listOf(ShellEntry.Tab(ShellPlace.HOME))
+                    } else {
+                        listOf(ShellEntry.Tab(ShellPlace.HOME), ShellEntry.Tab(place.toShellPlace()))
+                    }
+                base.copy(backStack = fallbackStack)
+            }
         }
 
         private fun restoreIdentity(
@@ -120,6 +144,7 @@ class MainShellNavigationViewModel
             handle: SavedStateHandle,
             state: PersistedShellNavigationState,
         ) {
+            handle[KEY_BACK_STACK] = encodeShellBackStack(state.backStack)
             handle[KEY_PLACE] = state.place.name
             handle[KEY_SELECTED_SLOT] = state.selectedSlotId
             persistIdentity(handle, PREFIX_SELECTED_IDENTITY, state.selectedControllerIdentity)
@@ -151,6 +176,7 @@ class MainShellNavigationViewModel
 
 internal fun persistedSnapshotOf(state: ShellNavigationState): PersistedShellNavigationState =
     PersistedShellNavigationState(
+        backStack = state.backStack,
         place = state.place,
         selectedSlotId = state.selectedSlotId,
         selectedControllerIdentity = state.selectedControllerIdentity,

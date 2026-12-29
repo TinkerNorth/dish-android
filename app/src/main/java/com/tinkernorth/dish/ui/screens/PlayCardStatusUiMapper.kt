@@ -24,17 +24,19 @@ const val APP_NAME_PLAYNITE = "Playnite"
 internal fun playStatusUiFor(
     context: Context,
     status: PlayCardStatus,
+    pcName: String? = null,
 ): DishStatusUi =
     DishStatusUi(
         mark = status.mark.toDishMarkKind(),
         tone = status.tone.toDishTone(status.mark),
-        label = playStatusWordsFor(context, status),
+        label = playStatusWordsFor(context, status, pcName),
         banded = status.banded,
     )
 
 internal fun playStatusWordsFor(
     context: Context,
     status: PlayCardStatus,
+    pcName: String? = null,
 ): String =
     when (status) {
         PlayCardStatus.StoppedResponding -> context.getString(R.string.dish_stopped_responding)
@@ -57,6 +59,12 @@ internal fun playStatusWordsFor(
         PlayCardStatus.CouldntShow -> context.getString(R.string.dish_couldn_t_show_the_screen)
         PlayCardStatus.PictureConnectionLost -> context.getString(R.string.dish_connection_lost)
         PlayCardStatus.Stopped -> context.getString(R.string.dish_stopped)
+        PlayCardStatus.AdminStopped ->
+            if (!pcName.isNullOrBlank()) {
+                context.getString(R.string.dish_stopped_on_s, pcName)
+            } else {
+                context.getString(R.string.dish_stopped)
+            }
         PlayCardStatus.AppClosed -> context.getString(R.string.dish_app_closed)
         PlayCardStatus.Ready -> context.getString(R.string.dish_ready)
     }

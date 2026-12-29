@@ -117,7 +117,7 @@ private fun DishMainShellChromeBox(
     // to Home instead of exiting Dish. Registered before placeContent so detail/modal BackHandlers
     // take higher LIFO priority automatically.
     BackHandler(enabled = !isTv && place != DishPlace.HOME && !hasOpenModal()) {
-        onIntent(ShellIntent.SelectPlace(DishPlace.HOME))
+        onIntent(ShellIntent.NavigateBack)
     }
     CompositionLocalProvider(
         LocalDishTextInputFocusState provides textInputFocusState,
@@ -174,7 +174,11 @@ private suspend fun scrollPlaceListToTop(
 }
 
 @Composable
-internal fun EmptyDetailPane() {
+internal fun EmptyDetailPane(
+    backEnabled: Boolean = false,
+    onBack: () -> Unit = {},
+) {
+    BackHandler(enabled = backEnabled, onBack = onBack)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.fillMaxSize().padding(DishSpace.s12),
@@ -204,6 +208,7 @@ internal fun mapHomeIntent(intent: HomeIntent): ShellIntent =
         is HomeIntent.PlayContextMenu -> ShellIntent.PlayContextMenu(intent.connectionId, intent.actionId)
         is HomeIntent.OpenPlayDestination -> ShellIntent.OpenPlayDestination(intent.connectionId)
         is HomeIntent.PlayLiveAction -> ShellIntent.PlayLiveAction(intent.connectionId, intent.actionId)
+        is HomeIntent.FocusPlayLane -> ShellIntent.RefreshPlayHost(intent.connectionId)
     }
 
 internal fun bookHingeBoundsFor(posture: Posture): DishHingeBounds =

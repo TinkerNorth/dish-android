@@ -201,7 +201,7 @@ private fun reduceShellBack(
         current.hasOpenDetail -> reducePopDetail(current, editBindingDirty)
         isTelevision && !hasOpenModal -> ShellNavReduction(current.copy(tvDrawerExpanded = true))
         !isTelevision && current.backStack.size > 1 ->
-            ShellNavReduction(ShellNavState(backStack = listOf(ShellEntry.Tab(ShellPlace.HOME)), tvDrawerExpanded = false))
+            ShellNavReduction(ShellNavState(backStack = current.backStack.dropLast(1), tvDrawerExpanded = false))
         else -> ShellNavReduction(current, ShellNavEffect.AllowSystemExit)
     }
 

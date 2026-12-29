@@ -37,11 +37,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 internal fun MainShellController.openAppLibrary(connectionId: String) {
-    navViewModel.update { it.copy(selectedLibraryConnectionId = connectionId) }
+    dispatchBackStack(
+        com.tinkernorth.dish.composer.ShellNavEvent
+            .PushDetail(
+                com.tinkernorth.dish.composer.ShellEntry
+                    .AppLibrary(connectionId),
+            ),
+    )
+    screenController?.refreshAsync(connectionId)
 }
 
 internal fun MainShellController.closeAppLibrary() {
-    navViewModel.update { it.copy(selectedLibraryConnectionId = null) }
+    if (state.value.toShellNavState().topEntry is com.tinkernorth.dish.composer.ShellEntry.AppLibrary) {
+        dispatchBackStack(com.tinkernorth.dish.composer.ShellNavEvent.PopDetail)
+    } else {
+        navViewModel.update { it.copy(selectedLibraryConnectionId = null) }
+    }
 }
 
 @Composable
@@ -123,8 +134,22 @@ private fun AppLibraryPlaceHostContent(
     val scope = rememberCoroutineScope()
     val connUi by sources.viewModels.connections.ui
         .collectAsStateWithLifecycle()
+    val screensFlow =
+        remember(sources) {
+            sources.controller.screenController
+                ?.screens
+                ?.state
+        }
+    val pcScreens = screensFlow?.collectAsStateWithLifecycle()?.value.orEmpty()
     val hostFeatures by sources.hostFeatures.state.collectAsStateWithLifecycle()
     val moonlightFacts by streamDeps.moonlightHostFacts.state.collectAsStateWithLifecycle()
+    val activeViewerCount =
+        remember(pcScreens, connectionId) {
+            val screen = pcScreens[connectionId]
+            com.tinkernorth.dish.composer
+                .effectiveActiveStreamCountFor(screen?.state, viewingHere = screen?.viewing?.picture != null)
+                .coerceAtLeast(1)
+        }
     val pcName =
         remember(connUi, connectionId, sources.controller) {
             sources.controller.deps.hub
@@ -159,6 +184,7 @@ private fun AppLibraryPlaceHostContent(
             updateGameEffectiveOverride(connectionId, appId, desired, snapshot.panel, streamDeps)
         },
         onResetGameOverride = { streamDeps.streamSettings.perGameStore.reset(connectionId, it) },
+        viewerCount = activeViewerCount,
     )
 }
 

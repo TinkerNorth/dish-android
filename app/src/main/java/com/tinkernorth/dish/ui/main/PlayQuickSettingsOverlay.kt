@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +75,7 @@ internal fun PlayQuickSettingsOverlay(
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
+    val backKeyLatch = remember { PlayOverlayBackKeyLatch() }
     LaunchedEffect(isTelevision) {
         if (isTelevision) firstFocus.requestFocusWithRetry()
     }
@@ -79,7 +85,7 @@ internal fun PlayQuickSettingsOverlay(
                 Modifier
                     .fillMaxSize()
                     .background(DishTheme.colors.scrim)
-                    .onPreviewKeyEvent { event -> handleOverlayBackKey(event, onDismiss) },
+                    .onPreviewKeyEvent { event -> backKeyLatch.handle(event, isTelevision, onDismiss) },
         ) {
             val useTrailingDrawer = isTelevision || maxWidth >= WIDE_OVERLAY_THRESHOLD
             val dismissInteraction = remember { MutableInteractionSource() }
@@ -94,15 +100,18 @@ internal fun PlayQuickSettingsOverlay(
                         ),
             )
             val panelWidth = DishLayout.tvDrawerWidth
+            val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
             val panelModifier =
                 if (useTrailingDrawer) {
                     Modifier
                         .align(Alignment.CenterEnd)
+                        .windowInsetsPadding(safeInsets)
                         .width(panelWidth)
                         .fillMaxHeight()
                 } else {
                     Modifier
                         .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(safeInsets)
                         .fillMaxWidth()
                         .heightIn(max = maxHeight * PORTRAIT_SHEET_MAX_FRACTION)
                 }
@@ -182,14 +191,34 @@ private fun PlayQuickSettingsPanelCard(
     }
 }
 
-private fun handleOverlayBackKey(
-    event: androidx.compose.ui.input.key.KeyEvent,
-    onDismiss: () -> Unit,
-): Boolean {
-    val isBack = event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonB
-    if (!isBack || event.type != KeyEventType.KeyDown) return false
-    onDismiss()
-    return true
+internal class PlayOverlayBackKeyLatch {
+    private var downKey: Key? = null
+
+    fun handle(
+        event: androidx.compose.ui.input.key.KeyEvent,
+        isTelevision: Boolean,
+        onDismiss: () -> Unit,
+    ): Boolean {
+        val isDismissKey =
+            event.key == Key.Back ||
+                event.key == Key.Escape ||
+                (isTelevision && event.key == Key.ButtonB)
+        if (!isDismissKey) return false
+        return when (event.type) {
+            KeyEventType.KeyDown -> {
+                downKey = event.key
+                true
+            }
+            KeyEventType.KeyUp -> {
+                if (downKey == event.key) {
+                    downKey = null
+                    onDismiss()
+                }
+                true
+            }
+            else -> false
+        }
+    }
 }
 
 private fun noopOverlayClick() = Unit

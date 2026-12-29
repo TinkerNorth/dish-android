@@ -6,34 +6,31 @@ package com.tinkernorth.dish.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ShellEntry
+import com.tinkernorth.dish.composer.ShellNavEvent
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 
 internal fun MainShellController.openEditBindingFor(slotId: String) = requestOpenEditBinding(slotId)
 
 internal fun MainShellController.openControllerSettingsFromBinding(slotId: String) {
-    navViewModel.update { current ->
-        if (current.editingBindingSlotId != null) {
-            current.copy(
-                editingBindingSlotId = current.editingBindingSlotId.ifBlank { slotId },
-                showingControllerSettingsFromBinding = true,
+    val activeSlot = state.value.editingBindingSlotId?.takeIf(String::isNotBlank) ?: slotId
+    dispatchBackStack(ShellNavEvent.PushDetail(ShellEntry.ControllerDetail(activeSlot)), skipDirtyGuard = true)
+}
+
+internal fun MainShellController.closeControllerSettingsFromBinding() {
+    if (state.value.toShellNavState().topEntry is ShellEntry.ControllerDetail) {
+        dispatchBackStack(ShellNavEvent.PopDetail, skipDirtyGuard = true)
+    } else {
+        navViewModel.update {
+            it.copy(
+                showingControllerSettingsFromBinding = false,
                 showingRemapForSlotId = null,
             )
-        } else {
-            current
         }
     }
 }
 
-internal fun MainShellController.closeControllerSettingsFromBinding() {
-    navViewModel.update {
-        it.copy(
-            showingControllerSettingsFromBinding = false,
-            showingRemapForSlotId = null,
-        )
-    }
-}
-
-internal fun MainShellController.openManageConnectionsFromBinding() = requestPlaceSwitch(DishPlace.CONNECTIONS)
+internal fun MainShellController.openManageConnectionsFromBinding() = pushCrossTabFromDetail(DishPlace.CONNECTIONS)
 
 internal fun MainShellController.openCustomConnectionFromBinding() = openAddAddressSheet()
 
@@ -41,7 +38,7 @@ internal fun MainShellController.openGamepadForLive(slotId: String) = openGamepa
 
 internal fun MainShellController.openTouchpadForLive(slotId: String) = openTouchpadFor(slotId, deps.mainViewModel.uiState.value)
 
-internal fun MainShellController.openSettingsFromDetail() = requestPlaceSwitch(DishPlace.SETTINGS)
+internal fun MainShellController.openSettingsFromDetail() = pushCrossTabFromDetail(DishPlace.SETTINGS)
 
 internal fun MainShellController.openPadArrangeFromDetail() = deps.nav.toPadArrange(deps.detailViewModel.padArrangeSkin())
 

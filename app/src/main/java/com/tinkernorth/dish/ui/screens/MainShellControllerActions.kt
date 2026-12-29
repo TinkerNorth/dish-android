@@ -102,7 +102,13 @@ internal fun MainShellController.handleControllerAndBindingIntent(
         is ShellIntent.Detail -> handleDetailIntent(intent.slotId, intent.intent, mainUi)
         is ShellIntent.SetRemap -> deps.detailViewModel.setRemap(intent.slotId, intent.source, intent.target)
         is ShellIntent.ResetRemaps -> deps.detailViewModel.resetRemaps(intent.slotId)
-        ShellIntent.CloseRemap -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
+        ShellIntent.CloseRemap -> {
+            if (state.value.toShellNavState().topEntry is com.tinkernorth.dish.composer.ShellEntry.ButtonRemap) {
+                dispatchBackStack(com.tinkernorth.dish.composer.ShellNavEvent.PopDetail, skipDirtyGuard = true)
+            } else {
+                navViewModel.update { it.copy(showingRemapForSlotId = null) }
+            }
+        }
         else -> return false
     }
     return true
