@@ -190,6 +190,7 @@ FrameStore::Slot* FrameStore::slotFor(const VideoHeader& header, const ShardPlan
     slot->hostCapture10us = header.capture10us;
     slot->hostEncode10us = header.encode10us;
     slot->blocksDone = 0;
+    slot->blockDoneMask = 0;
     slot->firstArrivalUs = nowUs;
     slot->plan = plan;
     slot->dataHeld.fill(0);
@@ -269,6 +270,8 @@ bool FrameStore::placeParity(Slot& slot, const uint32_t index, const uint8_t* by
 }
 
 void FrameStore::finishBlock(Slot& slot, const uint32_t block) noexcept {
+    if (slot.isBlockDone(block)) return;
+    slot.blockDoneMask |= (uint32_t{1} << block);
     ++slot.blocksDone;
     if (slot.parityHeld[block] == 0 || slot.parityIdx == NO_PARITY) return;
     const ShardPlan& plan = slot.plan;
@@ -421,7 +424,9 @@ void FrameStore::startOver(const uint32_t life) noexcept {
     if (!slots_) return;
     for (size_t i = 0; i < activeSlots_; ++i) {
         Slot& slot = (*slots_)[i];
-        if (slot.state == State::Filling && slot.parityIdx != NO_PARITY) { dropSlotParity(slot); }
+        if (slot.state == State::Filling && !slot.keyframe && slot.parityIdx != NO_PARITY) {
+            dropSlotParity(slot);
+        }
     }
 }
 

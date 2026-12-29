@@ -122,6 +122,7 @@ class FrameStore {
     static constexpr size_t RAISES = 16;
     static constexpr uint32_t DECODED_SPAN = 64;
     static constexpr uint8_t NO_PARITY = 0xFFU;
+    static_assert(MAX_BLOCKS <= 32U, "Slot::blockDoneMask tracks up to 32 blocks");
 
     enum class State : uint8_t { Free, Filling, Complete, WithDecoder };
 
@@ -138,6 +139,7 @@ class FrameStore {
         uint16_t hostCapture10us = 0;
         uint16_t hostEncode10us = 0;
         uint32_t blocksDone = 0;
+        uint32_t blockDoneMask = 0;
         uint64_t firstArrivalUs = 0;
         ShardPlan plan{};
         std::array<uint8_t, MAX_BLOCKS> dataHeld{};
@@ -156,7 +158,11 @@ class FrameStore {
         bool hasSeen(const uint32_t shard) const noexcept {
             return ((seen[shard / SEEN_WORD_BITS] >> (shard % SEEN_WORD_BITS)) & 1U) != 0;
         }
+        bool isBlockDone(const uint32_t block) const noexcept {
+            return ((blockDoneMask >> block) & 1U) != 0U;
+        }
         uint32_t stillNeeded(const uint32_t block) const noexcept {
+            if (isBlockDone(block)) return 0;
             return plan.blockDataShards(block) - dataHeld[block] - parityHeld[block];
         }
     };

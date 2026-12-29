@@ -99,6 +99,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private val viewportMapper = ViewportCoordinateMapper()
     private val captureArbiter = PointerCaptureArbiter()
+    private val lifecycleTracker = PlaySurfaceLifecycleTracker()
     private var overlayNav = PlayOverlayStackState()
     private var preAutoHideMode: PlayControlMode? = null
     private var userExplicitNone: Boolean = false
@@ -159,11 +160,34 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             binding.root.setOnCapturedPointerListener(PlayCapturedPointerListener(inputBridge))
         }
         foldAwareSession = FoldAwareSession(this, this)
-        installPictureGround()
+        binding.pictureSurfaceView.holder.addCallback(media)
+        binding.pictureFrame.addOnLayoutChangeListener(pictureLayoutListener)
+        binding.pictureFrame.setOnClickListener { toggleCommandOverlayFromSurface() }
         addOnPictureInPictureModeChangedListener(pipChangeListener)
         onBackPressedDispatcher.addCallback(this) { onPlaySurfaceBackPressed() }
-        observeScreenAndViewer()
-        observeControlSurfaceSignals()
+        startPlayMediaObservers(
+            owner = this,
+            isMoonlightSession = isMoonlightSession,
+            connectionId = connectionId,
+            moonlight = moonlight,
+            screenController = screenController,
+            media = media,
+            viewerPollMs = VIEWER_POLL_MS,
+            fastPollMs = FAST_POLL_MS,
+            onFastPoll = ::pollFastSurfaceState,
+        )
+        if (!tvFormFactor.isTelevision) {
+            startPlayControlSurfaceObservers(
+                owner = this,
+                controlModeStore = controlModeStore,
+                foldAwareSession = foldAwareSession,
+                gamepadRegistry = gamepadRegistry,
+                chromeController = { chromeController },
+                onPosture = ::applyFoldablePosture,
+                onPeripheralChanged = ::handlePeripheralAttachmentChanged,
+                onHardwareMouseChanged = ::onHardwareMouseChanged,
+            )
+        }
     }
 
     private fun installMediaAndSessionControllers() {
@@ -257,12 +281,26 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     override fun onStart() {
         super.onStart()
+        val shouldRestoreMedia = lifecycleTracker.onStart()
         if (!::layers.isInitialized) return
         viewerDeviceSource.observeDisplay(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else null)
         applyPlayDisplayLowLatency(window, true)
+        if (shouldRestoreMedia && ::media.isInitialized) {
+            media.restoreAfterTransientStop()
+        }
         inputBridge.setSurfaceActive(active = true, overlayOpen = overlay.isOverlayOpen)
         layers.onStart()
         reconcilePointerCapture()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleTracker.onResume()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        lifecycleTracker.onUserLeaveHint(inPictureInPictureMode = isInPictureInPictureMode)
     }
 
     override fun onStop() {
@@ -274,15 +312,19 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         if (::overlay.isInitialized) overlay.dismissPopups()
         overlayNav = PlayOverlayStackState()
         if (::layers.isInitialized) layers.onStop()
-        val shouldStopViewer = isFinishing && !isChangingConfigurations
+        val stopAction =
+            lifecycleTracker.onStop(
+                isFinishing = isFinishing,
+                isChangingConfigurations = isChangingConfigurations,
+            )
         applyPlayDisplayLowLatency(window, false)
         clearPictureTargetMode()
         if (::media.isInitialized) media.applyWindowColorMode(hdr10 = false)
         if (::inputBridge.isInitialized) inputBridge.reset()
-        if (shouldStopViewer) {
-            closePlaySurface(stopViewer = true)
-        } else if (!isChangingConfigurations && ::media.isInitialized) {
-            media.detachSurface()
+        when (stopAction) {
+            PlaySurfaceStopAction.STOP_VIEWER_AND_CLOSE -> closePlaySurface(stopViewer = true)
+            PlaySurfaceStopAction.DETACH_SURFACE_TRANSIENT -> if (::media.isInitialized) media.detachSurface()
+            PlaySurfaceStopAction.KEEP_ALIVE_CONFIG_CHANGE -> Unit
         }
         super.onStop()
     }
@@ -432,20 +474,6 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             insets = insets,
         )
 
-    private fun observeControlSurfaceSignals() {
-        if (tvFormFactor.isTelevision) return
-        startPlayControlSurfaceObservers(
-            owner = this,
-            controlModeStore = controlModeStore,
-            foldAwareSession = foldAwareSession,
-            gamepadRegistry = gamepadRegistry,
-            chromeController = { chromeController },
-            onPosture = ::applyFoldablePosture,
-            onPeripheralChanged = ::handlePeripheralAttachmentChanged,
-            onHardwareMouseChanged = ::onHardwareMouseChanged,
-        )
-    }
-
     private fun onHardwareMouseChanged(connected: Boolean) {
         if (connected) Unit
         handlePeripheralAttachmentChanged()
@@ -571,42 +599,13 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         }
     }
 
-    private fun installPictureGround() {
-        binding.pictureSurfaceView.holder.addCallback(media)
-        binding.pictureFrame.addOnLayoutChangeListener(pictureLayoutListener)
-        binding.pictureFrame.setOnClickListener { toggleCommandOverlayFromSurface() }
+    private fun openStreamQualityOverlay() {
+        dispatchOverlayNav(playOverlayEventForPeerOrPush(overlayNav, PlayOverlayFrame.VideoStream, PlayOverlayAction.QUALITY))
     }
 
-    private fun observeScreenAndViewer() {
-        startPlayMediaObservers(
-            owner = this,
-            isMoonlightSession = isMoonlightSession,
-            connectionId = connectionId,
-            moonlight = moonlight,
-            screenController = screenController,
-            media = media,
-            viewerPollMs = VIEWER_POLL_MS,
-            fastPollMs = FAST_POLL_MS,
-            onFastPoll = ::pollFastSurfaceState,
-        )
+    private fun openAudioStreamOverlay() {
+        dispatchOverlayNav(playOverlayEventForPeerOrPush(overlayNav, PlayOverlayFrame.AudioStream, PlayOverlayAction.SOUND))
     }
-
-    private fun openPeerOrPushedOverlay(
-        frame: PlayOverlayFrame,
-        action: PlayOverlayAction,
-    ) {
-        val event =
-            if (overlayNav.isAnyOpen && !overlayNav.isCommandOverlayActive) {
-                PlayOverlayEvent.SwitchPeer(frame, action)
-            } else {
-                PlayOverlayEvent.PushFromCommand(frame, action)
-            }
-        dispatchOverlayNav(event)
-    }
-
-    private fun openStreamQualityOverlay() = openPeerOrPushedOverlay(PlayOverlayFrame.VideoStream, PlayOverlayAction.QUALITY)
-
-    private fun openAudioStreamOverlay() = openPeerOrPushedOverlay(PlayOverlayFrame.AudioStream, PlayOverlayAction.SOUND)
 
     private fun openMoveScreenOverlay() {
         if (!isMoonlightSession && ::multiStreamController.isInitialized) {
