@@ -22,7 +22,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.tinkernorth.dish.source.store.DimTimeout
+import com.tinkernorth.dish.core.model.DimTimeout
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishSegmentTick

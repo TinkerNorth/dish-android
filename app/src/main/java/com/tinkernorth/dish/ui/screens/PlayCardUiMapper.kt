@@ -19,12 +19,12 @@ import com.tinkernorth.dish.composer.TV_PLAY_TILE_LIMIT
 import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.source.connection.SatelliteConnection
-import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
 import com.tinkernorth.dish.ui.kit.DishActionUi

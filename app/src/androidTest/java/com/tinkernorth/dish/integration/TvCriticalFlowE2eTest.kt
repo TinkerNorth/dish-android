@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
+import com.tinkernorth.dish.source.screen.viewerStatus
 import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.PlaySurfaceActivity

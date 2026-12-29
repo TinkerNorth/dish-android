@@ -15,14 +15,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
-import com.tinkernorth.dish.composer.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.composer.ServiceLife
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.runtime.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.BackgroundPlayMarker
 import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.After

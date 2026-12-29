@@ -2,6 +2,11 @@
 
 package com.tinkernorth.dish.repository
 
+import com.tinkernorth.dish.core.net.DroppedPins
+import com.tinkernorth.dish.core.net.TofuVerdict
+import com.tinkernorth.dish.core.net.Unpinned
+import com.tinkernorth.dish.core.net.sha256FingerprintHex
+import com.tinkernorth.dish.core.net.tofuVerdict
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

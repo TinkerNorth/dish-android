@@ -14,19 +14,17 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class DonateActivity : BaseGamepadHostActivity() {
-    private lateinit var binding: ActivityDonateBinding
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = setScaffoldContent(ActivityDonateBinding::inflate)
+        val binding = setScaffoldContent(ActivityDonateBinding::inflate)
         setupDishToolbar(binding.toolbar)
 
-        bindCta()
-        bindRails()
-        bindWhy()
+        bindCta(binding)
+        bindRails(binding)
+        bindWhy(binding)
     }
 
-    private fun bindCta() {
+    private fun bindCta(binding: ActivityDonateBinding) {
         binding.btnDonateCta.text =
             getString(R.string.donate_cta_recommended, getString(R.string.donate_rail_sponsors_name))
         binding.btnDonateCta.setOnClickListener {
@@ -34,7 +32,7 @@ class DonateActivity : BaseGamepadHostActivity() {
         }
     }
 
-    private fun bindRails() {
+    private fun bindRails(binding: ActivityDonateBinding) {
         bindRail(
             binding.railSponsors,
             nameRes = R.string.donate_rail_sponsors_name,
@@ -83,7 +81,7 @@ class DonateActivity : BaseGamepadHostActivity() {
         row.root.setOnClickListener { openExternalUrl(getString(urlRes), name) }
     }
 
-    private fun bindWhy() {
+    private fun bindWhy(binding: ActivityDonateBinding) {
         binding.whyHosting.donateWhyText.setText(R.string.donate_why_hosting)
         binding.whySigning.donateWhyText.setText(R.string.donate_why_signing)
         binding.whyPlay.donateWhyText.setText(R.string.donate_why_play)

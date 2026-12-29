@@ -4,7 +4,7 @@ package com.tinkernorth.dish.ui.common
 
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.core.model.TrackpadPick
 
 @StringRes
 fun trackpadPickLabelRes(pick: TrackpadPick): Int =

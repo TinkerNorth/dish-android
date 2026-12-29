@@ -3,11 +3,13 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionsComposer
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.fakes.FakeConnectionDetailCopy
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
+import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.ConnectionError
@@ -56,13 +58,19 @@ class PairingContinuityTest {
         )
     private val discoveredId = satelliteConnectionIdFor(discovered)
 
+    private data class PairingHarness(
+        val dispatcher: ShellCommandDispatcher,
+        val pairing: SatellitePairingViewModel,
+    )
+
     private fun buildController(
         satellite: SatelliteConnectionManager = mockk(relaxed = true),
+        pairingPort: FakeSatellitePairingPort = FakeSatellitePairingPort(),
         connectionsUi: MutableStateFlow<ConnectionsUiState> = MutableStateFlow(ConnectionsUiState.Empty),
-    ): MainShellController {
-        val deps =
-            MainShellDeps(
-                context = mockk<Context>(relaxed = true),
+    ): PairingHarness {
+        val pairingVm = SatellitePairingViewModel(pairingPort)
+        val dispatcher =
+            ShellCommandDispatcher(
                 viewModels =
                     MainShellViewModels(
                         main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
@@ -72,34 +80,41 @@ class PairingContinuityTest {
                         binding = mockk<ConfigureBindingsViewModel>(relaxed = true),
                         btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
                     ),
-                satellite = satellite,
-                moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
-                btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
-                hub = mockk<ConnectionCoordinator>(relaxed = true),
-                notifications = mockk<DishNotifications>(relaxed = true),
-                nav = mockk<DishNavigator>(relaxed = true),
+                sessionVms =
+                    MainShellSessionViewModels(
+                        nav = MainShellNavigationViewModel(SavedStateHandle()),
+                        pairing = pairingVm,
+                    ),
+                hostServices =
+                    ShellHostServices(
+                        satellite = satellite,
+                        moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
+                        btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
+                        hub = mockk<ConnectionCoordinator>(relaxed = true),
+                        notifications = mockk<DishNotifications>(relaxed = true),
+                        nav = mockk<DishNavigator>(relaxed = true),
+                    ),
+                hooks = mockk<MainShellActivityHooks>(relaxed = true),
+                platform = FakeShellPlatformBridge(),
             )
-        return MainShellController(
-            deps = deps,
-            navViewModel = MainShellNavigationViewModel(SavedStateHandle()),
-            hooks = mockk<MainShellActivityHooks>(relaxed = true),
-        )
+        return PairingHarness(dispatcher, pairingVm)
     }
 
     @Test
     fun `tapping Pair on a discovered PC opens pairing directly without redundant connect round-trip`() {
         val satellite = mockk<SatelliteConnectionManager>(relaxed = true)
+        val pairingPort = FakeSatellitePairingPort()
         val ui = ConnectionsUiState.Empty.copy(satelliteRows = listOf(SatelliteRow.Discovered(discovered)))
-        val controller = buildController(satellite = satellite, connectionsUi = MutableStateFlow(ui))
+        val harness = buildController(satellite = satellite, pairingPort = pairingPort, connectionsUi = MutableStateFlow(ui))
 
-        controller.handle(ShellIntent.ConnectionPrimary(discoveredId))
+        harness.dispatcher.handle(ShellIntent.ConnectionPrimary(discoveredId))
 
-        val active = controller.state.value.activePairing
+        val active = harness.pairing.activePairing.value
         assertEquals(discovered, active?.server)
         assertEquals(4, active?.clientPin?.length)
         assertTrue(active?.awaitingApproval == true)
         verify(exactly = 0) { satellite.connect(any(), any()) }
-        verify(exactly = 1) { satellite.requestApproval(discovered, active!!.clientPin) }
+        assertEquals(listOf(discovered to active!!.clientPin), pairingPort.requestApprovalCalls)
     }
 
     private fun buildComposer(
@@ -133,7 +148,7 @@ class PairingContinuityTest {
                 every { satelliteSharedKey(discoveredId) } answers { keyProvider() }
             }
         return ConnectionsComposer(
-            context = mockk(relaxed = true),
+            copy = FakeConnectionDetailCopy(),
             satellite = satellite,
             bt = bt,
             moonlight = moonlight,
@@ -230,21 +245,17 @@ class PairingContinuityTest {
     @Test
     fun `retryPairingApproval mints a fresh distinct 4-digit code`() {
         assertNotEquals("4242", nextDistinctPairingPin("4242") { "4242" })
-        val satellite = mockk<SatelliteConnectionManager>(relaxed = true)
-        val controller = buildController(satellite = satellite)
-        controller.openPairing(discovered)
-        val firstPin =
-            controller.state.value.activePairing!!
-                .clientPin
+        val pairingPort = FakeSatellitePairingPort()
+        val pairing = SatellitePairingViewModel(pairingPort)
+        pairing.openPairing(discovered)
+        val firstPin = pairing.activePairing.value!!.clientPin
 
-        controller.retryPairingApproval()
-        val secondPin =
-            controller.state.value.activePairing!!
-                .clientPin
+        pairing.retryApproval()
+        val secondPin = pairing.activePairing.value!!.clientPin
 
         assertNotEquals("retry must mint a brand-new 4-digit PIN", firstPin, secondPin)
         assertEquals(4, secondPin.length)
-        verify(exactly = 1) { satellite.requestApproval(discovered, secondPin) }
+        assertEquals(discovered to secondPin, pairingPort.requestApprovalCalls.last())
     }
 
     @Test

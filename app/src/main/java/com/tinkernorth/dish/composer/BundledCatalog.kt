@@ -2,6 +2,10 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE_EDGE
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_SWITCHPRO
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
 

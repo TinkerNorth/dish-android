@@ -3,15 +3,15 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import com.tinkernorth.dish.core.model.DecoderFacts
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.MoonlightHostFacts
+import com.tinkernorth.dish.core.model.PanelFacts
 import com.tinkernorth.dish.core.model.STREAM_REFRESH_AUTO_HZ
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
-import com.tinkernorth.dish.source.screen.DecoderFacts
-import com.tinkernorth.dish.source.screen.PanelFacts
-import com.tinkernorth.dish.source.store.MoonlightHostFacts
 import com.tinkernorth.dish.ui.kit.DishList
 import java.util.Locale
 

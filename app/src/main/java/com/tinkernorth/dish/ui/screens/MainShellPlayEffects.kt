@@ -5,17 +5,20 @@ package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
 import com.tinkernorth.dish.composer.LinkState
-import com.tinkernorth.dish.composer.PlayLayer
+import com.tinkernorth.dish.composer.activeLocalEndingFor
 import com.tinkernorth.dish.composer.shouldShowPlayCardFor
 import com.tinkernorth.dish.core.model.CastTarget
+import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
+import com.tinkernorth.dish.core.model.RememberedScreenApp
+import com.tinkernorth.dish.core.model.RememberedScreenApps
+import com.tinkernorth.dish.core.model.ViewerStatus
+import com.tinkernorth.dish.core.model.toScreenApp
 import com.tinkernorth.dish.core.net.ScreenAnswer
-import com.tinkernorth.dish.repository.RememberedScreenApp
-import com.tinkernorth.dish.repository.RememberedScreenApps
 import com.tinkernorth.dish.repository.RememberedScreenGrant
-import com.tinkernorth.dish.repository.toScreenApp
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.castTargets
+import com.tinkernorth.dish.source.screen.viewerStatus
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.SatelliteRow
@@ -27,26 +30,27 @@ import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.holdsPairing
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
 internal suspend fun reconcilePendingPlaysStream(
     sources: MainShellComposeSources,
-    playSession: PlaySessionCoordinator,
-    screenController: ScreenController,
+    playSheets: PlaySheetsViewModel,
 ) {
+    val screenController = sources.screenServices?.screenController ?: return
     combine(
         sources.viewModels.connections.ui,
         screenController.screens.state,
         sources.hostFeatures.state,
         ::Triple,
     ).collect { (connUi, screens, features) ->
-        reconcilePendingPlaysSnapshot(sources.controller, playSession, connUi, screens, features)
+        reconcilePendingPlaysSnapshot(sources.dispatcher, playSheets, connUi, screens, features)
     }
 }
 
 private fun reconcilePendingPlaysSnapshot(
-    controller: MainShellController,
-    playSession: PlaySessionCoordinator,
+    dispatcher: ShellCommandDispatcher,
+    playSheets: PlaySheetsViewModel,
     connUi: ConnectionsUiState,
     screens: Map<String, PcScreen>,
     features: Map<String, HostFeatureSet>,
@@ -55,23 +59,34 @@ private fun reconcilePendingPlaysSnapshot(
         connUi.satelliteRows
             .filterIsInstance<SatelliteRow.Known>()
             .associate { it.summary.id to playCardLinkStateFor(it) }
-    playSession.reconcilePendingPlays(
+    playSheets.reconcilePendingPlays(
         linkStates = linkStates,
         screens = screens,
         hostFeatures = features,
-        bindContextFor = { id -> controller.buildPlayAutoBindContext(id, connUi) },
+        bindContextFor = { id -> dispatcher.buildPlayAutoBindContext(id, connUi) },
     )
 }
 
 internal suspend fun collectCastTargets(
-    screenController: ScreenController,
+    sources: MainShellComposeSources,
     connectionId: String,
     onResult: (List<CastTarget>?) -> Unit,
 ) {
+    val screenController = sources.screenServices?.screenController ?: return
     screenController.castTargets(connectionId).collect { answer ->
         onResult((answer as? ScreenAnswer.Ok)?.value?.targets)
     }
 }
+
+internal fun viewerStatusFor(
+    sources: MainShellComposeSources,
+    connectionId: String,
+): ViewerStatus? = sources.screenServices?.screenController?.viewerStatus(connectionId)
+
+internal fun castTargetsFlowFor(
+    sources: MainShellComposeSources,
+    connectionId: String,
+): Flow<ScreenAnswer<CastTargets>>? = sources.screenServices?.screenController?.castTargets(connectionId)
 
 internal fun homeScreenUiFor(
     playCards: DishList<DishPlayCardUi>,
@@ -102,7 +117,6 @@ internal fun buildHomePlayCards(
     rememberedGrants: Map<String, RememberedScreenGrant>,
     rememberedApps: Map<String, RememberedScreenApps>,
     playSessionState: PlaySessionUiState,
-    playSession: PlaySessionCoordinator?,
     isTelevision: Boolean = false,
 ): DishList<DishPlayCardUi> {
     val satRows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>()
@@ -129,7 +143,7 @@ internal fun buildHomePlayCards(
                 screen = screen,
                 hostFeatures = hostFeatures[id],
                 rememberedApps = rememberedApps[id]?.apps?.map(RememberedScreenApp::toScreenApp).orEmpty(),
-                localPictureEnding = playSession?.activeLocalEndingFor(id),
+                localPictureEnding = activeLocalEndingFor(playSessionState.localEndings, id),
                 pendingTilePlay = id in playSessionState.pendingPlays,
                 isTelevision = isTelevision,
             )
@@ -144,33 +158,4 @@ internal fun buildHomePlayCards(
             )
         }
     return (satCards + moonCards).toDishList()
-}
-
-internal fun MainShellController.isShowingPictureHere(connectionId: String): Boolean =
-    screenController
-        ?.screens
-        ?.screenOf(connectionId)
-        ?.viewing
-        ?.picture != null
-
-internal fun MainShellController.openGamepadOrPlaySurface(
-    connectionId: String,
-    slotId: String,
-) {
-    if (isShowingPictureHere(connectionId)) {
-        deps.nav.toPlaySurface(connectionId = connectionId, initialLayer = PlayLayer.GAMEPAD)
-    } else {
-        deps.nav.toGamepad(connectionId = connectionId, skin = deps.mainViewModel.gamepadSkinFor(slotId))
-    }
-}
-
-internal fun MainShellController.openTouchpadOrPlaySurface(
-    connectionId: String,
-    slotId: String,
-) {
-    if (isShowingPictureHere(connectionId)) {
-        deps.nav.toPlaySurface(connectionId = connectionId, initialLayer = PlayLayer.TOUCHPAD)
-    } else {
-        deps.nav.toTouchpad(connectionId = connectionId, slotId = slotId)
-    }
 }

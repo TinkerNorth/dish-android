@@ -30,8 +30,12 @@ class MoonlightPairing(
     private val clientChallenge: ByteArray = randomBytes(BLOCK_LEN)
     private val clientSecret: ByteArray = randomBytes(BLOCK_LEN)
 
-    private lateinit var serverCertPem: String
-    private lateinit var serverCertSignature: ByteArray
+    private data class VerifiedServerCert(
+        val pem: String,
+        val signature: ByteArray,
+    )
+
+    private var serverCert: VerifiedServerCert? = null
     private var serverChallenge: ByteArray = ByteArray(0)
 
     /** Phase 1: send salt + client cert. `pin` is shown to the user separately. */
@@ -47,8 +51,7 @@ class MoonlightPairing(
 
     /** Phase 1 response: the host's plaincert (server cert PEM). */
     fun onPhase1(serverCertPem: String) {
-        this.serverCertPem = serverCertPem
-        serverCertSignature = signatureOf(serverCertPem)
+        serverCert = VerifiedServerCert(pem = serverCertPem, signature = signatureOf(serverCertPem))
     }
 
     /** Phase 2: send the client challenge (AES-ECB encrypted). */
@@ -91,13 +94,14 @@ class MoonlightPairing(
      * secret must be RSA-signed by the server cert.
      */
     fun onPhase3(pairingSecretHex: String): Boolean {
+        val cert = serverCert ?: return false
         val secret = hexToBytes(pairingSecretHex)
         if (secret.size < BLOCK_LEN + MIN_SIGNATURE_LEN) return false
         val serverSecret = secret.copyOfRange(0, BLOCK_LEN)
         val serverSignature = secret.copyOfRange(BLOCK_LEN, secret.size)
-        val expectedHash = sha256(clientChallenge, serverCertSignature, serverSecret)
+        val expectedHash = sha256(clientChallenge, cert.signature, serverSecret)
         if (!constantTimeEquals(expectedHash, serverResponseHash)) return false
-        val serverPublicKey = publicKeyOf(serverCertPem)
+        val serverPublicKey = publicKeyOf(cert.pem)
         return verifyRsaSha256(serverPublicKey, serverSecret, serverSignature)
     }
 

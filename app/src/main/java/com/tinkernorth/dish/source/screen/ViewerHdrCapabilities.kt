@@ -3,6 +3,9 @@
 
 package com.tinkernorth.dish.source.screen
 
+import com.tinkernorth.dish.core.model.PanelFacts
+import com.tinkernorth.dish.core.model.PanelHdrFormat
+import com.tinkernorth.dish.core.model.ProbedDisplayMode
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -20,26 +23,6 @@ internal const val PROFILE_AV1_MAIN10_HDR10 = 4096
 internal const val PROFILE_AV1_MAIN10_HDR10_PLUS = 8192
 internal const val MIME_VIDEO_HEVC = "video/hevc"
 internal const val MIME_VIDEO_AV1 = "video/av01"
-
-enum class PanelHdrFormat {
-    HDR10,
-    HLG,
-    DOLBY_VISION,
-    HDR10_PLUS,
-}
-
-data class ProbedDisplayMode(
-    val modeId: Int,
-    val width: Int,
-    val height: Int,
-    val refreshHz: Float,
-    val hdrFormats: Set<PanelHdrFormat> = emptySet(),
-) {
-    val pixelArea: Long get() = width.toLong() * height.toLong()
-    val wideWidth: Int get() = maxOf(width, height)
-    val wideHeight: Int get() = minOf(width, height)
-    val supportsHdr10: Boolean get() = PanelHdrFormat.HDR10 in hdrFormats || PanelHdrFormat.HDR10_PLUS in hdrFormats
-}
 
 /** Formats a live Auto display probe readout (D-103), e.g. `3840×2160 · 120 Hz · HDR10`. */
 fun formatPanelAutoSummary(

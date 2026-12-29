@@ -28,7 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.input.GamepadProfile
-import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
+import com.tinkernorth.dish.core.model.ScannedBluetoothDevice
 import com.tinkernorth.dish.ui.connections.BluetoothHostGate
 import com.tinkernorth.dish.ui.connections.BluetoothHostRecoveryAction
 import com.tinkernorth.dish.ui.connections.BluetoothHostSheetActions
@@ -386,7 +386,7 @@ private fun HostDiscoveryFooter(
 
 @Composable
 private fun BluetoothDeviceRow(
-    device: BluetoothDeviceScanner.Device,
+    device: ScannedBluetoothDevice,
     onClick: () -> Unit,
 ) {
     val colors = DishTheme.colors

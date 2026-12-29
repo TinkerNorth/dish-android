@@ -11,9 +11,8 @@ import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.NativeDishTvMatch
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishStatusUi
@@ -31,7 +30,6 @@ internal data class PcScreenAndSoundInput(
     val searchingTvs: Boolean,
     val castTargets: List<CastTarget>,
     val removedCastTargetIds: Set<String>,
-    val viewerStatus: ViewerStatus?,
     val scrollToScreenAndSoundToken: Int = 0,
     val isTelevision: Boolean = false,
 )

@@ -61,7 +61,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
         val strip: ScrollStripView?,
     )
 
-    private lateinit var views: MouseViews
+    private var views: MouseViews? = null
 
     // Main-thread write per frame / resend-thread read per tick, with nothing allocated on either.
     private val reportLatch = MouseReportLatch()
@@ -84,7 +84,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     private var optionsMenu: Menu? = null
     private var currentSummary: ConnectionSummary? = null
 
-    override fun rootView(): View = views.root
+    override fun rootView(): View = checkNotNull(views).root
 
     override val resendIntervalNs: Long = BaseInputOverlayActivity.RESEND_INTERVAL_NS_DEFAULT
 
@@ -117,21 +117,22 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
         val extended =
             hub.summary(hostId)?.kind == ConnectionKind.MOONLIGHT ||
                 hostFeaturesStore.featuresFor(hostId)?.extendedMouse == true
-        views = inflateFor(extended)
-        setContentView(views.root)
+        val bound = inflateFor(extended)
+        views = bound
+        setContentView(bound.root)
         installBaseScaffolding()
 
-        setupDishToolbar(views.toolbar)
-        views.toolbar.setTitle(R.string.overlay_title_mouse)
+        setupDishToolbar(bound.toolbar)
+        bound.toolbar.setTitle(R.string.overlay_title_mouse)
         installRateReadout(
             slotId = slotId,
             motionOn = null,
-        ) { views.toolbar.subtitle = it }
+        ) { bound.toolbar.subtitle = it }
 
-        wireMouseButtons()
-        wireMovePad()
+        wireMouseButtons(bound)
+        wireMovePad(bound)
         installAdaptiveOverlaySplit(
-            surfaceRoot = views.surfaceRoot,
+            surfaceRoot = bound.surfaceRoot,
             controlsId = R.id.mouseButtons,
             padId = R.id.mouseMovePad,
             onModeChanged = ::applyMouseButtonOrientation,
@@ -139,10 +140,16 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
         observePointerRefused()
     }
 
+    override fun onDestroy() {
+        views = null
+        super.onDestroy()
+    }
+
     private fun applyMouseButtonOrientation(upright: Boolean) {
-        val right = views.right ?: return
-        val strip = views.strip ?: return
-        updateExtendedMouseButtonsLayout(views.buttons, views.left, strip, right, upright)
+        val bound = views ?: return
+        val right = bound.right ?: return
+        val strip = bound.strip ?: return
+        updateExtendedMouseButtonsLayout(bound.buttons, bound.left, strip, right, upright)
     }
 
     private fun observePointerRefused() {
@@ -151,7 +158,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
 
     private fun renderPointerRefused(refusedHandles: Set<Int>) {
         val handle = satellite.get(connectionId)?.handle ?: -1
-        views.uipiBanner.isVisible = handle > 0 && handle in refusedHandles
+        views?.uipiBanner?.isVisible = handle > 0 && handle in refusedHandles
     }
 
     private inner class MovePadListener : TouchpadSurfaceView.Listener {
@@ -174,18 +181,18 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
         report(latestFingers(), scrollNotches = notches)
     }
 
-    private fun wireMouseButtons() {
-        views.left.onHeldChanged = ::setLeftHeld
-        views.right?.onHeldChanged = ::setRightHeld
-        views.strip?.onScroll = ::scrollBy
-        views.strip?.onMiddleTap = ::pulseMiddleClick
+    private fun wireMouseButtons(bound: MouseViews) {
+        bound.left.onHeldChanged = ::setLeftHeld
+        bound.right?.onHeldChanged = ::setRightHeld
+        bound.strip?.onScroll = ::scrollBy
+        bound.strip?.onMiddleTap = ::pulseMiddleClick
     }
 
-    private fun wireMovePad() {
-        views.movePad.clickWhenTouched = false
-        views.movePad.label = getString(R.string.touchpad_pad_move_label)
-        views.movePad.hint = getString(R.string.touchpad_pad_move_hint)
-        views.movePad.listener = MovePadListener()
+    private fun wireMovePad(bound: MouseViews) {
+        bound.movePad.clickWhenTouched = false
+        bound.movePad.label = getString(R.string.touchpad_pad_move_label)
+        bound.movePad.hint = getString(R.string.touchpad_pad_move_hint)
+        bound.movePad.listener = MovePadListener()
     }
 
     private fun inflateFor(extended: Boolean): MouseViews =
@@ -225,7 +232,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     }
 
     override fun onStop() {
-        views.root.removeCallbacks(releaseMiddleClickRunnable)
+        views?.root?.removeCallbacks(releaseMiddleClickRunnable)
         middleHeld = false
         super.onStop()
         mouseSurfaceStore.setOpen(mouseSurfaceKey(), false)
@@ -245,8 +252,8 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     private fun pulseMiddleClick() {
         middleHeld = true
         report(latestFingers())
-        views.root.removeCallbacks(releaseMiddleClickRunnable)
-        views.root.postDelayed(releaseMiddleClickRunnable, MIDDLE_CLICK_PULSE_MS)
+        views?.root?.removeCallbacks(releaseMiddleClickRunnable)
+        views?.root?.postDelayed(releaseMiddleClickRunnable, MIDDLE_CLICK_PULSE_MS)
     }
 
     private fun releaseMiddleClick() {

@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.ThemeMode
 import com.tinkernorth.dish.core.model.capabilitySetOf
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.controllerdb.ControllerDbStatus
@@ -24,7 +25,6 @@ import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.NotificationAskStore
-import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.system.tileSupportFor

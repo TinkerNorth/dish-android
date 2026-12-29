@@ -2,6 +2,11 @@
 
 package com.tinkernorth.dish.repository
 
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODES
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_DS4
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_MOUSE
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_OFF
+import com.tinkernorth.dish.core.model.isValidTouchpadMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

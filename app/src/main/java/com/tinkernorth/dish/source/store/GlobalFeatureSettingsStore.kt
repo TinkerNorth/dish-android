@@ -5,38 +5,13 @@ package com.tinkernorth.dish.source.store
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.runtime.Immutable
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.GlobalFeatureSettings
+import com.tinkernorth.dish.core.model.GlobalLightBarMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-
-@Immutable
-enum class GlobalLightBarMode(
-    val wireKey: String,
-) {
-    FOLLOW_GAME("follow_game"),
-    OFF("off"),
-}
-
-@Immutable
-data class GlobalFeatureSettings(
-    val motionEnabled: Boolean = true,
-    val rumbleEnabled: Boolean = true,
-    val touchpadEnabled: Boolean = true,
-    val lightBarMode: GlobalLightBarMode = GlobalLightBarMode.FOLLOW_GAME,
-) {
-    fun effectiveMotion(perController: Boolean): Boolean = motionEnabled && perController
-
-    fun effectiveRumble(perController: Boolean): Boolean = rumbleEnabled && perController
-
-    fun effectiveTouchpad(perController: Boolean): Boolean = touchpadEnabled && perController
-
-    fun effectiveLightBar(perController: Boolean): Boolean = lightBarFollowsGame && perController
-
-    val lightBarFollowsGame: Boolean get() = lightBarMode == GlobalLightBarMode.FOLLOW_GAME
-}
 
 /**
  * The four global forwarded-feature switches (D-4, D-72).

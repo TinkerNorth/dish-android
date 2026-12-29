@@ -7,8 +7,8 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.util.Log
-import com.tinkernorth.dish.source.store.UsbDefaultPath
-import com.tinkernorth.dish.source.store.UsbInputPreferences
+import com.tinkernorth.dish.core.model.UsbDefaultPath
+import com.tinkernorth.dish.core.model.UsbInputPreferences
 
 // An explicit stored pick always wins; absent one, auto-Direct only when Settings allow Direct +
 // auto-claim and the model is a verified fast-lane pad that has not just failed to claim.

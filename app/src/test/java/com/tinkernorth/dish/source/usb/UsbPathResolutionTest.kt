@@ -2,8 +2,8 @@
 
 package com.tinkernorth.dish.source.usb
 
-import com.tinkernorth.dish.source.store.UsbDefaultPath
-import com.tinkernorth.dish.source.store.UsbInputPreferences
+import com.tinkernorth.dish.core.model.UsbDefaultPath
+import com.tinkernorth.dish.core.model.UsbInputPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

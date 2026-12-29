@@ -855,7 +855,6 @@ abstract class VerifyComposeMetricsTask : DefaultTask() {
                 funcFqn == "com.tinkernorth.dish.ui.kit.DishSegmentedChoice" && paramType == "T"
             funcFqn.startsWith("com.tinkernorth.dish.ui.screens.") ->
                 paramType.endsWith("ViewModel") ||
-                    paramType == "MainShellController" ||
                     paramType == "ContextStringLookup"
             else -> paramType.endsWith("ViewModel") || paramType in ACTIVITY_BRIDGE_PARAM_TYPES
         }
@@ -866,8 +865,6 @@ abstract class VerifyComposeMetricsTask : DefaultTask() {
     ): Int {
         val allowedNonStableClasses =
             setOf(
-                "com.tinkernorth.dish.ui.screens.MainShellController",
-                "com.tinkernorth.dish.ui.screens.MainShellDeps",
                 "com.tinkernorth.dish.ui.screens.SettingsStores",
                 "com.tinkernorth.dish.ui.screens.SettingsPlatformServices",
                 "com.tinkernorth.dish.ui.kit.DishWrapRowLayoutPlan",
@@ -924,6 +921,7 @@ abstract class VerifyComposeMetricsTask : DefaultTask() {
         val CLASS_TARGET_PREFIXES =
             listOf(
                 "com.tinkernorth.dish.ui.kit.",
+                "com.tinkernorth.dish.ui.main.overlay.",
                 "com.tinkernorth.dish.ui.screens.",
                 "com.tinkernorth.dish.ui.theme.",
             )

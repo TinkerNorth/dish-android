@@ -9,11 +9,11 @@ import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.LoopbackSatellite
 import com.tinkernorth.dish.core.net.SatelliteHttpClient
 import com.tinkernorth.dish.core.net.loopbackCertificate
+import com.tinkernorth.dish.core.net.sha256FingerprintHex
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBtRepository
 import com.tinkernorth.dish.repository.RememberedSatellite
@@ -26,7 +26,7 @@ import com.tinkernorth.dish.repository.SatelliteCatalogRepository
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.SatelliteSharedKeyRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
-import com.tinkernorth.dish.repository.sha256FingerprintHex
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteHostRuntimeStore

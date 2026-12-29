@@ -3,10 +3,10 @@
 
 package com.tinkernorth.dish.ui.main
 
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 import org.junit.Assert.assertEquals

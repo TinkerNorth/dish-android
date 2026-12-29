@@ -26,7 +26,7 @@ class HostInspectorViewModel
         private val sources: DiagnosticsSources,
     ) : ViewModel() {
         val connectionId: String = savedState.get<String>(EXTRA_CONNECTION_ID).orEmpty()
-        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope, sources.defaultDispatcher)
 
         val ui: StateFlow<HostInspectorUiState> =
             sources.world

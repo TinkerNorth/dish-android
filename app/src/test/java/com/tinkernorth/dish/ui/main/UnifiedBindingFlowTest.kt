@@ -6,8 +6,6 @@ package com.tinkernorth.dish.ui.main
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -17,9 +15,13 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.controllerdb.ActiveControllerDb
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
+import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
@@ -53,12 +55,14 @@ import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.MainShellActivityHooks
-import com.tinkernorth.dish.ui.screens.MainShellController
-import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
+import com.tinkernorth.dish.ui.screens.MainShellSessionViewModels
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
 import com.tinkernorth.dish.ui.screens.PcBoundControllerUi
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
+import com.tinkernorth.dish.ui.screens.SatellitePairingViewModel
+import com.tinkernorth.dish.ui.screens.ShellCommandDispatcher
+import com.tinkernorth.dish.ui.screens.ShellHostServices
 import com.tinkernorth.dish.ui.screens.ShellIntent
 import com.tinkernorth.dish.ui.screens.buildEditBindingUi
 import com.tinkernorth.dish.ui.screens.featureMatrixChips
@@ -414,27 +418,14 @@ class UnifiedBindingFlowTest {
             mockk(relaxed = true) {
                 every { ui } returns MutableStateFlow(ConfigUiState())
             }
-        val deps =
-            MainShellDeps(
-                context = context,
-                viewModels =
-                    MainShellViewModels(
-                        main = mainVm,
-                        connections = connVm,
-                        detail = detailVm,
-                        settings = mockk<DishSettingsViewModel>(relaxed = true),
-                        binding = bindingVm,
-                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
-                    ),
-                satellite = mockk(relaxed = true),
-                moonlight = mockk(relaxed = true),
-                btRegistry = mockk(relaxed = true),
-                hub = hub,
-                notifications = mockk<DishNotifications>(relaxed = true),
+        val controller =
+            buildTestDispatcher(
+                mainVm = mainVm,
+                connVm = connVm,
+                detailVm = detailVm,
+                bindingVm = bindingVm,
                 nav = nav,
             )
-        val navVm = MainShellNavigationViewModel(SavedStateHandle())
-        val controller = MainShellController(deps, navVm, mockk<MainShellActivityHooks>(relaxed = true))
 
         controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
 
@@ -473,30 +464,7 @@ class UnifiedBindingFlowTest {
                 every { devices } returns MutableStateFlow(mapOf(FRAMEWORK_ID to frameworkPad))
                 every { identityFor(any()) } returns identityForDevice(FRAMEWORK_ID.toString(), frameworkPad)
             }
-        val deps =
-            MainShellDeps(
-                context = context,
-                viewModels =
-                    MainShellViewModels(
-                        main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
-                        connections =
-                            mockk<ConnectionsViewModel>(relaxed = true) {
-                                every { ui } returns
-                                    MutableStateFlow(ConnectionsUiState.Empty)
-                            },
-                        detail = detailVm,
-                        settings = mockk<DishSettingsViewModel>(relaxed = true),
-                        binding = bindingVm,
-                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
-                    ),
-                satellite = mockk(relaxed = true),
-                moonlight = mockk(relaxed = true),
-                btRegistry = mockk(relaxed = true),
-                hub = hub,
-                notifications = mockk<DishNotifications>(relaxed = true),
-                nav = mockk(relaxed = true),
-            )
-        val controller = MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+        val controller = buildTestDispatcher(detailVm = detailVm, bindingVm = bindingVm)
         controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
         controller.handle(ShellIntent.SelectPlace(DishPlace.HOME))
         assertEquals(DishPlace.HOME, controller.state.value.place)
@@ -678,26 +646,7 @@ class UnifiedBindingFlowTest {
         val mainVm: MainViewModel = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) }
         val connVm: ConnectionsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) }
         val bindingVm: ConfigureBindingsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConfigUiState()) }
-        val deps =
-            MainShellDeps(
-                context = context,
-                viewModels =
-                    MainShellViewModels(
-                        main = mainVm,
-                        connections = connVm,
-                        detail = detailVm,
-                        settings = mockk<DishSettingsViewModel>(relaxed = true),
-                        binding = bindingVm,
-                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
-                    ),
-                satellite = mockk(relaxed = true),
-                moonlight = mockk(relaxed = true),
-                btRegistry = mockk(relaxed = true),
-                hub = hub,
-                notifications = mockk<DishNotifications>(relaxed = true),
-                nav = mockk(relaxed = true),
-            )
-        val controller = MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+        val controller = buildTestDispatcher(mainVm = mainVm, connVm = connVm, detailVm = detailVm, bindingVm = bindingVm)
         controller.handle(ShellIntent.SelectPlace(DishPlace.CONNECTIONS))
         controller.handle(ShellIntent.PcDetail(HOST_A, PcDetailIntent.OpenController("12")))
 
@@ -929,26 +878,7 @@ class UnifiedBindingFlowTest {
                 every { identityFor(FRAMEWORK_ID.toString()) } returns identityForDevice(FRAMEWORK_ID.toString(), btPad)
             }
         val bindingVm: ConfigureBindingsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConfigUiState()) }
-        val deps =
-            MainShellDeps(
-                context = context,
-                viewModels =
-                    MainShellViewModels(
-                        main = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
-                        connections = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
-                        detail = detailVm,
-                        settings = mockk(relaxed = true),
-                        binding = bindingVm,
-                        btPairing = mockk(relaxed = true),
-                    ),
-                satellite = mockk(relaxed = true),
-                moonlight = mockk(relaxed = true),
-                btRegistry = mockk(relaxed = true),
-                hub = hub,
-                notifications = mockk(relaxed = true),
-                nav = mockk(relaxed = true),
-            )
-        val controller = MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+        val controller = buildTestDispatcher(detailVm = detailVm, bindingVm = bindingVm)
         controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
         assertEquals(
             Transport.Bluetooth,
@@ -989,26 +919,7 @@ class UnifiedBindingFlowTest {
                     identityForDevice(FRAMEWORK_ID.toString(), btPad, hasInlineUsbTwin = true)
             }
         val bindingVm: ConfigureBindingsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConfigUiState()) }
-        val deps =
-            MainShellDeps(
-                context = context,
-                viewModels =
-                    MainShellViewModels(
-                        main = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
-                        connections = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
-                        detail = detailVm,
-                        settings = mockk(relaxed = true),
-                        binding = bindingVm,
-                        btPairing = mockk(relaxed = true),
-                    ),
-                satellite = mockk(relaxed = true),
-                moonlight = mockk(relaxed = true),
-                btRegistry = mockk(relaxed = true),
-                hub = hub,
-                notifications = mockk(relaxed = true),
-                nav = mockk(relaxed = true),
-            )
-        val controller = MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+        val controller = buildTestDispatcher(detailVm = detailVm, bindingVm = bindingVm)
         controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
 
         // Direct claim replaces BT-classified framework pad with synthetic USB pad.
@@ -1402,7 +1313,42 @@ class UnifiedBindingFlowTest {
             assertFalse(vm.ui.value.isDirty)
         }
 
-    private fun buildRealMainShellController(): MainShellController {
+    private fun buildTestDispatcher(
+        mainVm: MainViewModel = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
+        connVm: ConnectionsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
+        detailVm: ControllerDetailViewModel,
+        bindingVm: ConfigureBindingsViewModel,
+        nav: DishNavigator = mockk(relaxed = true),
+    ): ShellCommandDispatcher =
+        ShellCommandDispatcher(
+            viewModels =
+                MainShellViewModels(
+                    main = mainVm,
+                    connections = connVm,
+                    detail = detailVm,
+                    settings = mockk<DishSettingsViewModel>(relaxed = true),
+                    binding = bindingVm,
+                    btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
+                ),
+            sessionVms =
+                MainShellSessionViewModels(
+                    nav = MainShellNavigationViewModel(SavedStateHandle()),
+                    pairing = SatellitePairingViewModel(FakeSatellitePairingPort()),
+                ),
+            hostServices =
+                ShellHostServices(
+                    satellite = mockk(relaxed = true),
+                    moonlight = mockk(relaxed = true),
+                    btRegistry = mockk(relaxed = true),
+                    hub = hub,
+                    notifications = mockk<DishNotifications>(relaxed = true),
+                    nav = nav,
+                ),
+            hooks = mockk<MainShellActivityHooks>(relaxed = true),
+            platform = FakeShellPlatformBridge(),
+        )
+
+    private fun buildRealMainShellController(): ShellCommandDispatcher {
         val pads = PhysicalPadSources(registry, native, usb, mockk(relaxed = true), mockk(relaxed = true), controllerDbFlow)
         val detailVm =
             ControllerDetailViewModel(
@@ -1422,26 +1368,7 @@ class UnifiedBindingFlowTest {
                 capabilityComposer = capabilityComposer,
                 micPermission = mockk(relaxed = true),
             )
-        val deps =
-            MainShellDeps(
-                context = context,
-                viewModels =
-                    MainShellViewModels(
-                        main = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
-                        connections = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
-                        detail = detailVm,
-                        settings = mockk(relaxed = true),
-                        binding = vm,
-                        btPairing = mockk(relaxed = true),
-                    ),
-                satellite = mockk(relaxed = true),
-                moonlight = mockk(relaxed = true),
-                btRegistry = mockk(relaxed = true),
-                hub = hub,
-                notifications = mockk(relaxed = true),
-                nav = mockk(relaxed = true),
-            )
-        return MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+        return buildTestDispatcher(detailVm = detailVm, bindingVm = vm)
     }
 
     private companion object {

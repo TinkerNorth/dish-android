@@ -8,33 +8,29 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.effectiveTrackpadPick
 import com.tinkernorth.dish.composer.trackpadPickChoices
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.GlobalFeatureSettings
+import com.tinkernorth.dish.core.model.RemapButton
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.StickDeadzones
+import com.tinkernorth.dish.core.model.TrackpadPick
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
-import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.ButtonRemapStore
 import com.tinkernorth.dish.source.store.ControllerDeadzoneStore
-import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.LastPadSkinStore
-import com.tinkernorth.dish.source.store.LightBarEnabledStore
-import com.tinkernorth.dish.source.store.MicEnabledStore
-import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.PadSkinPreferenceStore
 import com.tinkernorth.dish.source.store.PadTitleBarStore
-import com.tinkernorth.dish.source.store.RemapButton
-import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.store.SpeakerEnabledStore
-import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
@@ -55,7 +51,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
-import javax.inject.Singleton
 
 data class UnboundUndoToken(
     val slotId: String,
@@ -64,7 +59,6 @@ data class UnboundUndoToken(
 )
 
 @Stable
-@Singleton
 class OnScreenPadStores
     @Inject
     constructor(
@@ -126,36 +120,6 @@ class ControllerDetailViewModel
             get() = onScreenPad?.titleBar?.state ?: fallbackTitleBarState
         val micPermissionGranted: StateFlow<Boolean> get() = micPermission.state
         val devices: StateFlow<Map<Int, PhysicalGamepadRegistry.Device>> get() = pads.registry.devices
-
-        /** Slot-scoped deadzone projection so detail leaves ignore edits to other slots. */
-        fun deadzoneFor(slotId: String): Flow<StickDeadzones> =
-            deadzones.state
-                .map { it[slotId] ?: StickDeadzones() }
-                .distinctUntilChanged()
-
-        /** Slot-scoped motion toggle projection. */
-        fun motionFor(slotId: String): Flow<Boolean> =
-            toggles.motion.state
-                .map { it[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
-
-        /** Slot-scoped rumble toggle projection. */
-        fun rumbleFor(slotId: String): Flow<Boolean> =
-            toggles.rumble.state
-                .map { it[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
-
-        /** Slot-scoped per-controller light bar follow-game projection. */
-        fun lightBarFor(slotId: String): Flow<Boolean> =
-            toggles.lightBar.state
-                .map { it[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
-
-        /** Slot-scoped microphone toggle projection. */
-        fun micFor(slotId: String): Flow<Boolean> =
-            toggles.mic.state
-                .map { it[slotId] ?: MicEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
 
         /** Slot-scoped speaker toggle projection. */
         fun speakerFor(slotId: String): Flow<Boolean> =

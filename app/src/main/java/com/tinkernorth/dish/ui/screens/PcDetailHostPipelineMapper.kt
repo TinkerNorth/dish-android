@@ -11,17 +11,15 @@ import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.HostSoundStrategy
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.StreamHdrProfile
-import com.tinkernorth.dish.source.screen.ViewerStatus
 
 internal fun resolveHostPipeline(
     context: Context,
     hostFeatures: HostFeatureSet?,
     stream: ScreenStream?,
-    viewerStatus: ViewerStatus?,
 ): HostPipelineDisplay? {
     val pipeline = hostFeatures?.screenPipeline
     val displayPart = resolvePipelineDisplayLabel(context, stream, pipeline)
-    val hdrPart = resolvePipelineHdrLabel(context, stream, pipeline, viewerStatus)
+    val hdrPart = resolvePipelineHdrLabel(context, stream, pipeline)
     val soundSupported = hostFeatures?.sound != false
     val soundPart = if (soundSupported) resolvePipelineSoundLabel(context, stream, pipeline) else null
     val softwareEncoder = stream?.telemetry?.softwareEncoder ?: pipeline?.softwareEncoder ?: false
@@ -61,11 +59,9 @@ private fun resolvePipelineHdrLabel(
     context: Context,
     stream: ScreenStream?,
     pipeline: HostScreenPipeline?,
-    viewerStatus: ViewerStatus?,
 ): String? {
     val liveHdr =
         when {
-            viewerStatus?.hdr10Active == true -> StreamHdrProfile.HDR10
             stream?.video?.hdr != null -> stream.video.hdr
             stream?.telemetry?.hdr != null -> stream.telemetry.hdr
             else -> null

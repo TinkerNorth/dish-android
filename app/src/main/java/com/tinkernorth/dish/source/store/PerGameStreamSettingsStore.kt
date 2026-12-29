@@ -7,17 +7,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.PerGameSettingsKey
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.URLDecoder
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
-
-data class PerGameSettingsKey(
-    val hostId: String,
-    val appId: String,
-)
 
 /**
  * Tier 3 Per-Game / Per-App sparse stream override persistence keyed by `(hostId, appId)` (D-103).

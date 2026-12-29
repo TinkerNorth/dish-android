@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.source.store
 
 import com.tinkernorth.dish.composer.PlayState
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Test

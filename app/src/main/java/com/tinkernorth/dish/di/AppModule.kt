@@ -7,16 +7,15 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import androidx.lifecycle.LifecycleRegistry
-import com.tinkernorth.dish.composer.LifecycleRegistryFactory
 import com.tinkernorth.dish.core.input.GamepadProfile
+import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.repository.KeystoreSecretSealer
 import com.tinkernorth.dish.repository.SecretSealer
+import com.tinkernorth.dish.runtime.LifecycleRegistryFactory
 import com.tinkernorth.dish.source.bluetooth.AndroidHidProxyClient
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothHidSession
 import com.tinkernorth.dish.source.bluetooth.HidProxyClient
-import com.tinkernorth.dish.source.screen.NativeScreenViewers
-import com.tinkernorth.dish.source.screen.ScreenViewers
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -38,6 +37,10 @@ annotation class IoDispatcher
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class MainDispatcher
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class DefaultDispatcher
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -75,6 +78,19 @@ object AppModule {
 
     @Provides
     @Singleton
+    @DefaultDispatcher
+    fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+    @Provides
+    @Singleton
+    fun provideDishDispatchers(
+        @IoDispatcher io: CoroutineDispatcher,
+        @MainDispatcher main: CoroutineDispatcher,
+        @DefaultDispatcher default: CoroutineDispatcher,
+    ): DishDispatchers = DishDispatchers(io = io, main = main, default = default)
+
+    @Provides
+    @Singleton
     fun provideLifecycleRegistryFactory(): LifecycleRegistryFactory = LifecycleRegistryFactory(::LifecycleRegistry)
 
     @Provides
@@ -103,10 +119,6 @@ object AppModule {
     @Provides
     @Singleton
     fun provideBluetoothHidSession(factory: @JvmSuppressWildcards () -> HidProxyClient): BluetoothHidSession = BluetoothHidSession(factory)
-
-    @Provides
-    @Singleton
-    fun provideScreenViewers(viewers: NativeScreenViewers): ScreenViewers = viewers
 
     // The pad-audio route lookup the capture and playback engines depend on, bound to the real
     // registry-backed one. An interface because a device with no pad endpoints is a legitimate

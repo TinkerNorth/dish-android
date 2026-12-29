@@ -329,12 +329,6 @@
 
 
 
-    <style name="Widget.Dish.MicroLabel" parent="">
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textAppearance">@style/TextAppearance.Dish.Label.Micro</item>
-        <item name="android:textAllCaps">true</item>
-    </style>
-
     <!-- Borderless icon button in a header row: the donate heart and the settings cog are
          the same shape, and any future one should be too. -->
 

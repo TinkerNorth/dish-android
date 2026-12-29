@@ -8,8 +8,8 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.PlayState
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.audio.MicIndicatorState
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -9,25 +9,27 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.GlobalLightBarMode
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.DishProtocolCompat
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
+import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
 import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
-import com.tinkernorth.dish.source.store.GlobalLightBarMode
 import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.PadSkinPreferenceStore
 import com.tinkernorth.dish.source.usb.DirectClaimFailure
@@ -669,22 +671,26 @@ class D88FourObjectIaTest {
         val mainFlow = MutableStateFlow(hydratedMain)
         val bindingVm = mockk<ConfigureBindingsViewModel>(relaxed = true) { every { ui } returns MutableStateFlow(ConfigUiState()) }
         val controller =
-            MainShellController(
-                deps =
-                    MainShellDeps(
-                        context = context,
-                        viewModels =
-                            MainShellViewModels(
-                                main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns mainFlow },
-                                connections =
-                                    mockk<ConnectionsViewModel>(relaxed = true) {
-                                        every { ui } returns MutableStateFlow(ConnectionsUiState.Empty)
-                                    },
-                                detail = mockk<ControllerDetailViewModel>(relaxed = true),
-                                settings = mockk<DishSettingsViewModel>(relaxed = true),
-                                binding = bindingVm,
-                                btPairing = mockk(relaxed = true),
-                            ),
+            ShellCommandDispatcher(
+                viewModels =
+                    MainShellViewModels(
+                        main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns mainFlow },
+                        connections =
+                            mockk<ConnectionsViewModel>(relaxed = true) {
+                                every { ui } returns MutableStateFlow(ConnectionsUiState.Empty)
+                            },
+                        detail = mockk<ControllerDetailViewModel>(relaxed = true),
+                        settings = mockk<DishSettingsViewModel>(relaxed = true),
+                        binding = bindingVm,
+                        btPairing = mockk(relaxed = true),
+                    ),
+                sessionVms =
+                    MainShellSessionViewModels(
+                        nav = MainShellNavigationViewModel(SavedStateHandle()),
+                        pairing = SatellitePairingViewModel(FakeSatellitePairingPort()),
+                    ),
+                hostServices =
+                    ShellHostServices(
                         satellite = mockk(relaxed = true),
                         moonlight = mockk(relaxed = true),
                         btRegistry = mockk(relaxed = true),
@@ -692,8 +698,8 @@ class D88FourObjectIaTest {
                         notifications = mockk(relaxed = true),
                         nav = mockk(relaxed = true),
                     ),
-                navViewModel = MainShellNavigationViewModel(SavedStateHandle()),
                 hooks = hooks,
+                platform = FakeShellPlatformBridge(),
             )
 
         controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.BindingDetail("pad-1")))

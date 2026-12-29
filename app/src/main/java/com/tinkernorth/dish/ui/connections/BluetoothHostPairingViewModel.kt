@@ -11,7 +11,19 @@ import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.BluetoothHostPairingMachine
+import com.tinkernorth.dish.composer.BtEnvironment
+import com.tinkernorth.dish.composer.BtHostDiscoveryMode
+import com.tinkernorth.dish.composer.BtPairingEffect
+import com.tinkernorth.dish.composer.BtPairingError
+import com.tinkernorth.dish.composer.BtPairingErrorCode
+import com.tinkernorth.dish.composer.BtPairingGate
+import com.tinkernorth.dish.composer.BtPairingState
+import com.tinkernorth.dish.composer.BtPairingStep
+import com.tinkernorth.dish.composer.BtPairingTransition
+import com.tinkernorth.dish.composer.BtRegistrySlot
 import com.tinkernorth.dish.core.input.GamepadProfile
+import com.tinkernorth.dish.core.model.ScannedBluetoothDevice
 import com.tinkernorth.dish.source.bluetooth.BLUETOOTH_ID_PREFIX
 import com.tinkernorth.dish.source.bluetooth.BLUETOOTH_PENDING_PREFIX
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
@@ -33,7 +45,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -77,7 +88,7 @@ data class BluetoothHostSheetUi(
     val gate: BluetoothHostGate = BluetoothHostGate.READY,
     val permissionPermanentlyDenied: Boolean = false,
     val hostDiscovery: HostDiscovery = HostDiscovery.InApp,
-    val devices: List<BluetoothDeviceScanner.Device> = emptyList(),
+    val devices: List<ScannedBluetoothDevice> = emptyList(),
     val scanning: Boolean = false,
     val discoverableUntilElapsedMs: Long? = null,
     val discoverabilityExpired: Boolean = false,
@@ -86,32 +97,22 @@ data class BluetoothHostSheetUi(
     val pairingError: BluetoothPairingError? = null,
     val canRetryError: Boolean = false,
 ) {
-    /**
-     * Compatibility snapshot of remaining seconds derived from [discoverableUntilElapsedMs].
-     * UI leaves should observe [discoverableUntilElapsedMs] with a local countdown timer so the
-     * host list never recomposes at 1 Hz.
-     */
     val discoverableRemainingSec: Int
         get() = remainingDiscoverableSeconds(discoverableUntilElapsedMs, SystemClock.elapsedRealtime())
 }
 
 /** One-shot Activity events emitted by [BluetoothHostPairingViewModel]. */
 sealed interface BluetoothHostPairingEvent {
-    /** Prompts the Android system discoverable consent sheet for [durationSec] seconds. */
     data class RequestDiscoverable(
         val durationSec: Int,
     ) : BluetoothHostPairingEvent
 
-    /** Prompts the user to turn Bluetooth on. */
     data object RequestEnableBluetooth : BluetoothHostPairingEvent
 
-    /** Launches runtime Android 12+ Bluetooth permissions. */
     data object RequestPermissions : BluetoothHostPairingEvent
 
-    /** Navigates to Android App Settings when runtime permissions are permanently denied. */
     data object OpenAppSettings : BluetoothHostPairingEvent
 
-    /** Opens system Bluetooth Settings for pairing on Android 9-11. */
     data object OpenBluetoothSettings : BluetoothHostPairingEvent
 }
 
@@ -120,10 +121,6 @@ internal enum class BluetoothHostRecoveryAction {
     RETRY_CONNECTION,
 }
 
-/**
- * Callbacks dispatched from [com.tinkernorth.dish.ui.screens.BluetoothHostSheet] into
- * [BluetoothHostPairingViewModel].
- */
 @Stable
 internal interface BluetoothHostSheetActions {
     fun onSelectProfile(profile: GamepadProfile)
@@ -142,7 +139,7 @@ internal interface BluetoothHostSheetActions {
 
     fun onMakeDiscoverable()
 
-    fun onSelectDevice(device: BluetoothDeviceScanner.Device)
+    fun onSelectDevice(device: ScannedBluetoothDevice)
 
     fun onRecovery(action: BluetoothHostRecoveryAction)
 }
@@ -169,7 +166,7 @@ private class ViewModelBluetoothHostSheetActions(
 
     override fun onMakeDiscoverable() = viewModel.onMakeDiscoverableClicked()
 
-    override fun onSelectDevice(device: BluetoothDeviceScanner.Device) = viewModel.onDeviceClicked(device)
+    override fun onSelectDevice(device: ScannedBluetoothDevice) = viewModel.onDeviceClicked(device)
 
     override fun onRecovery(action: BluetoothHostRecoveryAction) =
         when (action) {
@@ -179,10 +176,8 @@ private class ViewModelBluetoothHostSheetActions(
 }
 
 /**
- * ViewModel-scoped state machine driving [com.tinkernorth.dish.ui.screens.BluetoothHostSheet] (D-84.1).
- * Keeps pairing state safe across configuration changes, defers `btRegistry.start` until Step 2
- * action, allows direct bonded-host connections without forcing discoverability, and stops any
- * transient HID registration on cancel, back, swipe-dismiss, or 120 s discoverability timeout.
+ * ViewModel-scoped host adapting Android Bluetooth observers, timers, and Activity events to the
+ * pure [BluetoothHostPairingMachine] state reducer (D-84.1).
  */
 @HiltViewModel
 class BluetoothHostPairingViewModel
@@ -191,7 +186,7 @@ class BluetoothHostPairingViewModel
         private val btScanner: BluetoothDeviceScanner,
         private val btAdapterState: BluetoothAdapterStateObserver,
         private val btPermissionState: BluetoothPermissionStateObserver,
-        private val sdkInt: Int,
+        sdkInt: Int,
         private val nowMs: () -> Long,
         private val elapsedMs: () -> Long = SystemClock::elapsedRealtime,
     ) : ViewModel() {
@@ -211,11 +206,15 @@ class BluetoothHostPairingViewModel
             elapsedMs = SystemClock::elapsedRealtime,
         )
 
-        private enum class PairingAttemptMode {
-            DIRECT_CONNECT,
-            BOND_THEN_CONNECT,
-            DISCOVERABLE,
-        }
+        private val machine =
+            BluetoothHostPairingMachine(
+                sdkInt = sdkInt,
+                idPrefix = BLUETOOTH_ID_PREFIX,
+                pendingPrefix = BLUETOOTH_PENDING_PREFIX,
+                connectionIdFor = ::bluetoothConnectionIdFor,
+            )
+
+        private var fsmState = BtPairingState()
 
         private val _ui = MutableStateFlow(BluetoothHostSheetUi())
         val ui: StateFlow<BluetoothHostSheetUi> = _ui.asStateFlow()
@@ -223,164 +222,58 @@ class BluetoothHostPairingViewModel
         private val _events = MutableSharedFlow<BluetoothHostPairingEvent>(extraBufferCapacity = EVENT_BUFFER)
         val events: SharedFlow<BluetoothHostPairingEvent> = _events.asSharedFlow()
 
-        private var activePairingConnId: String? = null
-        private var activePairingMode: PairingAttemptMode? = null
-        private var activePairingTargetMac: String? = null
-        private var activePairingHostName: String? = null
-        private var seenActiveInRegistry = false
-        private var lastDroppedConnId: String? = null
-        private var lastAttemptDevice: BluetoothDeviceScanner.Device? = null
-        private var baselineConnectedKeys: Set<String> = emptySet()
         private var discoverabilityJob: Job? = null
         private var connectTimeoutJob: Job? = null
-        private var scannerStarted = false
 
         init {
-            combine(
-                btAdapterState.state,
-                btPermissionState.state,
-                btScanner.state,
-            ) { adapter, perm, scan ->
-                Triple(adapter, perm, scan)
-            }.onEach { (adapter, perm, scan) ->
-                onEnvironmentOrScanChanged(adapter, perm, scan)
-            }.launchIn(viewModelScope)
+            combine(btAdapterState.state, btPermissionState.state, btScanner.state, ::Triple)
+                .onEach { (adapter, perm, scan) ->
+                    applyTransition(machine.onEnvironmentOrScanChanged(fsmState, envOf(adapter, perm), scan.devices, scan.scanning))
+                }.launchIn(viewModelScope)
 
             btScanner.bondEvents
-                .onEach { event -> onBondEvent(event) }
+                .onEach(::onBondEvent)
                 .launchIn(viewModelScope)
 
             btRegistry.states
-                .onEach { states -> onRegistryStates(states) }
+                .onEach(::onRegistryStates)
                 .launchIn(viewModelScope)
 
             btRegistry.errors
-                .onEach { message -> onRegistryError(message) }
+                .onEach { message -> applyTransition(machine.onRegistryError(fsmState, message)) }
                 .launchIn(viewModelScope)
         }
 
         internal fun openSheet() {
-            if (sdkInt < Build.VERSION_CODES.P) return
-            cleanupActiveSession(stopScanner = true)
-            lastDroppedConnId = null
-            lastAttemptDevice = null
             btAdapterState.refresh()
             btPermissionState.refresh()
-            val adapter = btAdapterState.state.value
-            val perm = btPermissionState.state.value
-            _ui.value =
-                BluetoothHostSheetUi(
-                    open = true,
-                    step = BluetoothHostStep.PROFILE_PICKER,
-                    selectedProfile = GamepadProfile.XBOX,
-                    gate = resolveGate(adapter, perm),
-                    permissionPermanentlyDenied = false,
-                    hostDiscovery = hostDiscoveryFor(sdkInt, perm),
-                )
+            applyTransition(machine.openSheet(fsmState, currentEnv()))
         }
 
-        internal fun selectProfile(profile: GamepadProfile) {
-            if (!_ui.value.open) return
-            _ui.update { it.copy(selectedProfile = profile) }
-        }
+        internal fun selectProfile(profile: GamepadProfile) = applyTransition(machine.selectProfile(fsmState, profile))
 
         internal fun continueToHostPairing() {
-            if (!_ui.value.open) return
             btAdapterState.refresh()
             btPermissionState.refresh()
-            val adapter = btAdapterState.state.value
-            val perm = btPermissionState.state.value
-            val gate = resolveGate(adapter, perm)
-            val discovery = hostDiscoveryFor(sdkInt, perm)
-            _ui.update {
-                it.copy(
-                    step = BluetoothHostStep.HOST_PAIRING,
-                    gate = gate,
-                    hostDiscovery = discovery,
-                    errorMessage = null,
-                    pairingError = null,
-                    canRetryError = false,
-                    discoverabilityExpired = false,
-                )
-            }
-            syncScannerForStep2(gate, discovery)
+            applyTransition(machine.continueToHostPairing(fsmState, currentEnv()))
         }
 
-        internal fun backToProfileStep() {
-            if (!_ui.value.open) return
-            cleanupActiveSession(stopScanner = true)
-            lastDroppedConnId = null
-            lastAttemptDevice = null
-            _ui.update {
-                it.copy(
-                    step = BluetoothHostStep.PROFILE_PICKER,
-                    discoverableUntilElapsedMs = null,
-                    discoverabilityExpired = false,
-                    connectingHostName = null,
-                    errorMessage = null,
-                    pairingError = null,
-                    canRetryError = false,
-                )
-            }
-        }
+        internal fun backToProfileStep() = applyTransition(machine.backToProfileStep(fsmState))
 
-        internal fun dismissSheet() {
-            if (!_ui.value.open && activePairingConnId == null && !scannerStarted) return
-            cleanupActiveSession(stopScanner = true)
-            lastDroppedConnId = null
-            lastAttemptDevice = null
-            _ui.value = BluetoothHostSheetUi()
-        }
+        internal fun dismissSheet() = applyTransition(machine.dismissSheet(fsmState))
 
         internal fun refreshEnvironment(shouldShowPermissionRationale: Boolean) {
             btAdapterState.refresh()
             btPermissionState.refresh()
-            val perm = btPermissionState.state.value
-            val adapter = btAdapterState.state.value
-            val gate = resolveGate(adapter, perm)
-            val discovery = hostDiscoveryFor(sdkInt, perm)
-            _ui.update { cur ->
-                if (!cur.open) return@update cur
-                val keepDenied =
-                    if (!perm.anyMissing) false else cur.permissionPermanentlyDenied && !shouldShowPermissionRationale
-                cur.copy(
-                    gate = gate,
-                    hostDiscovery = discovery,
-                    permissionPermanentlyDenied = keepDenied,
-                )
-            }
-            if (_ui.value.open && _ui.value.step == BluetoothHostStep.HOST_PAIRING) {
-                syncScannerForStep2(gate, discovery)
-            }
+            applyTransition(machine.onRefreshEnvironment(fsmState, currentEnv(), shouldShowPermissionRationale))
         }
 
         internal fun onPermissionResult(shouldShowRationale: Boolean) {
             btPermissionState.refresh()
-            val perm = btPermissionState.state.value
-            val adapter = btAdapterState.state.value
-            val gate = resolveGate(adapter, perm)
-            val discovery = hostDiscoveryFor(sdkInt, perm)
-            val permanentlyDenied = perm.anyMissing && sdkInt >= Build.VERSION_CODES.S && !shouldShowRationale
-            _ui.update { cur ->
-                if (!cur.open) return@update cur
-                cur.copy(
-                    gate = gate,
-                    hostDiscovery = discovery,
-                    permissionPermanentlyDenied = permanentlyDenied,
-                )
-            }
-            if (_ui.value.open && _ui.value.step == BluetoothHostStep.HOST_PAIRING) {
-                syncScannerForStep2(gate, discovery)
-            }
+            applyTransition(machine.onPermissionResult(fsmState, currentEnv(), shouldShowRationale))
         }
 
-        internal fun onGrantPermissionClicked() {
-            if (_ui.value.permissionPermanentlyDenied) {
-                viewModelScope.launch { _events.emit(BluetoothHostPairingEvent.OpenAppSettings) }
-            } else {
-                viewModelScope.launch { _events.emit(BluetoothHostPairingEvent.RequestPermissions) }
-            }
-        }
+        internal fun onGrantPermissionClicked() = applyTransition(machine.onGrantPermissionClicked(fsmState))
 
         internal fun onTurnOnBluetoothClicked() {
             viewModelScope.launch { _events.emit(BluetoothHostPairingEvent.RequestEnableBluetooth) }
@@ -390,432 +283,179 @@ class BluetoothHostPairingViewModel
             viewModelScope.launch { _events.emit(BluetoothHostPairingEvent.OpenBluetoothSettings) }
         }
 
-        internal fun onMakeDiscoverableClicked() {
-            val state = _ui.value
-            if (!state.open || state.gate != BluetoothHostGate.READY) return
-            lastAttemptDevice = null
-            lastDroppedConnId = null
-            _ui.update {
-                it.copy(
-                    discoverabilityExpired = false,
-                    errorMessage = null,
-                    pairingError = null,
-                    canRetryError = false,
-                )
-            }
-            viewModelScope.launch { _events.emit(BluetoothHostPairingEvent.RequestDiscoverable(DISCOVERABLE_SECONDS)) }
-        }
+        internal fun onMakeDiscoverableClicked() = applyTransition(machine.onMakeDiscoverableClicked(fsmState))
 
         internal fun onDiscoverableResult(
             granted: Boolean,
-            durationSec: Int = DISCOVERABLE_SECONDS,
+            durationSec: Int = BluetoothHostPairingMachine.DISCOVERABLE_SECONDS,
         ) {
-            val state = _ui.value
-            if (!state.open || state.step != BluetoothHostStep.HOST_PAIRING) return
-            if (!granted) {
-                discoverabilityJob?.cancel()
-                discoverabilityJob = null
-                _ui.update { it.copy(discoverableUntilElapsedMs = null) }
-                return
-            }
-            cleanupActiveSession(stopScanner = false)
-            snapshotConnectedBaseline()
-            lastAttemptDevice = null
-            lastDroppedConnId = null
-            val seconds = if (durationSec > 0) durationSec else DISCOVERABLE_SECONDS
-            val tempId = "$BLUETOOTH_PENDING_PREFIX${nowMs()}"
-            activePairingConnId = tempId
-            activePairingMode = PairingAttemptMode.DISCOVERABLE
-            activePairingTargetMac = null
-            activePairingHostName = null
-            seenActiveInRegistry = false
-            btRegistry.start(tempId, state.selectedProfile, autoConnectMac = null)
-            startDiscoverabilityCountdown(tempId, seconds)
-        }
-
-        internal fun onDeviceClicked(device: BluetoothDeviceScanner.Device) {
-            val state = _ui.value
-            if (!state.open || state.gate != BluetoothHostGate.READY) return
-            cleanupActiveSession(stopScanner = true)
-            snapshotConnectedBaseline()
-            lastDroppedConnId = null
-            lastAttemptDevice = device
-            if (device.bonded) {
-                startBondedConnect(device, state.selectedProfile)
-            } else {
-                startUnbondedPairing(device, state.selectedProfile)
-            }
-        }
-
-        internal fun cancelActivePairing() {
-            val state = _ui.value
-            if (!state.open) return
-            cleanupActiveSession(stopScanner = false)
-            lastDroppedConnId = null
-            resumeScannerIfReady()
-            _ui.update {
-                it.copy(
-                    discoverableUntilElapsedMs = null,
-                    discoverabilityExpired = false,
-                    connectingHostName = null,
-                    errorMessage = null,
-                    pairingError = null,
-                    canRetryError = false,
-                )
-            }
-        }
-
-        internal fun retryLastAttempt() {
-            val state = _ui.value
-            if (!state.open || state.gate != BluetoothHostGate.READY) return
-            val priorDevice = lastAttemptDevice
-            if (priorDevice != null) {
-                onDeviceClicked(priorDevice)
-            } else {
-                onMakeDiscoverableClicked()
-            }
-        }
-
-        override fun onCleared() {
-            cleanupActiveSession(stopScanner = true)
-        }
-
-        private fun startBondedConnect(
-            device: BluetoothDeviceScanner.Device,
-            profile: GamepadProfile,
-        ) {
-            val connId = bluetoothConnectionIdFor(device.mac)
-            val hostLabel = deviceLabel(device)
-            activePairingConnId = connId
-            activePairingMode = PairingAttemptMode.DIRECT_CONNECT
-            activePairingTargetMac = device.mac
-            activePairingHostName = hostLabel
-            seenActiveInRegistry = false
-            _ui.update {
-                it.copy(
-                    discoverableUntilElapsedMs = null,
-                    discoverabilityExpired = false,
-                    connectingHostName = hostLabel,
-                    errorMessage = null,
-                    pairingError = null,
-                    canRetryError = false,
-                )
-            }
-            btRegistry.start(connId, profile, autoConnectMac = device.mac)
-            startTimeout(
-                connId = connId,
-                timeoutMs = CONNECT_TIMEOUT_MS,
-                error = BluetoothPairingError(BluetoothPairingErrorKind.CONNECT_TIMED_OUT, hostLabel),
+            applyTransition(
+                machine.onDiscoverableResult(
+                    state = fsmState,
+                    granted = granted,
+                    durationSec = durationSec,
+                    nowMs = nowMs(),
+                    elapsedMs = elapsedMs(),
+                    connectedKeys = connectedBaselineKeys(),
+                ),
             )
         }
 
-        private fun startUnbondedPairing(
-            device: BluetoothDeviceScanner.Device,
-            profile: GamepadProfile,
-        ) {
-            val hostLabel = deviceLabel(device)
-            if (btScanner.createBond(device.mac)) {
-                val tempId = "$BLUETOOTH_PENDING_PREFIX${nowMs()}"
-                activePairingConnId = tempId
-                activePairingMode = PairingAttemptMode.BOND_THEN_CONNECT
-                activePairingTargetMac = device.mac
-                activePairingHostName = hostLabel
-                seenActiveInRegistry = false
-                _ui.update {
-                    it.copy(
-                        discoverableUntilElapsedMs = null,
-                        discoverabilityExpired = false,
-                        connectingHostName = hostLabel,
-                        errorMessage = null,
-                        pairingError = null,
-                        canRetryError = false,
-                    )
-                }
-                btRegistry.start(tempId, profile, autoConnectMac = null)
-                startTimeout(
-                    connId = tempId,
-                    timeoutMs = BOND_TIMEOUT_MS,
-                    error = BluetoothPairingError(BluetoothPairingErrorKind.PAIRING_FAILED, hostLabel),
-                )
-            } else {
-                // Outbound bond could not start; fall back cleanly to discoverable advertising wait
-                // without passing an unbonded MAC into HID connectToHost.
-                resumeScannerIfReady()
-                _ui.update {
-                    it.copy(
-                        discoverableUntilElapsedMs = null,
-                        discoverabilityExpired = false,
-                        connectingHostName = null,
-                        errorMessage = null,
-                        pairingError = null,
-                        canRetryError = false,
-                    )
-                }
-                viewModelScope.launch { _events.emit(BluetoothHostPairingEvent.RequestDiscoverable(DISCOVERABLE_SECONDS)) }
-            }
+        internal fun onDeviceClicked(device: ScannedBluetoothDevice) {
+            applyTransition(
+                machine.onDeviceClicked(
+                    state = fsmState,
+                    device = device,
+                    connectedKeys = connectedBaselineKeys(),
+                    nowMs = nowMs(),
+                    createBondSucceeded = { btScanner.createBond(device.mac) },
+                ),
+            )
+        }
+
+        internal fun cancelActivePairing() = applyTransition(machine.cancelActivePairing(fsmState))
+
+        internal fun retryLastAttempt() {
+            if (!fsmState.open || fsmState.gate != BtPairingGate.READY) return
+            val priorDevice = fsmState.lastAttemptDevice
+            if (priorDevice != null) onDeviceClicked(priorDevice) else onMakeDiscoverableClicked()
+        }
+
+        override fun onCleared() {
+            applyTransition(machine.dismissSheet(fsmState))
         }
 
         private fun onBondEvent(event: BluetoothDeviceScanner.BondEvent) {
-            val current = _ui.value
-            if (!current.open || activePairingMode != PairingAttemptMode.BOND_THEN_CONNECT) return
-            val targetMac = activePairingTargetMac ?: return
-            if (!event.mac.equals(targetMac, ignoreCase = true)) return
-            val hostName = activePairingHostName ?: targetMac
-            when (event) {
-                is BluetoothDeviceScanner.BondEvent.Bonded -> {
-                    val bondedDevice =
-                        current.devices
-                            .firstOrNull { it.mac.equals(targetMac, ignoreCase = true) }
-                            ?.copy(bonded = true)
-                            ?: BluetoothDeviceScanner.Device(mac = targetMac, name = hostName, bonded = true)
-                    lastAttemptDevice = bondedDevice
-                    cleanupActiveSession(stopScanner = false)
-                    startBondedConnect(bondedDevice, current.selectedProfile)
-                }
-                is BluetoothDeviceScanner.BondEvent.Failed -> {
-                    cleanupActiveSession(stopScanner = false)
-                    resumeScannerIfReady()
-                    _ui.update {
-                        it.copy(
-                            discoverableUntilElapsedMs = null,
-                            connectingHostName = null,
-                            errorMessage = null,
-                            pairingError = BluetoothPairingError(BluetoothPairingErrorKind.PAIRING_FAILED, hostName),
-                            canRetryError = true,
-                        )
-                    }
-                }
-            }
-        }
-
-        private fun onEnvironmentOrScanChanged(
-            adapter: BluetoothAdapterState,
-            perm: BluetoothPermissionState,
-            scan: BluetoothDeviceScanner.State,
-        ) {
-            val current = _ui.value
-            if (!current.open) return
-            val gate = resolveGate(adapter, perm)
-            val discovery = hostDiscoveryFor(sdkInt, perm)
-            if (current.step == BluetoothHostStep.HOST_PAIRING && gate != BluetoothHostGate.READY) {
-                cleanupActiveSession(stopScanner = true)
-            } else if (current.step == BluetoothHostStep.HOST_PAIRING && !scannerStarted && current.connectingHostName == null) {
-                syncScannerForStep2(gate, discovery)
-            }
-            _ui.update {
-                it.copy(
-                    gate = gate,
-                    permissionPermanentlyDenied = if (!perm.anyMissing) false else it.permissionPermanentlyDenied,
-                    hostDiscovery = discovery,
-                    devices = scan.devices,
-                    scanning = scan.scanning,
-                    connectingHostName = if (gate != BluetoothHostGate.READY) null else it.connectingHostName,
-                )
-            }
+            val bonded = event is BluetoothDeviceScanner.BondEvent.Bonded
+            applyTransition(machine.onBondResult(fsmState, event.mac, bonded))
         }
 
         private fun onRegistryStates(states: Map<String, BluetoothGamepadRegistry.SlotState>) {
-            val current = _ui.value
-            if (!current.open) return
-            val activeId = activePairingConnId ?: return
-            val matchedConnected =
-                states[activeId]?.connected == true ||
-                    states.entries.any { (id, slot) -> slot.connected && id !in baselineConnectedKeys }
-            if (matchedConnected) {
-                cancelActiveJobs()
-                clearTracking()
-                lastDroppedConnId = null
-                lastAttemptDevice = null
-                stopScannerIfStarted()
-                _ui.value = BluetoothHostSheetUi()
-                return
-            }
-            val slot = states[activeId]
-            val isInFlight = slot != null && (slot.acquiring || slot.registered || slot.autoReconnecting)
-            if (isInFlight) {
-                seenActiveInRegistry = true
-                return
-            }
-            val droppedToIdle = slot != null && !slot.connected
-            val disappearedAfterStart = seenActiveInRegistry && slot == null
-            if (droppedToIdle || disappearedAfterStart) {
-                handleSessionDroppedUnexpectedly(activeId)
-            }
-        }
-
-        private fun handleSessionDroppedUnexpectedly(droppedId: String) {
-            val mode = activePairingMode
-            val targetName = activePairingHostName ?: droppedId.removePrefix(BLUETOOTH_ID_PREFIX)
-            cleanupActiveSession(stopScanner = false)
-            lastDroppedConnId = droppedId
-            resumeScannerIfReady()
-            val error =
-                if (mode == PairingAttemptMode.DISCOVERABLE) {
-                    BluetoothPairingError(BluetoothPairingErrorKind.DISCOVERABLE_DROPPED)
-                } else {
-                    BluetoothPairingError(BluetoothPairingErrorKind.CONNECT_DROPPED, targetName)
+            val mapped =
+                states.mapValues { (_, slot) ->
+                    BtRegistrySlot(
+                        connected = slot.connected,
+                        acquiring = slot.acquiring,
+                        registered = slot.registered,
+                        autoReconnecting = slot.autoReconnecting,
+                    )
                 }
-            _ui.update {
-                it.copy(
-                    discoverableUntilElapsedMs = null,
-                    connectingHostName = null,
-                    errorMessage = null,
-                    pairingError = error,
-                    canRetryError = true,
-                )
+            applyTransition(machine.onRegistryStates(fsmState, mapped))
+        }
+
+        private fun applyTransition(transition: BtPairingTransition) {
+            fsmState = transition.state
+            _ui.value = transition.state.toUi()
+            transition.effects.forEach(::executeEffect)
+        }
+
+        private fun executeEffect(effect: BtPairingEffect) {
+            when (effect) {
+                is BtPairingEffect.StartRegistry -> btRegistry.start(effect.connId, effect.profile, autoConnectMac = effect.autoConnectMac)
+                is BtPairingEffect.StopRegistry -> btRegistry.stop(effect.connId)
+                is BtPairingEffect.StartScanner -> btScanner.start(canScan = effect.canScan)
+                BtPairingEffect.StopScanner -> btScanner.stop()
+                BtPairingEffect.CancelTimers -> cancelTimers()
+                is BtPairingEffect.StartConnectTimeout -> startConnectTimeout(effect)
+                is BtPairingEffect.StartDiscoverableCountdown -> startDiscoverableCountdown(effect)
+                is BtPairingEffect.EmitRequestDiscoverable -> emitEvent(BluetoothHostPairingEvent.RequestDiscoverable(effect.durationSec))
+                BtPairingEffect.EmitRequestPermissions -> emitEvent(BluetoothHostPairingEvent.RequestPermissions)
+                BtPairingEffect.EmitOpenAppSettings -> emitEvent(BluetoothHostPairingEvent.OpenAppSettings)
             }
         }
 
-        private fun onRegistryError(message: String) {
-            val current = _ui.value
-            if (!current.open || (activePairingConnId == null && lastDroppedConnId == null)) return
-            cleanupActiveSession(stopScanner = false)
-            lastDroppedConnId = null
-            resumeScannerIfReady()
-            _ui.update {
-                it.copy(
-                    discoverableUntilElapsedMs = null,
-                    connectingHostName = null,
-                    errorMessage = message,
-                    pairingError = null,
-                    canRetryError = true,
-                )
-            }
+        private fun emitEvent(event: BluetoothHostPairingEvent) {
+            viewModelScope.launch { _events.emit(event) }
         }
 
-        private fun startTimeout(
-            connId: String,
-            timeoutMs: Long,
-            error: BluetoothPairingError,
-        ) {
-            connectTimeoutJob?.cancel()
-            connectTimeoutJob =
-                viewModelScope.launch {
-                    delay(timeoutMs)
-                    if (activePairingConnId != connId) return@launch
-                    cleanupActiveSession(stopScanner = false)
-                    resumeScannerIfReady()
-                    _ui.update {
-                        it.copy(
-                            discoverableUntilElapsedMs = null,
-                            connectingHostName = null,
-                            errorMessage = null,
-                            pairingError = error,
-                            canRetryError = true,
-                        )
-                    }
-                }
-        }
-
-        private fun startDiscoverabilityCountdown(
-            tempId: String,
-            durationSec: Int,
-        ) {
-            discoverabilityJob?.cancel()
-            val durationMs = durationSec * TICK_MS
-            val deadlineMs = elapsedMs() + durationMs
-            _ui.update {
-                it.copy(
-                    discoverableUntilElapsedMs = deadlineMs,
-                    discoverabilityExpired = false,
-                    errorMessage = null,
-                    pairingError = null,
-                    canRetryError = false,
-                )
-            }
-            discoverabilityJob =
-                viewModelScope.launch {
-                    delay(durationMs)
-                    if (activePairingConnId == tempId) {
-                        cleanupActiveSession(stopScanner = false)
-                    }
-                    _ui.update {
-                        it.copy(
-                            discoverableUntilElapsedMs = null,
-                            discoverabilityExpired = true,
-                        )
-                    }
-                }
-        }
-
-        private fun resumeScannerIfReady() {
-            val current = _ui.value
-            if (!current.open || current.step != BluetoothHostStep.HOST_PAIRING || scannerStarted) return
-            syncScannerForStep2(current.gate, current.hostDiscovery)
-        }
-
-        private fun syncScannerForStep2(
-            gate: BluetoothHostGate,
-            discovery: HostDiscovery,
-        ) {
-            if (gate != BluetoothHostGate.READY) {
-                stopScannerIfStarted()
-                return
-            }
-            scannerStarted = true
-            btScanner.start(canScan = discovery.scansInApp)
-        }
-
-        private fun stopScannerIfStarted() {
-            if (!scannerStarted) return
-            scannerStarted = false
-            btScanner.stop()
-        }
-
-        private fun cleanupActiveSession(stopScanner: Boolean) {
-            cancelActiveJobs()
-            if (stopScanner) stopScannerIfStarted()
-            val connId = activePairingConnId
-            clearTracking()
-            if (connId != null) {
-                btRegistry.stop(connId)
-            }
-        }
-
-        private fun cancelActiveJobs() {
+        private fun cancelTimers() {
             discoverabilityJob?.cancel()
             discoverabilityJob = null
             connectTimeoutJob?.cancel()
             connectTimeoutJob = null
         }
 
-        private fun clearTracking() {
-            activePairingConnId = null
-            activePairingMode = null
-            activePairingTargetMac = null
-            activePairingHostName = null
-            seenActiveInRegistry = false
+        private fun startConnectTimeout(effect: BtPairingEffect.StartConnectTimeout) {
+            connectTimeoutJob?.cancel()
+            connectTimeoutJob =
+                viewModelScope.launch {
+                    delay(effect.timeoutMs)
+                    applyTransition(machine.onConnectTimeout(fsmState, effect.connId, effect.error))
+                }
         }
 
-        private fun deviceLabel(device: BluetoothDeviceScanner.Device): String = device.name?.takeIf { it.isNotBlank() } ?: device.mac
-
-        private fun snapshotConnectedBaseline() {
-            val currentStates = btRegistry.states.value
-            baselineConnectedKeys = currentStates.filterValues { it.connected }.keys
+        private fun startDiscoverableCountdown(effect: BtPairingEffect.StartDiscoverableCountdown) {
+            discoverabilityJob?.cancel()
+            discoverabilityJob =
+                viewModelScope.launch {
+                    delay(effect.durationMs)
+                    applyTransition(machine.onDiscoverabilityExpired(fsmState, effect.connId))
+                }
         }
 
-        private fun resolveGate(
+        private fun currentEnv(): BtEnvironment = envOf(btAdapterState.state.value, btPermissionState.state.value)
+
+        private fun envOf(
             adapter: BluetoothAdapterState,
             perm: BluetoothPermissionState,
-        ): BluetoothHostGate =
-            when {
-                sdkInt < Build.VERSION_CODES.P || adapter == BluetoothAdapterState.UNSUPPORTED ->
-                    BluetoothHostGate.UNSUPPORTED
-                sdkInt >= Build.VERSION_CODES.S && perm.anyMissing ->
-                    BluetoothHostGate.NEEDS_PERMISSION
-                adapter == BluetoothAdapterState.OFF ->
-                    BluetoothHostGate.ADAPTER_OFF
-                else -> BluetoothHostGate.READY
-            }
+        ): BtEnvironment =
+            BtEnvironment(
+                adapterSupported = adapter != BluetoothAdapterState.UNSUPPORTED,
+                adapterOn = adapter == BluetoothAdapterState.ON,
+                anyPermissionMissing = perm.anyMissing,
+                scanPermissionMissing = perm.scanMissing,
+            )
+
+        private fun connectedBaselineKeys(): Set<String> =
+            btRegistry.states.value
+                .filterValues { it.connected }
+                .keys
 
         private companion object {
             const val EVENT_BUFFER = 4
-            const val DISCOVERABLE_SECONDS = 120
-            const val CONNECT_TIMEOUT_MS = 15_000L
-            const val BOND_TIMEOUT_MS = 30_000L
-            const val TICK_MS = 1_000L
         }
     }
+
+private fun BtPairingState.toUi(): BluetoothHostSheetUi =
+    BluetoothHostSheetUi(
+        open = open,
+        step = if (step == BtPairingStep.HOST_PAIRING) BluetoothHostStep.HOST_PAIRING else BluetoothHostStep.PROFILE_PICKER,
+        selectedProfile = selectedProfile,
+        gate =
+            when (gate) {
+                BtPairingGate.UNSUPPORTED -> BluetoothHostGate.UNSUPPORTED
+                BtPairingGate.ADAPTER_OFF -> BluetoothHostGate.ADAPTER_OFF
+                BtPairingGate.NEEDS_PERMISSION -> BluetoothHostGate.NEEDS_PERMISSION
+                BtPairingGate.READY -> BluetoothHostGate.READY
+            },
+        permissionPermanentlyDenied = permissionPermanentlyDenied,
+        hostDiscovery =
+            when (hostDiscovery) {
+                BtHostDiscoveryMode.IN_APP -> HostDiscovery.InApp
+                BtHostDiscoveryMode.NEEDS_NEARBY_PERMISSION -> HostDiscovery.NeedsNearbyPermission
+                BtHostDiscoveryMode.SYSTEM_SETTINGS -> HostDiscovery.SystemSettings
+            },
+        devices = devices,
+        scanning = scanning,
+        discoverableUntilElapsedMs = discoverableUntilElapsedMs,
+        discoverabilityExpired = discoverabilityExpired,
+        connectingHostName = connectingHostName,
+        errorMessage = errorMessage,
+        pairingError = pairingError?.toUiError(),
+        canRetryError = canRetryError,
+    )
+
+private fun BtPairingError.toUiError(): BluetoothPairingError =
+    BluetoothPairingError(
+        kind =
+            when (code) {
+                BtPairingErrorCode.CONNECT_TIMED_OUT -> BluetoothPairingErrorKind.CONNECT_TIMED_OUT
+                BtPairingErrorCode.CONNECT_DROPPED -> BluetoothPairingErrorKind.CONNECT_DROPPED
+                BtPairingErrorCode.PAIRING_FAILED -> BluetoothPairingErrorKind.PAIRING_FAILED
+                BtPairingErrorCode.DISCOVERABLE_DROPPED -> BluetoothPairingErrorKind.DISCOVERABLE_DROPPED
+            },
+        hostName = hostName,
+    )
 
 internal fun remainingDiscoverableSeconds(
     deadlineElapsedMs: Long?,

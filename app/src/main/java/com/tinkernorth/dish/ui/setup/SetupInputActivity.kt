@@ -14,6 +14,9 @@ import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.setupDishToolbar
+import com.tinkernorth.dish.ui.common.toSetupBluetoothController
+import com.tinkernorth.dish.ui.common.toSetupConnection
+import com.tinkernorth.dish.ui.common.toSetupUsb
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -23,36 +26,42 @@ import javax.inject.Inject
 class SetupInputActivity : BaseGamepadHostActivity() {
     @Inject lateinit var onboarding: OnboardingPreferenceStore
 
-    private lateinit var binding: ActivitySetupInputBinding
+    private var binding: ActivitySetupInputBinding? = null
     private val nav by lazy { DishNavigator(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = setScaffoldContent(ActivitySetupInputBinding::inflate)
-        setupDishToolbar(binding.toolbar)
-        wireSetupSkip(binding.toolbar, onboarding, nav)
-        binding.breadcrumb.applyStep(SETUP_STEP_INPUT)
-        bindInputChoices()
+        val views = setScaffoldContent(ActivitySetupInputBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
+        wireSetupSkip(views.toolbar, onboarding, nav)
+        views.breadcrumb.applyStep(SETUP_STEP_INPUT)
+        bindInputChoices(views)
+    }
+
+    override fun onDestroy() {
+        binding = null
+        super.onDestroy()
     }
 
     // Wired first: it has the lowest latency, which is what the badge says.
-    private fun bindInputChoices() {
+    private fun bindInputChoices(views: ActivitySetupInputBinding) {
         bindChoice(
-            binding.cardWired,
+            views.cardWired,
             R.drawable.ic_usb,
             R.string.setup_input_wired_title,
             R.string.setup_input_wired_body,
             R.string.setup_input_badge_best,
         ) { nav.toSetupUsb() }
         bindChoice(
-            binding.cardBluetooth,
+            views.cardBluetooth,
             R.drawable.ic_gamepad,
             R.string.setup_input_bluetooth_title,
             R.string.setup_input_bluetooth_body,
             badge = null,
         ) { nav.toSetupBluetoothController() }
         bindChoice(
-            binding.cardOnscreen,
+            views.cardOnscreen,
             R.drawable.ic_phone,
             R.string.setup_input_onscreen_title,
             R.string.setup_input_onscreen_body,

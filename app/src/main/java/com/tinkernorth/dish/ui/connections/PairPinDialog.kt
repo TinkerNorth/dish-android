@@ -30,7 +30,7 @@ class PairPinDialog(
     private val onCancel: () -> Unit = {},
     private val onSubmit: (pin: String) -> Unit,
 ) : Dialog(context, R.style.Theme_Dish_Dialog) {
-    private lateinit var binding: DialogPairPinBinding
+    private var binding: DialogPairPinBinding? = null
 
     // Callers set dishTitle/dishSubtitle before show(); binding inflates on first show().
     private var pendingTitle: CharSequence? = null
@@ -38,20 +38,22 @@ class PairPinDialog(
     private var cancelNotified = false
 
     var dishTitle: CharSequence
-        get() = if (::binding.isInitialized) binding.tvPairTitle.text else pendingTitle ?: ""
+        get() = binding?.tvPairTitle?.text ?: pendingTitle ?: ""
         set(value) {
-            if (::binding.isInitialized) {
-                binding.tvPairTitle.text = value
+            val current = binding
+            if (current != null) {
+                current.tvPairTitle.text = value
             } else {
                 pendingTitle = value
             }
         }
 
     var dishSubtitle: CharSequence
-        get() = if (::binding.isInitialized) binding.tvPairSubtitle.text else pendingSubtitle ?: ""
+        get() = binding?.tvPairSubtitle?.text ?: pendingSubtitle ?: ""
         set(value) {
-            if (::binding.isInitialized) {
-                binding.tvPairSubtitle.text = value
+            val current = binding
+            if (current != null) {
+                current.tvPairSubtitle.text = value
             } else {
                 pendingSubtitle = value
             }
@@ -60,15 +62,16 @@ class PairPinDialog(
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        binding = DialogPairPinBinding.inflate(LayoutInflater.from(context))
-        setContentView(binding.root)
+        val views = DialogPairPinBinding.inflate(LayoutInflater.from(context))
+        binding = views
+        setContentView(views.root)
         applyWindowChrome()
         setCancelable(true)
         setCanceledOnTouchOutside(true)
-        pendingTitle?.let { binding.tvPairTitle.text = it }
-        pendingSubtitle?.let { binding.tvPairSubtitle.text = it }
-        bindButtons()
-        bindClientPinSection()
+        pendingTitle?.let { views.tvPairTitle.text = it }
+        pendingSubtitle?.let { views.tvPairSubtitle.text = it }
+        bindButtons(views)
+        bindClientPinSection(views)
     }
 
     override fun onStart() {
@@ -97,11 +100,11 @@ class PairPinDialog(
         )
     }
 
-    private fun bindButtons() {
-        binding.btnPairCancel.setOnClickListener { cancel() }
-        binding.btnPairSubmit.setOnClickListener { submitTypedPin() }
-        binding.btnPairApprove.setOnClickListener { onRequestApproval() }
-        binding.etPin.setOnEditorActionListener(PinDoneActionListener())
+    private fun bindButtons(views: DialogPairPinBinding) {
+        views.btnPairCancel.setOnClickListener { cancel() }
+        views.btnPairSubmit.setOnClickListener { submitTypedPin() }
+        views.btnPairApprove.setOnClickListener { onRequestApproval() }
+        views.etPin.setOnEditorActionListener(PinDoneActionListener())
     }
 
     private inner class PinDoneActionListener : TextView.OnEditorActionListener {
@@ -117,55 +120,50 @@ class PairPinDialog(
     }
 
     private fun submitTypedPin() {
-        val pin = binding.etPin.text.toString()
+        val views = binding ?: return
+        val pin = views.etPin.text.toString()
         if (!isValidPin(pin)) {
             showError(context.getString(R.string.pair_dialog_error_empty))
-            binding.etPin.requestFocus()
+            views.etPin.requestFocus()
             return
         }
         showError(null)
         onSubmit(pin)
     }
 
-    // Path B: this dish's own PIN, for the operator to accept on the satellite. Hidden entirely
-    // when no client PIN was supplied, which is the path-A-only case.
-    private fun bindClientPinSection() {
-        binding.tvClientPin.text = clientPin
-        binding.clientPinSection.visibility =
+    private fun bindClientPinSection(views: DialogPairPinBinding) {
+        views.tvClientPin.text = clientPin
+        views.clientPinSection.visibility =
             if (clientPin.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     fun setBusy(busy: Boolean) {
+        val views = binding ?: return
         val lockState = pairPinLockStateForBusy(busy)
-        binding.btnPairSubmit.setLoading(
+        views.btnPairSubmit.setLoading(
             loading = lockState.submitLoading,
             loadingText = context.getString(R.string.pair_dialog_pairing),
             restingText = context.getString(R.string.pair_dialog_submit),
         )
-        binding.btnPairCancel.isEnabled = lockState.cancelEnabled
-        binding.etPin.isEnabled = lockState.pinEditable
+        views.btnPairCancel.isEnabled = lockState.cancelEnabled
+        views.etPin.isEnabled = lockState.pinEditable
         setCanceledOnTouchOutside(lockState.canceledOnTouchOutside)
         setCancelable(lockState.cancelable)
     }
 
-    // Path-B in-flight: the request is submitted and we're polling for the
-    // operator's decision. Drives the approve button's spinner; keeps cancel
-    // live so the user can back out of the wait.
     fun setAwaitingApproval(awaiting: Boolean) {
-        binding.btnPairApprove.setLoading(
+        val views = binding ?: return
+        views.btnPairApprove.setLoading(
             loading = awaiting,
             loadingText = context.getString(R.string.pair_dialog_awaiting),
             restingText = context.getString(R.string.pair_dialog_request_approval),
         )
-        // Deliberately leave the satellite-PIN field + Pair button enabled while
-        // the request is in flight: it's sent automatically on open, but typing
-        // the satellite's PIN stays a live fallback if the native prompt didn't show.
         setCanceledOnTouchOutside(true)
         setCancelable(true)
     }
 
     fun showError(message: CharSequence?) {
-        binding.tilPin.error = message
+        binding?.tilPin?.error = message
     }
 }
 

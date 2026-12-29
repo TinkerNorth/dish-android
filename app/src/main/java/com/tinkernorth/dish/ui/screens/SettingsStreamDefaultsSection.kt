@@ -21,11 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.DimTimeout
+import com.tinkernorth.dish.core.model.GlobalFeatureSettings
+import com.tinkernorth.dish.core.model.GlobalLightBarMode
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.core.model.StreamQuickSettings
-import com.tinkernorth.dish.source.store.DimTimeout
-import com.tinkernorth.dish.source.store.GlobalFeatureSettings
-import com.tinkernorth.dish.source.store.GlobalLightBarMode
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishSegmentOption

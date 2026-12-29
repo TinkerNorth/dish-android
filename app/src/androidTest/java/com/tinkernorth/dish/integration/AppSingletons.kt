@@ -10,17 +10,17 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.SlotBindingStores
-import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceLiveness
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
+import com.tinkernorth.dish.runtime.StreamingLifecycle
 import com.tinkernorth.dish.source.connection.HeartbeatReader
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.ControllerTypeStore
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -129,13 +129,13 @@ object AppSingletons {
     }
 
     private fun captureActivitySingletons(activity: MainActivity) {
-        satellite = activity.satellite
-        hub = activity.hub
-        registry = activity.gamepadRegistry
-        play = activity.play
-        streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
-        heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
-        screenController = activity.screenController
+        satellite = activity.eventDeps.satellite
+        hub = activity.eventDeps.hub
+        registry = activity.chromeDeps.gamepad.gamepadRegistry
+        play = activity.chromeDeps.gamepad.play
+        streaming = activity.eventDeps.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
+        heartbeats = activity.eventDeps.awayMeter.fieldValue("heartbeats") as HeartbeatReader
+        screenController = activity.startupDeps.screenController
     }
 
     // Android 17 asks a person before Dish reaches a host on the local network. Until they agree,
@@ -148,7 +148,7 @@ object AppSingletons {
 
     fun setDiscoveredServersForTest(servers: List<DiscoveredServer>) {
         grab()
-        val flow = satellite.fieldValue("_discoveredServers")
+        val flow = satellite.fieldValue("discoveryController").fieldValue("_discoveredServers")
         flow.javaClass.getMethod("setValue", Any::class.java).invoke(flow, servers)
     }
 

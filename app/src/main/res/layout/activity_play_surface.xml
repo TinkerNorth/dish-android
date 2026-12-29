@@ -551,40 +551,10 @@
         </HorizontalScrollView>
     </FrameLayout>
 
-    <!-- D-106 Translucent Quick-Access Pill, Inline Layout Editor, Mouse Dock & IME Sticky Bar. -->
+    <!-- Single Compose overlay host (ControlsChrome, VideoStream, AudioStream, MoveScreen, ViewersRoster).
+         Stays View.GONE with 0 Compose nodes at rest, even while Telemetry HUD is ON (ERR-R4-18). -->
     <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/playControlsChrome"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="@dimen/dish_elevation_floating"
-        android:visibility="gone" />
-
-    <!-- D-103 Live mid-stream Stream Quick Settings overlay container (hidden at rest). -->
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/playQuickSettingsContainer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="@dimen/dish_elevation_floating"
-        android:visibility="gone" />
-
-    <!-- Live mid-stream Satellite Audio stream overlay container (hidden at rest). -->
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/playAudioStreamContainer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="@dimen/dish_elevation_floating"
-        android:visibility="gone" />
-
-    <!-- Protocol v8 / Chromecast mid-stream Move Screen & Viewers Roster containers (hidden at rest). -->
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/playDestinationContainer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:elevation="@dimen/dish_elevation_floating"
-        android:visibility="gone" />
-
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/playRosterContainer"
+        android:id="@+id/playSurfaceOverlayHost"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:elevation="@dimen/dish_elevation_floating"

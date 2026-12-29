@@ -61,7 +61,7 @@ class SupportReportViewModel
         }
 
         private val isQuestion: Boolean = savedState.get<Boolean>(EXTRA_QUESTION) == true
-        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope, sources.defaultDispatcher)
 
         private val world: Flow<DiagnosticsWorld> =
             sources.world.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)

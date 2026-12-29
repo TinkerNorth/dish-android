@@ -14,9 +14,9 @@ import androidx.core.view.WindowInsetsCompat
 import com.tinkernorth.dish.composer.fitPictureSize
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
 import com.tinkernorth.dish.hotpath.overlay.ViewportCoordinateMapper
-import com.tinkernorth.dish.source.screen.ViewerStatus
 
 internal fun applyPlayDisplayLowLatency(
     window: Window,
@@ -188,12 +188,12 @@ internal class LiveFormatTransitionGuard(
 internal fun applyPlayCutoutInsets(
     view: View,
     insets: WindowInsetsCompat,
-    overlay: PlaySurfacePillController,
+    commandBar: PlaySurfaceCommandBarBinder,
 ): WindowInsetsCompat {
     val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
     val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
     val startPx = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) cutout.right else cutout.left
-    overlay.applyCutoutInsets(
+    commandBar.applyCutoutInsets(
         topPx = cutout.top,
         startPx = startPx,
         bottomPx = maxOf(cutout.bottom, nav.bottom),
@@ -205,7 +205,7 @@ internal fun hidePlayChromeForPipTile(binding: ActivityPlaySurfaceBinding) {
     binding.pictureSurfaceView.visibility = View.INVISIBLE
     binding.playCursorOverlay.clearCursor()
     binding.layerContainer.visibility = View.GONE
-    binding.playControlsChrome.visibility = View.GONE
+    binding.playSurfaceOverlayHost.visibility = View.GONE
     binding.playStatusBanner.visibility = View.GONE
     binding.playTelemetryHud.visibility = View.GONE
     binding.playSummonHandle.visibility = View.GONE
@@ -227,5 +227,5 @@ private fun syncFrameChildSize(
 internal class PlayInputStack(
     val inputBridge: PlaySurfaceInputBridge,
     val layers: PlaySurfaceInputLayers,
-    val chromeController: PlaySurfaceChromeController?,
+    val mouseEngine: com.tinkernorth.dish.hotpath.overlay.ScreenMouseTouchEngine,
 )

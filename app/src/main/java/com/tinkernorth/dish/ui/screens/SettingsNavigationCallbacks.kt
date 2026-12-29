@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 /**
- * Navigation & system callbacks shared by [MainShellController] and standalone [SettingsActivity]
+ * Navigation & system callbacks shared by [ShellCommandDispatcher] and standalone [SettingsActivity]
  * so both entry points dispatch every sealed [SettingsIntent] exhaustively (AND-P1-3).
  */
 internal interface SettingsNavigationCallbacks {

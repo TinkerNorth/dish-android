@@ -11,6 +11,7 @@ import com.tinkernorth.dish.core.controllerdb.ENGLISH
 import com.tinkernorth.dish.core.diagnostics.WriteVerdict
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.MoonlightHostFacts
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
@@ -29,7 +30,6 @@ import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import com.tinkernorth.dish.source.store.FeedbackActivity
 import com.tinkernorth.dish.source.store.LinkHistory
 import com.tinkernorth.dish.source.store.LinkHistoryState
-import com.tinkernorth.dish.source.store.MoonlightHostFacts
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatus
 import com.tinkernorth.dish.source.store.StickTestRecord
 import com.tinkernorth.dish.source.store.TestOutcome

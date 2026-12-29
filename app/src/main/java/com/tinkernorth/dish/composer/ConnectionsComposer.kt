@@ -2,8 +2,6 @@
 
 package com.tinkernorth.dish.composer
 
-import android.content.Context
-import com.tinkernorth.dish.R
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
@@ -21,7 +19,6 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.ControllerTypeStore
 import com.tinkernorth.dish.source.store.SlotBindingStore
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -80,7 +77,7 @@ private data class SlotWorld(
 class ConnectionsComposer
     @Inject
     constructor(
-        @ApplicationContext private val context: Context,
+        private val copy: ConnectionDetailCopy,
         private val satellite: SatelliteConnectionManager,
         private val bt: BluetoothGamepadRegistry,
         private val moonlight: MoonlightConnectionManager,
@@ -225,7 +222,7 @@ class ConnectionsComposer
                 id = id,
                 kind = ConnectionKind.SATELLITE,
                 label = server.name.ifEmpty { server.ip },
-                detail = context.getString(R.string.discovered_row_detail, server.ip, server.udpPort),
+                detail = copy.discoveredRowDetail(server.ip, server.udpPort),
                 live = live,
                 boundSlotIds = boundSlotIds,
                 satelliteControllerTypes = buildSlotTypes(id, boundSlotIds, types),
@@ -251,7 +248,7 @@ class ConnectionsComposer
                 id = entry.id,
                 kind = ConnectionKind.BLUETOOTH,
                 label = entry.name.ifEmpty { entry.mac },
-                detail = context.getString(R.string.bt_row_detail, entry.profileName, entry.mac),
+                detail = copy.btRowDetail(entry.profileName, entry.mac),
                 live = live,
                 boundSlotIds = boundSlotIds,
                 btProfile = entry.profileName,
@@ -267,14 +264,14 @@ class ConnectionsComposer
             val detail =
                 when {
                     slotState.connected -> slotState.connectedName.orEmpty()
-                    slotState.registered -> context.getString(R.string.bt_transient_ready_to_pair)
-                    slotState.acquiring || slotState.autoReconnecting -> context.getString(R.string.bt_transient_acquiring)
-                    else -> context.getString(R.string.bt_transient_idle)
+                    slotState.registered -> copy.btTransientReadyToPair()
+                    slotState.acquiring || slotState.autoReconnecting -> copy.btTransientAcquiring()
+                    else -> copy.btTransientIdle()
                 }
             return ConnectionSummary(
                 id = id,
                 kind = ConnectionKind.BLUETOOTH,
-                label = slotState.profileName ?: context.getString(R.string.default_bluetooth_gamepad_label),
+                label = slotState.profileName ?: copy.defaultBluetoothGamepadLabel(),
                 detail = detail,
                 live = liveStateOf(slotState),
                 boundSlotIds = boundSlotIds,
@@ -322,7 +319,7 @@ class ConnectionsComposer
                     id = id,
                     kind = ConnectionKind.MOONLIGHT,
                     label = host.name.ifEmpty { host.endpoint },
-                    detail = context.getString(R.string.moonlight_row_detail, host.endpoint),
+                    detail = copy.moonlightRowDetail(host.endpoint),
                     live = live,
                     boundSlotIds = bound,
                     satelliteControllerTypes = buildSlotTypes(id, bound, types),

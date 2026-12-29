@@ -5,26 +5,13 @@ package com.tinkernorth.dish.source.store
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.runtime.Immutable
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.UsbDefaultPath
+import com.tinkernorth.dish.core.model.UsbInputPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-
-@Immutable
-enum class UsbDefaultPath(
-    val wireKey: String,
-) {
-    DIRECT("direct"),
-    STANDARD("standard"),
-}
-
-@Immutable
-data class UsbInputPreferences(
-    val defaultPath: UsbDefaultPath = UsbDefaultPath.DIRECT,
-    val autoClaim: Boolean = true,
-)
 
 /**
  * Default USB input path and auto-claim preference for Settings › Platform and input (D-72).

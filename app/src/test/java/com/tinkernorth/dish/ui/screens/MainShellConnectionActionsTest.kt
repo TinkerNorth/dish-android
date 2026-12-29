@@ -3,7 +3,6 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -11,6 +10,8 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
+import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -42,7 +43,7 @@ class MainShellConnectionActionsTest {
         connectionsUi: MutableStateFlow<ConnectionsUiState> = MutableStateFlow(ConnectionsUiState.Empty),
         bindingUi: MutableStateFlow<ConfigUiState> = MutableStateFlow(ConfigUiState()),
         nav: DishNavigator = mockk(relaxed = true),
-    ): MainShellController {
+    ): ShellCommandDispatcher {
         val mainVm =
             mockk<MainViewModel>(relaxed = true) {
                 every { uiState } returns MutableStateFlow(MainUiState())
@@ -66,29 +67,32 @@ class MainShellConnectionActionsTest {
             mockk<ConnectionCoordinator>(relaxed = true) {
                 every { connections } returns hubConnections
             }
-        val deps =
-            MainShellDeps(
-                context = mockk<Context>(relaxed = true),
-                viewModels =
-                    MainShellViewModels(
-                        main = mainVm,
-                        connections = connVm,
-                        detail = detailVm,
-                        settings = mockk<DishSettingsViewModel>(relaxed = true),
-                        binding = bindingVm,
-                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
-                    ),
-                satellite = mockk<SatelliteConnectionManager>(relaxed = true),
-                moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
-                btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
-                hub = hub,
-                notifications = mockk<DishNotifications>(relaxed = true),
-                nav = nav,
-            )
-        return MainShellController(
-            deps = deps,
-            navViewModel = MainShellNavigationViewModel(SavedStateHandle()),
+        return ShellCommandDispatcher(
+            viewModels =
+                MainShellViewModels(
+                    main = mainVm,
+                    connections = connVm,
+                    detail = detailVm,
+                    settings = mockk<DishSettingsViewModel>(relaxed = true),
+                    binding = bindingVm,
+                    btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
+                ),
+            sessionVms =
+                MainShellSessionViewModels(
+                    nav = MainShellNavigationViewModel(SavedStateHandle()),
+                    pairing = SatellitePairingViewModel(FakeSatellitePairingPort()),
+                ),
+            hostServices =
+                ShellHostServices(
+                    satellite = mockk<SatelliteConnectionManager>(relaxed = true),
+                    moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
+                    btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
+                    hub = hub,
+                    notifications = mockk<DishNotifications>(relaxed = true),
+                    nav = nav,
+                ),
             hooks = mockk<MainShellActivityHooks>(relaxed = true),
+            platform = FakeShellPlatformBridge(),
         )
     }
 
@@ -203,7 +207,7 @@ class MainShellConnectionActionsTest {
 
         // Controller Detail (D-88) is 100% immediate-apply: switches directly to Settings & clears remap.
         controller.handle(ShellIntent.SelectController("pad-1"))
-        controller.openButtonRemapFor("pad-1")
+        controller.openButtonRemap("pad-1")
         assertEquals("pad-1", controller.state.value.showingRemapForSlotId)
 
         controller.handle(ShellIntent.Detail("pad-1", ControllerDetailIntent.OpenSettingsForwardedFeatures))

@@ -72,7 +72,7 @@ class DiagnosticsViewModel
             val rows: LatencyRows,
         )
 
-        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope, sources.defaultDispatcher)
 
         // WhileSubscribed ties the probe to the screen: the collector lives inside
         // repeatOnLifecycle(STARTED), so leaving the screen stops the fast pings.

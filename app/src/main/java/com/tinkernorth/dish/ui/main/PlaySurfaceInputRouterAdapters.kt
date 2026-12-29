@@ -3,7 +3,7 @@
 
 package com.tinkernorth.dish.ui.main
 
-import com.tinkernorth.dish.core.jni.SlotReportNative
+import com.tinkernorth.dish.core.jni.PlayPointerKeyboardNativeGateway
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.hotpath.overlay.PlayMoonlightSink
 import com.tinkernorth.dish.hotpath.overlay.PlaySatelliteSink
@@ -12,14 +12,38 @@ import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_MIDDLE
 import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_RIGHT
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.screen.HardwareCursorState
+import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.readCursorInto
+
+/** Production [PlaySessionHandleSource] backed by [SatelliteConnectionManager] and [ScreenController]. */
+internal class LivePlaySessionHandleSource(
+    private val satellite: SatelliteConnectionManager,
+    private val screenController: ScreenController,
+) : PlaySessionHandleSource {
+    override fun sessionHandle(connectionId: String): Int = satellite.get(connectionId)?.handle ?: -1
+
+    override fun screenEpoch(connectionId: String): Long =
+        screenController.screens
+            .screenOf(connectionId)
+            ?.state
+            ?.epoch ?: 0L
+
+    override fun readCursorInto(
+        connectionId: String,
+        into: HardwareCursorState,
+        rgbaScratch: ByteArray,
+    ): Boolean = screenController.readCursorInto(connectionId, into, rgbaScratch)
+}
 
 /**
  * Production Satellite sink forwarding zero-allocation primitive frames from `PlayInputRouter`
- * into `SlotReportNative` / `SatelliteConnectionManager`, with clean v5/v6 `MSG_POINTER` fallback.
+ * into [PlayPointerKeyboardNativeGateway] / `SatelliteConnectionManager`, with clean v5/v6 fallback.
  */
 internal class SatellitePlayInputSink(
     private val connectionId: String,
     private val satellite: SatelliteConnectionManager,
+    private val nativeGateway: PlayPointerKeyboardNativeGateway,
 ) : PlaySatelliteSink {
     private var legacyCursorX: Int = 0
     private var legacyCursorY: Int = 0
@@ -47,7 +71,7 @@ internal class SatellitePlayInputSink(
     ): Boolean {
         val handle = satellite.get(connectionId)?.handle ?: -1
         if (handle < 0) return false
-        return SlotReportNative.sendPointerRel(handle, dx, dy, buttons, flags, wheelV, wheelH, eventTimeUs)
+        return nativeGateway.sendPointerRel(handle, dx, dy, buttons, flags, wheelV, wheelH, eventTimeUs)
     }
 
     override fun sendPointerLegacyFallback(
@@ -65,7 +89,7 @@ internal class SatellitePlayInputSink(
         if ((buttons and ROUTER_MOUSE_BTN_LEFT) != 0) flagsAndButtons = flagsAndButtons or LEGACY_BTN_LEFT
         if ((buttons and ROUTER_MOUSE_BTN_RIGHT) != 0) flagsAndButtons = flagsAndButtons or LEGACY_BTN_RIGHT
         if ((buttons and ROUTER_MOUSE_BTN_MIDDLE) != 0) flagsAndButtons = flagsAndButtons or LEGACY_BTN_MIDDLE
-        return SlotReportNative.sendPointer(
+        return nativeGateway.sendPointerLegacy(
             handle = handle,
             flagsAndButtons = flagsAndButtons,
             trackingIds = 1,
@@ -90,7 +114,7 @@ internal class SatellitePlayInputSink(
     ): Boolean {
         val handle = satellite.get(connectionId)?.handle ?: -1
         if (handle < 0) return false
-        return SlotReportNative.sendPointerAbs(handle, normX, normY, buttons, flags, wheelV, wheelH, seq, eventTimeUs)
+        return nativeGateway.sendPointerAbs(handle, normX, normY, buttons, flags, wheelV, wheelH, seq, eventTimeUs)
     }
 
     override fun sendTouchV7(
@@ -100,7 +124,7 @@ internal class SatellitePlayInputSink(
     ): Boolean {
         val handle = satellite.get(connectionId)?.handle ?: -1
         if (handle < 0) return false
-        return SlotReportNative.sendTouch(handle, flags, count, packedContacts)
+        return nativeGateway.sendTouch(handle, flags, count, packedContacts)
     }
 
     override fun sendPenV7(
@@ -115,7 +139,7 @@ internal class SatellitePlayInputSink(
     ): Boolean {
         val handle = satellite.get(connectionId)?.handle ?: -1
         if (handle < 0) return false
-        return SlotReportNative.sendPen(
+        return nativeGateway.sendPen(
             handle = handle,
             eventTypeAndTool = eventTypeAndTool,
             normX = normX,
@@ -137,7 +161,7 @@ internal class SatellitePlayInputSink(
     ): Boolean {
         val handle = satellite.get(connectionId)?.handle ?: -1
         if (handle < 0) return false
-        return SlotReportNative.sendKeyboard(handle, hidUsage, flags, modifiers, seq, eventTimeUs)
+        return nativeGateway.sendKeyboard(handle, hidUsage, flags, modifiers, seq, eventTimeUs)
     }
 
     override fun sendTextV7(
@@ -146,7 +170,7 @@ internal class SatellitePlayInputSink(
     ): Boolean {
         val handle = satellite.get(connectionId)?.handle ?: -1
         if (handle < 0) return false
-        return SlotReportNative.sendText(handle, seq, utf8)
+        return nativeGateway.sendText(handle, seq, utf8)
     }
 
     private companion object {

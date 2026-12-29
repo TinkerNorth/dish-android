@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.PlayAutoBindContext
 import com.tinkernorth.dish.core.model.SeparateScreenReason
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
@@ -68,6 +69,7 @@ data class MultiStreamJoinPromptUi(
     val fallbackDisplayId: String? = null,
     val separateScreenReason: SeparateScreenReason? = null,
     val isBusy: Boolean = false,
+    val bindContext: PlayAutoBindContext = PlayAutoBindContext(pcName, emptyList(), 0, 0),
 )
 
 @Immutable
@@ -76,6 +78,7 @@ data class TvTakeoverPromptUi(
     val pcName: String,
     val appId: String,
     val currentPlaceLabel: String,
+    val bindContext: PlayAutoBindContext = PlayAutoBindContext(pcName, emptyList(), 0, 0),
 )
 
 /**

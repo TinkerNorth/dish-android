@@ -3,7 +3,7 @@
 
 package com.tinkernorth.dish.composer
 
-import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

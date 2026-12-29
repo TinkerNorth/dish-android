@@ -50,7 +50,7 @@ class MoonlightPortIntegrationTest {
                 .setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse("dish://connections"))
         scenario = ActivityScenario.launch(intent)
-        scenario.onActivity { moonlight = it.moonlight }
+        scenario.onActivity { moonlight = it.eventDeps.moonlight }
     }
 
     @After

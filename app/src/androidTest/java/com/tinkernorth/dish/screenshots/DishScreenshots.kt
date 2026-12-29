@@ -12,7 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.di.InputLifecycleObserversInitializer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -194,18 +194,18 @@ class DishScreenshots {
     }
 
     private fun captureMainActivitySingletons(activity: MainActivity) {
-        satellite = activity.satellite
-        val slots = activity.hub.testSlotStores()
+        satellite = activity.eventDeps.satellite
+        val slots = activity.eventDeps.hub.testSlotStores()
         bindingStore = slots.bindings
         typeStore = slots.types
-        registry = activity.gamepadRegistry
+        registry = activity.chromeDeps.gamepad.gamepadRegistry
         val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
         batteryStore = (vm.fieldValue("telemetry") as MainTelemetrySources).batteryStatusStore
     }
 
     private fun freezeHeroUi(scenario: ActivityScenario<MainActivity>) {
         waitForScanToFinish()
-        pushFlow(satellite, "_discoveredServers", emptyList<DiscoveredServer>())
+        pushFlow(satellite.fieldValue("discoveryController"), "_discoveredServers", emptyList<DiscoveredServer>())
         settle(600)
         scenario.onActivity(::applyFrozenHeroState)
         settle(600)
@@ -271,7 +271,7 @@ class DishScreenshots {
                 .setData(Uri.parse("dish://connections"))
         ActivityScenario.launch<MainActivity>(intent).use {
             waitForScanToFinish()
-            pushFlow(satellite, "_discoveredServers", emptyList<DiscoveredServer>())
+            pushFlow(satellite.fieldValue("discoveryController"), "_discoveredServers", emptyList<DiscoveredServer>())
             settle(800)
             shoot("04_connections")
         }

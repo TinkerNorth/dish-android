@@ -8,7 +8,8 @@ import com.tinkernorth.dish.composer.BundleCapture
 import com.tinkernorth.dish.composer.BundleCapturedReport
 import com.tinkernorth.dish.composer.BundleHidDescriptor
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
-import kotlinx.coroutines.Dispatchers
+import com.tinkernorth.dish.di.MainDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -31,10 +32,11 @@ class ControllerCapturer
         private val usb: UsbGamepadManager,
         private val native: PhysicalInputNative,
         private val json: Json,
+        @param:MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     ) {
         // Null when the pad is not a Direct claim any more.
         suspend fun capture(syntheticId: Int): BundleCapture? {
-            val descriptors = withContext(Dispatchers.Main) { descriptorsOf(syntheticId) } ?: return null
+            val descriptors = withContext(mainDispatcher) { descriptorsOf(syntheticId) } ?: return null
             if (!native.armReportCapture(syntheticId)) return null
             val reports = awaitReports(syntheticId)
             return descriptors.copy(restReports = reports)

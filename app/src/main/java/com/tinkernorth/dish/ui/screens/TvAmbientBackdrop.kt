@@ -18,8 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
-import com.tinkernorth.dish.repository.DEFAULT_HERO_HEIGHT_PX
-import com.tinkernorth.dish.repository.DEFAULT_HERO_WIDTH_PX
+import com.tinkernorth.dish.core.model.DEFAULT_HERO_HEIGHT_PX
+import com.tinkernorth.dish.core.model.DEFAULT_HERO_WIDTH_PX
 import com.tinkernorth.dish.ui.common.rememberAppArtImage
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.theme.DishTheme

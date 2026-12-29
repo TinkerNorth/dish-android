@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
@@ -18,9 +19,8 @@ import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ViewerPhase
-import com.tinkernorth.dish.source.screen.Viewing
+import com.tinkernorth.dish.core.model.ViewerPhase
+import com.tinkernorth.dish.core.model.Viewing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

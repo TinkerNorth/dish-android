@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.model.GlobalFeatureSettings
+import com.tinkernorth.dish.core.model.GlobalLightBarMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

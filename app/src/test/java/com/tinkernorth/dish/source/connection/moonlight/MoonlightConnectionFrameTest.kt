@@ -7,13 +7,13 @@ import com.tinkernorth.dish.architecture.testing.allocatedBytesDuring
 import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
 import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.core.input.WBUTTON_MIC_MUTE
+import com.tinkernorth.dish.core.model.TouchpadReport
 import com.tinkernorth.dish.core.net.moonlight.BTN_A
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.core.net.moonlight.MoonlightControlSession
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.XBOX
-import com.tinkernorth.dish.source.connection.TouchpadReport
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.StandardTestDispatcher

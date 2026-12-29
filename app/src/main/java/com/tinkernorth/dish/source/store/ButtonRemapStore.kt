@@ -7,25 +7,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.RemapButton
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-
-enum class RemapButton(
-    val wireKey: String,
-    val label: String,
-) {
-    SOUTH("south", "A / Cross"),
-    EAST("east", "B / Circle"),
-    WEST("west", "X / Square"),
-    NORTH("north", "Y / Triangle"),
-    L1("l1", "LB / L1"),
-    R1("r1", "RB / R1"),
-    L3("l3", "LS / L3"),
-    R3("r3", "RS / R3"),
-    SELECT("select", "View / Share"),
-    START("start", "Menu / Options"),
-}
 
 /**
  * Per-controller button remap overrides (D-70). Empty map means identity mapping.

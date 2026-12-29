@@ -44,7 +44,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     @Inject lateinit var latencyProfilingStore: LatencyProfilingStore
 
     private val viewModel: DiagnosticsViewModel by viewModels()
-    private lateinit var binding: ActivityDiagnosticsBinding
+    private var binding: ActivityDiagnosticsBinding? = null
     private val nav by lazy { DishNavigator(this) }
     private var activeDialog: AlertDialog? = null
 
@@ -52,28 +52,29 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = setScaffoldContent(ActivityDiagnosticsBinding::inflate)
-        setupDishToolbar(binding.toolbar)
+        val views = setScaffoldContent(ActivityDiagnosticsBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
 
-        binding.sectionSupport.labelSection.setText(R.string.diagnostics_section_support)
-        binding.sectionControllerDb.labelSection.setText(R.string.settings_section_controller_db)
-        binding.btnReportProblem.setOnClickListener { nav.toSupportReport(question = false) }
-        binding.btnAskQuestion.setOnClickListener { nav.toSupportReport(question = true) }
-        binding.btnControllerDbCheckNow.setOnClickListener { viewModel.checkControllerDbNow() }
-        binding.sectionRadios.labelSection.setText(R.string.diagnostics_section_radios)
-        binding.sectionControllers.labelSection.setText(R.string.section_controllers)
-        binding.sectionConnections.labelSection.setText(R.string.section_connections)
-        binding.sectionLatency.labelSection.setText(R.string.diagnostics_section_latency)
-        binding.sectionEvents.labelSection.setText(R.string.diagnostics_section_events)
-        binding.btnCopyEvents.setOnClickListener { copyEventsToClipboard() }
+        views.sectionSupport.labelSection.setText(R.string.diagnostics_section_support)
+        views.sectionControllerDb.labelSection.setText(R.string.settings_section_controller_db)
+        views.btnReportProblem.setOnClickListener { nav.toSupportReport(question = false) }
+        views.btnAskQuestion.setOnClickListener { nav.toSupportReport(question = true) }
+        views.btnControllerDbCheckNow.setOnClickListener { viewModel.checkControllerDbNow() }
+        views.sectionRadios.labelSection.setText(R.string.diagnostics_section_radios)
+        views.sectionControllers.labelSection.setText(R.string.section_controllers)
+        views.sectionConnections.labelSection.setText(R.string.section_connections)
+        views.sectionLatency.labelSection.setText(R.string.diagnostics_section_latency)
+        views.sectionEvents.labelSection.setText(R.string.diagnostics_section_events)
+        views.btnCopyEvents.setOnClickListener { copyEventsToClipboard() }
         if (!DishPlatformPolicy(isTelevision = isTelevision()).showsDiagnosticsControllersAndBench) {
-            applyDiagnosticsControllerOmissions()
+            applyDiagnosticsControllerOmissions(views)
         }
 
         // Seed the switch synchronously BEFORE the listener exists: the collector below runs
         // async (onStart), so with profiling already on, its first emission would flip a live
         // listener and pop the confirmation on every screen open.
-        binding.switchLatencyProfiling.isChecked = latencyProfilingStore.state.value
+        views.switchLatencyProfiling.isChecked = latencyProfilingStore.state.value
 
         observe(viewModel.overview, ::renderOverview)
         observe(viewModel.wifi, ::renderWifi)
@@ -82,7 +83,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
         observe(latencyProfilingStore.state, ::syncLatencySwitch)
         observe(viewModel.controllerDb, ::renderControllerDb)
         observe(viewModel.supportEvents, ::onSupportEvent)
-        wireLatencySwitch()
+        wireLatencySwitch(views)
     }
 
     private fun <T> observe(
@@ -100,17 +101,18 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
 
     // ── Radios ──────────────────────────────────────────────────────────────
 
-    private fun applyDiagnosticsControllerOmissions() {
-        binding.sectionControllerDb.root.visibility = View.GONE
-        binding.containerControllerDb.visibility = View.GONE
-        binding.btnControllerDbCheckNow.visibility = View.GONE
-        binding.sectionControllers.root.visibility = View.GONE
-        binding.containerControllers.visibility = View.GONE
-        binding.sectionLatency.root.visibility = View.GONE
-        binding.cardLatency.visibility = View.GONE
+    private fun applyDiagnosticsControllerOmissions(views: ActivityDiagnosticsBinding) {
+        views.sectionControllerDb.root.visibility = View.GONE
+        views.containerControllerDb.visibility = View.GONE
+        views.btnControllerDbCheckNow.visibility = View.GONE
+        views.sectionControllers.root.visibility = View.GONE
+        views.containerControllers.visibility = View.GONE
+        views.sectionLatency.root.visibility = View.GONE
+        views.cardLatency.visibility = View.GONE
     }
 
     private fun renderRadios(overview: Overview) {
+        val views = binding ?: return
         val showAllRadios = DishPlatformPolicy(isTelevision = isTelevision()).showsDiagnosticsControllersAndBench
         val specs =
             if (!showAllRadios) {
@@ -128,7 +130,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                     DiagCardSpec(key = "usb", title = getString(R.string.diagnostics_radio_usb), lines = usbLines(overview.controllers)),
                 )
             }
-        binding.containerRadios.renderKeyedCards(specs)
+        views.containerRadios.renderKeyedCards(specs)
     }
 
     // ── Controllers ─────────────────────────────────────────────────────────
@@ -137,6 +139,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
         items: List<ControllerDiag>,
         ignored: List<IgnoredInputDiag>,
     ) {
+        val views = binding ?: return
         val controllerSpecs =
             items.map { diag ->
                 DiagCardSpec(
@@ -160,7 +163,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                         )
                     }
             }
-        binding.containerControllers.renderKeyedCards(specs = controllerSpecs + ignoredSpecs) { actions, slotKey ->
+        views.containerControllers.renderKeyedCards(specs = controllerSpecs + ignoredSpecs) { actions, slotKey ->
             val diag = items.firstOrNull { it.slotId == slotKey }
             bindControllerActions(actions, diag)
         }
@@ -189,14 +192,15 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Controller database ─────────────────────────────────────────────────
 
     private fun renderControllerDb(status: ControllerDbStatus) {
+        val views = binding ?: return
         val spec =
             DiagCardSpec(
                 key = "controller_db",
                 title = getString(R.string.diagnostics_controller_db_title),
                 lines = controllerDbLines(status),
             )
-        binding.containerControllerDb.renderKeyedCards(listOf(spec))
-        binding.btnControllerDbCheckNow.isEnabled = controllerDbCheckNowEnabled(status)
+        views.containerControllerDb.renderKeyedCards(listOf(spec))
+        views.btnControllerDbCheckNow.isEnabled = controllerDbCheckNowEnabled(status)
     }
 
     private fun controllerDbLines(status: ControllerDbStatus): List<String> {
@@ -231,6 +235,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Hosts ───────────────────────────────────────────────────────────────
 
     private fun renderHosts(hosts: List<HostDiag>) {
+        val views = binding ?: return
         val specs =
             hosts.map { host ->
                 DiagCardSpec(
@@ -240,7 +245,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                     hasActions = true,
                 )
             }
-        binding.containerConnections.renderKeyedCards(
+        views.containerConnections.renderKeyedCards(
             specs = specs,
             emptyText = getString(R.string.diagnostics_no_connections),
         ) { actions, hostKey ->
@@ -261,13 +266,14 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Latency profiling toggle + warning ──────────────────────────────────
 
     private fun syncLatencySwitch(enabled: Boolean) {
-        if (binding.switchLatencyProfiling.isChecked != enabled) {
-            binding.switchLatencyProfiling.isChecked = enabled
+        val views = binding ?: return
+        if (views.switchLatencyProfiling.isChecked != enabled) {
+            views.switchLatencyProfiling.isChecked = enabled
         }
     }
 
-    private fun wireLatencySwitch() {
-        binding.switchLatencyProfiling.setOnCheckedChangeListener { switch, isChecked -> onLatencySwitchChanged(switch, isChecked) }
+    private fun wireLatencySwitch(views: ActivityDiagnosticsBinding) {
+        views.switchLatencyProfiling.setOnCheckedChangeListener { switch, isChecked -> onLatencySwitchChanged(switch, isChecked) }
     }
 
     // Programmatic syncs (collector echo, dialog-cancel revert) land here too; only a change
@@ -287,6 +293,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     override fun onDestroy() {
         activeDialog?.dismiss()
         activeDialog = null
+        binding = null
         super.onDestroy()
     }
 
@@ -322,7 +329,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Latency rows ────────────────────────────────────────────────────────
 
     private fun renderLatency(panel: LatencyPanelUi) {
-        val container = binding.containerLatencyStats
+        val container = binding?.containerLatencyStats ?: return
         when (panel.ui) {
             LatencyUi.Off -> {
                 container.renderLines(emptyList(), getString(R.string.diagnostics_latency_off_hint))
@@ -355,12 +362,13 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Events (flight recorder) ────────────────────────────────────────────
 
     private fun renderEvents(entries: List<DiagnosticsLogEntry>) {
+        val views = binding ?: return
         val lines =
             entries
                 .takeLast(SHOWN_EVENTS)
                 .asReversed()
                 .map(::formatEvent)
-        binding.containerEvents.renderLines(lines, getString(R.string.diagnostics_events_empty))
+        views.containerEvents.renderLines(lines, getString(R.string.diagnostics_events_empty))
     }
 
     private fun copyEventsToClipboard() {
@@ -372,6 +380,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Wi-Fi link ──────────────────────────────────────────────────────────
 
     private fun renderWifi(link: WifiLink?) {
+        val views = binding ?: return
         val value =
             when {
                 link == null -> getString(R.string.diagnostics_wifi_none)
@@ -383,7 +392,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                         link.linkSpeedMbps,
                     )
             }
-        binding.tvWifiLink.setTextIfChanged(getString(R.string.diagnostics_kv, getString(R.string.diagnostics_wifi), value))
+        views.tvWifiLink.setTextIfChanged(getString(R.string.diagnostics_kv, getString(R.string.diagnostics_wifi), value))
     }
 
     private companion object {

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.jni.ControllerRepository
+import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
@@ -14,7 +15,6 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManag
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -81,13 +81,14 @@ class HostTelemetryStore
             controllerRepo: ControllerRepository,
             json: Json,
             scope: CoroutineScope,
+            dispatchers: DishDispatchers,
         ) : this(
             satellite = satellite,
             moonlight = moonlight,
             controllerRepo = controllerRepo,
             json = json,
             scope = scope,
-            computeDispatcher = Dispatchers.Default,
+            computeDispatcher = dispatchers.default,
             pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
         )
 

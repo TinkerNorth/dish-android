@@ -11,7 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.ui.main.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

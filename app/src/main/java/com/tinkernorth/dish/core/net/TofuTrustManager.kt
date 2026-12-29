@@ -2,21 +2,18 @@
 
 package com.tinkernorth.dish.core.net
 
-import android.util.Log
-import com.tinkernorth.dish.repository.SatellitePinRepository
-import com.tinkernorth.dish.repository.TofuVerdict
-import com.tinkernorth.dish.repository.Unpinned
-import com.tinkernorth.dish.repository.sha256FingerprintHex
+import com.tinkernorth.dish.core.model.CoreLogSink
+import com.tinkernorth.dish.core.model.NoOpCoreLogSink
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLSession
 import javax.net.ssl.X509TrustManager
 
 /**
- * How a TLS handshake validates a host's self-signed certificate against [SatellitePinRepository].
+ * How a TLS handshake validates a host's self-signed certificate against [HostPinStore].
  *
- * [Standard] settles through [SatellitePinRepository] (normal TOFU/pinning).
- * [ReadOnlyProbe] NEVER mutates [SatellitePinRepository] (no `settle`, `pin`, or `forget`, and no
+ * [Standard] settles through [HostPinStore] (normal TOFU/pinning).
+ * [ReadOnlyProbe] NEVER mutates [HostPinStore] (no `settle`, `pin`, or `forget`, and no
  * `DroppedPins` entries): when [expectedPin] is non-null, only a matching certificate is accepted;
  * otherwise, any valid leaf certificate is accepted for the unauthenticated probe alone.
  */
@@ -56,16 +53,18 @@ sealed interface PinPolicy {
 @Suppress("CustomX509TrustManager")
 internal class TofuTrustManager(
     private val hostId: String,
-    private val pins: SatellitePinRepository,
+    private val pins: HostPinStore,
     private val policy: PinPolicy,
     private val onMismatch: () -> Unit = {},
+    private val log: CoreLogSink = NoOpCoreLogSink(),
 ) : X509TrustManager {
     constructor(
         hostId: String,
-        pins: SatellitePinRepository,
+        pins: HostPinStore,
         unpinned: Unpinned,
         onMismatch: () -> Unit = {},
-    ) : this(hostId, pins, PinPolicy.Standard(unpinned), onMismatch)
+        log: CoreLogSink = NoOpCoreLogSink(),
+    ) : this(hostId, pins, PinPolicy.Standard(unpinned), onMismatch, log)
 
     // Only ever the client side of a handshake; a peer asking this side to vouch for a
     // client certificate is outside the contract, so it is refused, never waved through.
@@ -100,11 +99,11 @@ internal class TofuTrustManager(
         unpinned: Unpinned,
     ) {
         when (pins.settle(hostId, presented, unpinned, dropsAtStart)) {
-            TofuVerdict.TRUST_FIRST_USE -> Log.i(TAG, "pinned a certificate on first use")
+            TofuVerdict.TRUST_FIRST_USE -> log.info(TAG, "pinned a certificate on first use")
             TofuVerdict.MATCH -> Unit
             TofuVerdict.MISMATCH -> failMismatch()
             TofuVerdict.FORGOTTEN -> {
-                Log.w(TAG, "the host was forgotten; trusting nothing it presents")
+                log.warn(TAG, "the host was forgotten; trusting nothing it presents")
                 throw CertificateException("host forgotten")
             }
         }
@@ -120,7 +119,7 @@ internal class TofuTrustManager(
     }
 
     private fun failMismatch(): Nothing {
-        Log.e(TAG, "cert pin MISMATCH, aborting (possible MITM)")
+        log.error(TAG, "cert pin MISMATCH, aborting (possible MITM)")
         onMismatch()
         throw CertificateException("cert pin mismatch")
     }

@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.content.Context
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
@@ -16,6 +17,10 @@ import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.bluetoothActionDisplay
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
 import com.tinkernorth.dish.ui.connections.moonlightActionDisplay
+import com.tinkernorth.dish.ui.kit.DishCardMenuItem
+import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.emptyDishList
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.BindingPrimaryTarget
 import com.tinkernorth.dish.ui.main.ControllerPrimaryTarget
 import com.tinkernorth.dish.ui.main.ControllerRow
@@ -97,74 +102,104 @@ internal fun controllerMenuInputFor(row: ControllerRow): ControllerMenuInput {
 internal fun pcMenuInputFor(
     connectionId: String,
     connectionsUi: ConnectionsUiState,
-): PcMenuInput {
-    val satKnown = connectionsUi.satelliteRows.filterIsInstance<SatelliteRow.Known>().firstOrNull { it.summary.id == connectionId }
-    val moonKnown = connectionsUi.moonlightRows.filterIsInstance<MoonlightRow.Known>().firstOrNull { it.summary.id == connectionId }
-    val bt = connectionsUi.bluetoothSummaries.firstOrNull { it.id == connectionId }
-    return when {
-        satKnown != null -> satelliteKnownMenuInput(satKnown)
-        moonKnown != null -> moonlightKnownMenuInput(moonKnown)
-        bt != null -> bluetoothMenuInput(bt, connectionId in connectionsUi.rememberedBtIds)
-        else ->
-            PcMenuInput(
-                canOpenMouse = false,
-                canDisconnect = false,
-                canForget = false,
-                primaryActionLabelRes = R.string.dish_pair,
-            )
+): PcMenuInput = PcMenuInputMapper().map(connectionId, connectionsUi)
+
+@androidx.compose.runtime.Stable
+private class PcMenuInputMapper {
+    fun map(
+        connectionId: String,
+        connectionsUi: ConnectionsUiState,
+    ): PcMenuInput {
+        val satKnown = connectionsUi.satelliteRows.filterIsInstance<SatelliteRow.Known>().firstOrNull { it.summary.id == connectionId }
+        val moonKnown = connectionsUi.moonlightRows.filterIsInstance<MoonlightRow.Known>().firstOrNull { it.summary.id == connectionId }
+        val bt = connectionsUi.bluetoothSummaries.firstOrNull { it.id == connectionId }
+        return when {
+            satKnown != null -> satelliteKnownMenuInput(satKnown)
+            moonKnown != null -> moonlightKnownMenuInput(moonKnown)
+            bt != null -> bluetoothMenuInput(bt, connectionId in connectionsUi.rememberedBtIds)
+            else ->
+                PcMenuInput(
+                    canOpenMouse = false,
+                    canDisconnect = false,
+                    canForget = false,
+                    primaryActionLabelRes = R.string.dish_pair,
+                )
+        }
+    }
+
+    private fun satelliteKnownMenuInput(row: SatelliteRow.Known): PcMenuInput {
+        val online = row.summary.live == LinkState.Connected
+        val canMouse = online && row.mouseControlSupported && (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
+        val action = mapSatelliteKnownCard(row).action?.takeIf { it.enabled }
+        val primaryRes = action?.takeIf { it.kind != PcActionKind.OPEN_MOUSE && it.kind != PcActionKind.CANCEL }?.labelRes
+        val canDisconnect =
+            online ||
+                row.summary.live == LinkState.Unstable ||
+                row.summary.live == LinkState.Connecting ||
+                row.awaitingApproval ||
+                row.retryRemainingSec != null
+        val disconnectIsCancel = row.summary.live == LinkState.Connecting || row.awaitingApproval
+        return PcMenuInput(
+            canOpenMouse = canMouse,
+            canDisconnect = canDisconnect,
+            disconnectIsCancel = disconnectIsCancel,
+            canForget = true,
+            primaryActionLabelRes = primaryRes,
+        )
+    }
+
+    private fun moonlightKnownMenuInput(row: MoonlightRow.Known): PcMenuInput {
+        val online = row.summary.live == LinkState.Connected
+        val action = moonlightActionDisplay(row, online).takeIf { it.enabled }
+        val primaryRes = action?.takeIf { it.kind != PcActionKind.OPEN_MOUSE && it.kind != PcActionKind.CANCEL }?.labelRes
+        val canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting
+        return PcMenuInput(
+            canOpenMouse = false,
+            canDisconnect = canDisconnect,
+            disconnectIsCancel = row.summary.live == LinkState.Connecting,
+            canForget = true,
+            primaryActionLabelRes = primaryRes,
+        )
+    }
+
+    private fun bluetoothMenuInput(
+        summary: ConnectionSummary,
+        remembered: Boolean,
+    ): PcMenuInput {
+        val action = bluetoothActionDisplay(summary)?.takeIf { it.enabled }
+        val primaryRes = action?.takeIf { it.kind != PcActionKind.CANCEL }?.labelRes
+        val canDisconnect =
+            summary.live == LinkState.Connected ||
+                summary.live == LinkState.Connecting ||
+                summary.live == LinkState.Unstable
+        return PcMenuInput(
+            canOpenMouse = false,
+            canDisconnect = canDisconnect,
+            disconnectIsCancel = summary.live == LinkState.Connecting,
+            canForget = remembered,
+            primaryActionLabelRes = primaryRes,
+        )
     }
 }
 
-private fun satelliteKnownMenuInput(row: SatelliteRow.Known): PcMenuInput {
-    val online = row.summary.live == LinkState.Connected
-    val canMouse = online && row.mouseControlSupported && (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
-    val action = mapSatelliteKnownCard(row).action?.takeIf { it.enabled }
-    val primaryRes = action?.takeIf { it.kind != PcActionKind.OPEN_MOUSE && it.kind != PcActionKind.CANCEL }?.labelRes
-    val canDisconnect =
-        online ||
-            row.summary.live == LinkState.Unstable ||
-            row.summary.live == LinkState.Connecting ||
-            row.awaitingApproval ||
-            row.retryRemainingSec != null
-    val disconnectIsCancel = row.summary.live == LinkState.Connecting || row.awaitingApproval
-    return PcMenuInput(
-        canOpenMouse = canMouse,
-        canDisconnect = canDisconnect,
-        disconnectIsCancel = disconnectIsCancel,
-        canForget = true,
-        primaryActionLabelRes = primaryRes,
-    )
+internal fun resolveBindingCardMenuItems(
+    context: Context,
+    row: ControllerRow,
+    hostFeatures: HostFeatureSet? = null,
+): DishList<DishCardMenuItem> {
+    val input = bindingMenuInputFor(row, hostFeatures) ?: return emptyDishList()
+    return resolveCardMenuItems(bindingContextMenuSpecs(input), context::getString).toDishList()
 }
 
-private fun moonlightKnownMenuInput(row: MoonlightRow.Known): PcMenuInput {
-    val online = row.summary.live == LinkState.Connected
-    val action = moonlightActionDisplay(row, online).takeIf { it.enabled }
-    val primaryRes = action?.takeIf { it.kind != PcActionKind.OPEN_MOUSE && it.kind != PcActionKind.CANCEL }?.labelRes
-    val canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting
-    return PcMenuInput(
-        canOpenMouse = false,
-        canDisconnect = canDisconnect,
-        disconnectIsCancel = row.summary.live == LinkState.Connecting,
-        canForget = true,
-        primaryActionLabelRes = primaryRes,
-    )
-}
+internal fun resolveControllerCardMenuItems(
+    context: Context,
+    row: ControllerRow,
+): DishList<DishCardMenuItem> =
+    resolveCardMenuItems(controllerContextMenuSpecs(controllerMenuInputFor(row)), context::getString).toDishList()
 
-private fun bluetoothMenuInput(
-    summary: ConnectionSummary,
-    remembered: Boolean,
-): PcMenuInput {
-    val action = bluetoothActionDisplay(summary)?.takeIf { it.enabled }
-    val primaryRes = action?.takeIf { it.kind != PcActionKind.CANCEL }?.labelRes
-    val canDisconnect =
-        summary.live == LinkState.Connected ||
-            summary.live == LinkState.Connecting ||
-            summary.live == LinkState.Unstable
-    return PcMenuInput(
-        canOpenMouse = false,
-        canDisconnect = canDisconnect,
-        disconnectIsCancel = summary.live == LinkState.Connecting,
-        canForget = remembered,
-        primaryActionLabelRes = primaryRes,
-    )
-}
+internal fun resolvePcCardMenuItems(
+    context: Context,
+    connectionId: String,
+    connectionsUi: ConnectionsUiState,
+): DishList<DishCardMenuItem> =
+    resolveCardMenuItems(pcContextMenuSpecs(pcMenuInputFor(connectionId, connectionsUi)), context::getString).toDishList()

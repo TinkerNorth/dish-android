@@ -3,10 +3,10 @@
 package com.tinkernorth.dish.source.store
 
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.core.model.TrackpadPick
+import com.tinkernorth.dish.core.model.trackpadPickFromWire
 import com.tinkernorth.dish.repository.TrackpadPickPreference
 import com.tinkernorth.dish.repository.TrackpadPickRepository
-import com.tinkernorth.dish.repository.trackpadPickFromWire
 import javax.inject.Inject
 import javax.inject.Singleton
 

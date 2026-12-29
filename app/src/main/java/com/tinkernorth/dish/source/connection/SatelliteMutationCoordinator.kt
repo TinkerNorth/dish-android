@@ -7,12 +7,12 @@ import com.tinkernorth.dish.core.model.ControllerApplyDto
 import com.tinkernorth.dish.core.model.ControllerPutResponse
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.ControllerDescriptor
-import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.PAIRING_KEY_BYTES
 import com.tinkernorth.dish.core.net.PAIRING_KEY_HEX_LEN
 import com.tinkernorth.dish.core.net.hexToBytes
 import com.tinkernorth.dish.core.net.hmacProof
 import com.tinkernorth.dish.repository.ConnectionStore
+import com.tinkernorth.dish.source.connection.DiscoveryGateway
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart

@@ -3,6 +3,8 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.testing.TestLifecycleOwner
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.ControllerTypeStore

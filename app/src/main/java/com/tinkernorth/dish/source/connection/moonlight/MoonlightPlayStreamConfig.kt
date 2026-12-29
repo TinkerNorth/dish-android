@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.source.connection.moonlight
 
+import com.tinkernorth.dish.core.model.DecoderFacts
+import com.tinkernorth.dish.core.model.MoonlightHostFacts
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.StreamChromaPreference
 import com.tinkernorth.dish.core.model.StreamCodecPreference
@@ -13,9 +15,7 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
 import com.tinkernorth.dish.core.net.moonlight.SS_ENC_AUDIO
 import com.tinkernorth.dish.core.net.moonlight.SS_ENC_CONTROL_V2
-import com.tinkernorth.dish.source.screen.DecoderFacts
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
-import com.tinkernorth.dish.source.store.MoonlightHostFacts
 
 /**
  * Translates D-103 [ResolvedStreamSettings] plus live host & device capabilities into a

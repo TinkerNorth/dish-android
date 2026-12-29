@@ -3,11 +3,11 @@
 
 package com.tinkernorth.dish.composer
 
-import android.content.Context
-import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.core.net.moonlight.moonlightHostIdFor
+import com.tinkernorth.dish.fakes.FakeConnectionDetailCopy
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -63,15 +63,9 @@ class ConnectionsComposerMoonlightTest {
             every { remembered } returns rememberedHosts
         }
 
-    // The row detail is the one string here that carries data, so it is answered with what it holds.
-    private val context =
-        mockk<Context>(relaxed = true) {
-            every { getString(R.string.moonlight_row_detail, *anyVararg()) } answers { detailOf(args) }
-        }
-
     private val composer =
         ConnectionsComposer(
-            context = context,
+            copy = FakeConnectionDetailCopy(),
             satellite = satellite,
             bt = bt,
             moonlight = moonlight,
@@ -214,9 +208,4 @@ class ConnectionsComposerMoonlightTest {
         val DISCOVERED = MoonlightHost(name = "desk-pc.local", address = ADDRESS, uniqueId = UID)
         val RENAMED = MoonlightHost(name = "Renamed PC", address = ADDRESS, uniqueId = UID)
     }
-}
-
-private fun detailOf(args: List<Any?>): String {
-    val formatArgs = args[1] as Array<*>
-    return formatArgs.single().toString()
 }

@@ -35,7 +35,7 @@ internal fun EditBindingPlaceHost(
         syncEditBindingTwinSlot(
             effectiveSlotId = effectiveSlotId,
             navEditingSlotId = navState.editingBindingSlotId,
-            controller = sources.controller,
+            dispatcher = sources.dispatcher,
             bindingViewModel = vms.binding,
         )
     }
@@ -143,12 +143,12 @@ private fun StackedBindingControllerSettingsHost(
 private fun syncEditBindingTwinSlot(
     effectiveSlotId: String?,
     navEditingSlotId: String?,
-    controller: MainShellController,
+    dispatcher: ShellCommandDispatcher,
     bindingViewModel: ConfigureBindingsViewModel,
 ) {
     if (effectiveSlotId == null) return
     bindingViewModel.loadOrFollow(effectiveSlotId)
-    if (effectiveSlotId != navEditingSlotId || controller.state.value.editingBindingSlotId == effectiveSlotId) {
-        controller.reconcileEditBindingTwinSlot(effectiveSlotId)
+    if (effectiveSlotId != navEditingSlotId || dispatcher.state.value.editingBindingSlotId == effectiveSlotId) {
+        dispatcher.reconcileEditBindingTwinSlot(effectiveSlotId)
     }
 }

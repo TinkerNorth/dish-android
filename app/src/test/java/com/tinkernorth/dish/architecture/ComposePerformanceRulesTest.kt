@@ -24,7 +24,8 @@ import java.io.File
  * 7. No `setSustainedPerformanceMode` / `useSustainedPerformance = true` (expression or block getter)
  *    / `setSustainedPerformance(true)` outside play overlays, and `BaseGamepadHostActivity`
  *    defaults `useSustainedPerformance` to `false`.
- * 8. No `removeAllViews()` in `ui/diagnostics/`.
+ * 8. No `removeAllViews()` anywhere in `ui/` (Rule N11).
+ * 9. No hidden-overlay `StateFlow` collections before an early visibility `return` (Rule N8).
  */
 class ComposePerformanceRulesTest {
     private val layout = discoverRepoLayout()
@@ -452,16 +453,55 @@ class ComposePerformanceRulesTest {
     }
 
     @Test
-    fun `rule 8 catches removeAllViews in ui diagnostics while allowing other packages`() {
+    fun `rule 8 and N11 catch removeAllViews anywhere in ui while allowing non-ui packages`() {
         val source = "fun render(container: LinearLayout) { container.removeAllViews() }\n"
         assertEquals(
-            listOf(ComposePerfViolationKind.DIAGNOSTICS_REMOVE_ALL_VIEWS),
+            listOf(ComposePerfViolationKind.UI_REMOVE_ALL_VIEWS),
             scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/diagnostics/DiagRows.kt", source)
                 .map(ComposePerfFinding::kind),
         )
         assertEquals(
+            listOf(ComposePerfViolationKind.UI_REMOVE_ALL_VIEWS),
+            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/setup/SetupUsbActivity.kt", source)
+                .map(ComposePerfFinding::kind),
+        )
+        assertEquals(
             emptyList<ComposePerfFinding>(),
-            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/setup/SetupUsbActivity.kt", source),
+            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/source/system/Example.kt", source),
+        )
+    }
+
+    @Test
+    fun `rule N8 catches hidden-overlay StateFlow collections before early visibility return while allowing visibility-first guard`() {
+        val bad =
+            """
+            @Composable
+            fun Overlay() {
+                val isVisible by visible.collectAsStateWithLifecycle()
+                val data by dataFlow.collectAsStateWithLifecycle()
+                if (!isVisible) return
+                Body(data)
+            }
+            """.trimIndent()
+        assertEquals(
+            listOf(ComposePerfViolationKind.COLLECT_BEFORE_VISIBILITY_RETURN),
+            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/main/BadOverlay.kt", bad)
+                .map(ComposePerfFinding::kind),
+        )
+
+        val good =
+            """
+            @Composable
+            fun Overlay() {
+                val isVisible by visible.collectAsStateWithLifecycle()
+                if (!isVisible) return
+                val data by dataFlow.collectAsStateWithLifecycle()
+                Body(data)
+            }
+            """.trimIndent()
+        assertEquals(
+            emptyList<ComposePerfFinding>(),
+            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/main/GoodOverlay.kt", good),
         )
     }
 
@@ -487,7 +527,8 @@ internal enum class ComposePerfViolationKind {
     COLLAPSING_TOP_BAR_IN_COLUMN,
     HEAVY_CARD_COMPONENT,
     SUSTAINED_PERFORMANCE_OUTSIDE_OVERLAY,
-    DIAGNOSTICS_REMOVE_ALL_VIEWS,
+    UI_REMOVE_ALL_VIEWS,
+    COLLECT_BEFORE_VISIBILITY_RETURN,
 }
 
 internal data class ComposePerfFinding(
@@ -512,7 +553,8 @@ internal fun scanComposePerformance(
     scanCollapsingTopBars(relativePath, tokens, findings)
     scanHeavyCardComponents(relativePath, tokens, matchingClose, findings)
     scanSustainedPerformance(relativePath, tokens, matchingClose, findings)
-    scanDiagnosticsRemoveAllViews(relativePath, tokens, findings)
+    scanUiRemoveAllViews(relativePath, tokens, findings)
+    scanVisibilityGuardedCollects(tokens, matchingClose, findings)
 
     return findings.sortedBy(ComposePerfFinding::line)
 }
@@ -1155,18 +1197,189 @@ private fun isSingleTrueArgCall(
     return positionalTrue || namedTrue
 }
 
-private fun scanDiagnosticsRemoveAllViews(
+private fun scanUiRemoveAllViews(
     relativePath: String,
     tokens: List<Tok>,
     out: MutableList<ComposePerfFinding>,
 ) {
-    if (!relativePath.contains("/dish/ui/diagnostics/")) return
+    if (!relativePath.contains("/dish/ui/")) return
     for (i in tokens.indices) {
         val tok = tokens[i]
         if (tok.kind == TokKind.WORD && tok.text == "removeAllViews" && isCallSite(tokens, i)) {
-            out.add(ComposePerfFinding(tok.line, ComposePerfViolationKind.DIAGNOSTICS_REMOVE_ALL_VIEWS, "removeAllViews()"))
+            out.add(ComposePerfFinding(tok.line, ComposePerfViolationKind.UI_REMOVE_ALL_VIEWS, "removeAllViews()"))
         }
     }
+}
+
+private fun scanVisibilityGuardedCollects(
+    tokens: List<Tok>,
+    matchingClose: Map<Int, Int>,
+    out: MutableList<ComposePerfFinding>,
+) {
+    for (range in findComposableBlockRanges(tokens, matchingClose)) {
+        val earlyReturnIdx = findEarlyVisibilityReturn(tokens, range.first, range.last, matchingClose) ?: continue
+        val collectIndices = findCollectWithLifecycleCalls(tokens, range.first + 1, earlyReturnIdx)
+        if (collectIndices.size > 1) {
+            for (idx in collectIndices.drop(1)) {
+                out.add(
+                    ComposePerfFinding(
+                        tokens[idx].line,
+                        ComposePerfViolationKind.COLLECT_BEFORE_VISIBILITY_RETURN,
+                        "collectAsStateWithLifecycle() before visibility early return",
+                    ),
+                )
+            }
+        }
+    }
+}
+
+private fun findComposableBlockRanges(
+    tokens: List<Tok>,
+    matchingClose: Map<Int, Int>,
+): List<IntRange> = tokens.indices.mapNotNull { i -> composableBlockRangeAt(tokens, i, matchingClose) }
+
+private fun composableBlockRangeAt(
+    tokens: List<Tok>,
+    index: Int,
+    matchingClose: Map<Int, Int>,
+): IntRange? {
+    if (tokens[index].text != "@") return null
+    val ann = nextSignificant(tokens, index + 1) ?: return null
+    val isComposable = tokens[ann].kind == TokKind.WORD && tokens[ann].text == "Composable"
+    val funIdx = if (isComposable) findFunAfterAnnotations(tokens, ann + 1) else null
+    val openBrace = funIdx?.let { findBlockBodyOpenBrace(tokens, it + 1) }
+    return openBrace?.let { brace -> matchingClose[brace]?.let { close -> brace..close } }
+}
+
+private fun findFunAfterAnnotations(
+    tokens: List<Tok>,
+    startIdx: Int,
+): Int? {
+    var i = startIdx
+    while (i < tokens.size) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.NEWLINE -> i++
+            tok.kind == TokKind.WORD && tok.text == "fun" -> return i
+            tok.kind == TokKind.WORD && tok.text in COMPOSABLE_FUN_MODIFIERS -> i++
+            tok.text == "@" -> i = skipOneAnnotation(tokens, i + 1) ?: return null
+            else -> return null
+        }
+    }
+    return null
+}
+
+private fun skipOneAnnotation(
+    tokens: List<Tok>,
+    startIdx: Int,
+): Int? {
+    val next = nextSignificant(tokens, startIdx) ?: return null
+    val after = nextSignificant(tokens, next + 1)
+    if (after == null || tokens[after].kind != TokKind.LPAREN) return next + 1
+    val close = findMatchingCloseParen(tokens, after) ?: tokens.size
+    return close + 1
+}
+
+private fun findBlockBodyOpenBrace(
+    tokens: List<Tok>,
+    startIdx: Int,
+): Int? {
+    var i = startIdx
+    var parenDepth = 0
+    while (i < tokens.size) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.LPAREN -> parenDepth++
+            tok.kind == TokKind.RPAREN && parenDepth > 0 -> parenDepth--
+            parenDepth == 0 && tok.kind == TokKind.LBRACE -> return i
+            parenDepth == 0 && (tok.kind == TokKind.EQ || tok.kind == TokKind.SEMI || tok.kind == TokKind.RBRACE) -> return null
+        }
+        i++
+    }
+    return null
+}
+
+private fun findEarlyVisibilityReturn(
+    tokens: List<Tok>,
+    blockOpen: Int,
+    blockClose: Int,
+    matchingClose: Map<Int, Int>,
+): Int? {
+    var i = blockOpen + 1
+    while (i < blockClose) {
+        val tok = tokens[i]
+        if (tok.kind == TokKind.LBRACE) {
+            i = (matchingClose[i] ?: blockClose) + 1
+        } else if (tok.kind == TokKind.WORD && tok.text == "if") {
+            val step = inspectVisibilityGuardIf(tokens, i, blockClose, matchingClose)
+            if (step == EARLY_RETURN_MATCH) return i
+            i = step
+        } else {
+            i++
+        }
+    }
+    return null
+}
+
+private fun inspectVisibilityGuardIf(
+    tokens: List<Tok>,
+    ifIdx: Int,
+    blockClose: Int,
+    matchingClose: Map<Int, Int>,
+): Int {
+    val openParen = nextSignificant(tokens, ifIdx + 1) ?: return ifIdx + 1
+    val closeParen = if (tokens[openParen].kind == TokKind.LPAREN) findMatchingCloseParen(tokens, openParen) else null
+    if (closeParen == null || closeParen >= blockClose) return ifIdx + 1
+    val bodyStart = nextSignificant(tokens, closeParen + 1) ?: return closeParen + 1
+    val isGuard =
+        conditionChecksNegatedVisibility(tokens, (openParen + 1) until closeParen) &&
+            branchStartsWithReturn(tokens, bodyStart, blockClose, matchingClose)
+    return if (isGuard) EARLY_RETURN_MATCH else closeParen + 1
+}
+
+private fun conditionChecksNegatedVisibility(
+    tokens: List<Tok>,
+    condRange: IntRange,
+): Boolean {
+    val trimmed = stripOuterParens(tokens, condRange)
+    if (trimmed.isEmpty()) return false
+    return splitTopLevelByOperator(tokens, trimmed, "||").any { disjunct ->
+        isSingleNegatedVisibilityTerm(tokens, disjunct)
+    }
+}
+
+private fun isSingleNegatedVisibilityTerm(
+    tokens: List<Tok>,
+    termRange: IntRange,
+): Boolean {
+    val items = significantTokens(tokens, stripOuterParens(tokens, termRange))
+    if (items.size == 2) {
+        return items[0].text == "!" && items[1].kind == TokKind.WORD && items[1].text in VISIBILITY_GUARD_WORDS
+    }
+    if (items.size != BOOL_COMPARISON_TOKEN_COUNT) return false
+    val isEq = items[1].kind == TokKind.EQ && items[2].kind == TokKind.EQ
+    val isNeq = items[1].text == "!" && items[2].kind == TokKind.EQ
+    val expectedLiteral =
+        when {
+            isEq -> "false"
+            isNeq -> "true"
+            else -> return false
+        }
+    return matchesWordAndLiteral(items[0], items[3], VISIBILITY_GUARD_WORDS, expectedLiteral)
+}
+
+private fun findCollectWithLifecycleCalls(
+    tokens: List<Tok>,
+    startIdx: Int,
+    endExclusive: Int,
+): List<Int> {
+    val hits = mutableListOf<Int>()
+    for (i in startIdx until endExclusive) {
+        if (tokens[i].kind == TokKind.WORD && tokens[i].text == "collectAsStateWithLifecycle" && isCallSite(tokens, i)) {
+            hits.add(i)
+        }
+    }
+    return hits
 }
 
 private fun isCallSite(
@@ -1457,6 +1670,8 @@ private val FORBIDDEN_CARD_COMPONENTS =
         "LinearProgressIndicator",
     )
 private val EXPANDED_ONLY_WORDS = setOf("expanded")
+private val VISIBILITY_GUARD_WORDS = setOf("visible", "isVisible", "expanded")
+private val COMPOSABLE_FUN_MODIFIERS = setOf("public", "private", "internal", "protected", "inline", "override", "open", "final")
 private val OPEN_MENU_CONDITION_WORDS = setOf("expanded", "menuOpen", "isMenuOpen", "showMenu")
 private val DECL_BOUNDARY_WORDS =
     setOf("fun", "val", "var", "class", "interface", "object", "override", "private", "protected", "public", "internal")

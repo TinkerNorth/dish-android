@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.ui.common
 
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.StreamingService
+import com.tinkernorth.dish.runtime.StreamingService
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

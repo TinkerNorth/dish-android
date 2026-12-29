@@ -5,11 +5,11 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.InputControlMode
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import com.tinkernorth.dish.ui.screens.inputPolicyLabelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

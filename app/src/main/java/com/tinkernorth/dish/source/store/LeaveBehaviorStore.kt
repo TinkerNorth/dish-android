@@ -7,12 +7,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-
-// What happens to the controllers when Dish stops being the screen in front.
-enum class LeaveBehavior { PAUSE, TILE, BACKGROUND }
 
 internal val DEFAULT_LEAVE_BEHAVIOR: LeaveBehavior = LeaveBehavior.BACKGROUND
 

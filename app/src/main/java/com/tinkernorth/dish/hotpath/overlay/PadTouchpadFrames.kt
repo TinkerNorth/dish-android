@@ -29,9 +29,23 @@ internal fun liftingIndexOf(
 // read straight into its fields and nothing else is built. One per capture, rebound to each event
 // on the main thread.
 internal class MotionEventTouchpad : CapturedTouchpadEvent {
-    private lateinit var event: MotionEvent
-    private lateinit var xRange: InputDevice.MotionRange
-    private lateinit var yRange: InputDevice.MotionRange
+    private var event: MotionEvent? = null
+    private var xRange: InputDevice.MotionRange? = null
+    private var yRange: InputDevice.MotionRange? = null
+
+    inline fun withEvent(
+        event: MotionEvent,
+        xRange: InputDevice.MotionRange,
+        yRange: InputDevice.MotionRange,
+        block: (CapturedTouchpadEvent) -> Unit,
+    ) {
+        bind(event, xRange, yRange)
+        try {
+            block(this)
+        } finally {
+            clear()
+        }
+    }
 
     fun bind(
         event: MotionEvent,
@@ -43,18 +57,24 @@ internal class MotionEventTouchpad : CapturedTouchpadEvent {
         this.yRange = yRange
     }
 
-    override val pointerCount: Int get() = event.pointerCount
+    fun clear() {
+        this.event = null
+        this.xRange = null
+        this.yRange = null
+    }
 
-    override fun pointerId(index: Int): Int = event.getPointerId(index)
+    override val pointerCount: Int get() = event?.pointerCount ?: 0
 
-    override fun x(index: Int): Float = event.getX(index)
+    override fun pointerId(index: Int): Int = event?.getPointerId(index) ?: 0
 
-    override fun y(index: Int): Float = event.getY(index)
+    override fun x(index: Int): Float = event?.getX(index) ?: 0f
 
-    override val xMin: Float get() = xRange.min
-    override val xMax: Float get() = xRange.max
-    override val yMin: Float get() = yRange.min
-    override val yMax: Float get() = yRange.max
+    override fun y(index: Int): Float = event?.getY(index) ?: 0f
+
+    override val xMin: Float get() = xRange?.min ?: 0f
+    override val xMax: Float get() = xRange?.max ?: 0f
+    override val yMin: Float get() = yRange?.min ?: 0f
+    override val yMax: Float get() = yRange?.max ?: 0f
 }
 
 // What one tick of the resend loop does with a slot's frame.

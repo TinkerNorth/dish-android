@@ -10,7 +10,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.drawable.Icon
 import android.os.Build
-import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -20,17 +19,16 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
-import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.composer.StreamTileModel
-import com.tinkernorth.dish.composer.StreamTilePhase
-import com.tinkernorth.dish.composer.StreamingStop
 import com.tinkernorth.dish.composer.micTileModelFor
 import com.tinkernorth.dish.composer.streamTileModelFor
+import com.tinkernorth.dish.di.MainDispatcher
+import com.tinkernorth.dish.runtime.StreamingStop
 import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
@@ -39,12 +37,11 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Quick Settings tile showing live Dish streaming status. Tapping while streaming stops play
  * immediately; tapping while idle opens Dish via [TileServiceCompat.startActivityAndCollapse]
- * with zero deprecated APIs across API 24–37.
+ * with zero deprecated APIs across API 24-37.
  */
 @AndroidEntryPoint
 class DishStreamTileService : TileService() {
@@ -54,13 +51,17 @@ class DishStreamTileService : TileService() {
 
     @Inject lateinit var streamingStop: StreamingStop
 
+    @Inject
+    @MainDispatcher
+    lateinit var mainDispatcher: CoroutineDispatcher
+
     private var listeningScope: CoroutineScope? = null
 
     override fun onStartListening() {
         super.onStartListening()
         renderModel(currentModel())
         listeningScope?.cancel()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
         listeningScope = scope
         scope.launch {
             combine(play.state, hub.bindings, hub.connections, ::streamTileModelFor)
@@ -84,36 +85,28 @@ class DishStreamTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (isLocked) {
-            unlockAndRun(::performTileClick)
-        } else {
-            performTileClick()
-        }
+        if (isLocked) unlockAndRun(::performTileClick) else performTileClick()
     }
 
     private fun performTileClick() {
-        val model = currentModel()
-        if (model.phase == StreamTilePhase.STREAMING) {
-            val optimistic =
-                streamTileModelFor(
-                    playState = PlayState(),
-                    bindings = hub.bindings.value,
-                    connections = hub.connections.value,
-                )
-            streamingStop.stopEverything()
-            renderModel(optimistic)
-            return
+        when (val action = resolveStreamTileClick(currentModel(), hub.bindings.value, hub.connections.value)) {
+            is QsStreamTileClickAction.StopStreaming -> {
+                streamingStop.stopEverything()
+                renderModel(action.optimistic)
+            }
+            is QsStreamTileClickAction.OpenDeepLink -> {
+                val launchIntent = dishDeepLinkIntent(this, action.uri)
+                val wrapper =
+                    PendingIntentActivityWrapper(
+                        this,
+                        STREAM_TILE_REQUEST_CODE,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT,
+                        false,
+                    )
+                TileServiceCompat.startActivityAndCollapse(this, wrapper)
+            }
         }
-        val launchIntent = dishDeepLinkIntent(this, "dish://home")
-        val wrapper =
-            PendingIntentActivityWrapper(
-                this,
-                STREAM_TILE_REQUEST_CODE,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT,
-                false,
-            )
-        TileServiceCompat.startActivityAndCollapse(this, wrapper)
     }
 
     private fun currentModel(): StreamTileModel =
@@ -125,22 +118,17 @@ class DishStreamTileService : TileService() {
 
     private fun renderModel(model: StreamTileModel) {
         val tile = qsTile ?: return
-        tile.label = getString(R.string.qs_tile_stream_label)
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_dish_connected)
-        tile.state =
-            when (model.phase) {
-                StreamTilePhase.STREAMING -> Tile.STATE_ACTIVE
-                StreamTilePhase.READY, StreamTilePhase.IDLE -> Tile.STATE_INACTIVE
-            }
+        val spec = mapStreamTileVisual(model)
+        tile.label = getString(spec.labelRes)
+        tile.icon = Icon.createWithResource(this, spec.iconRes)
+        tile.state = spec.tileState
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle =
-                when (model.phase) {
-                    StreamTilePhase.STREAMING ->
-                        model.hostName?.let { host ->
-                            resources.getQuantityString(R.plurals.qs_tile_streaming_subtitle, model.padCount, host, model.padCount)
-                        } ?: getString(R.string.dish_streaming)
-                    StreamTilePhase.READY -> model.hostName ?: getString(R.string.dish_ready)
-                    StreamTilePhase.IDLE -> getString(R.string.qs_tile_idle_subtitle)
+                when (val sub = spec.subtitle) {
+                    is QsTileSubtitle.Resource -> getString(sub.resId)
+                    is QsTileSubtitle.Literal -> sub.text
+                    is QsTileSubtitle.StreamingPlurals ->
+                        resources.getQuantityString(R.plurals.qs_tile_streaming_subtitle, sub.padCount, sub.hostName, sub.padCount)
                 }
         }
         tile.updateTile()
@@ -151,9 +139,6 @@ class DishStreamTileService : TileService() {
     }
 }
 
-/**
- * Prompts Android 13+ (API 33+) system sheet to add [DishStreamTileService] to Quick Settings.
- */
 fun requestAddDishQuickSettingsTile(activity: Activity) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val statusBar = activity.getSystemService(StatusBarManager::class.java) ?: return
@@ -173,11 +158,6 @@ private object NoOpTileAddConsumer : java.util.function.Consumer<Int> {
     override fun accept(t: Int) = Unit
 }
 
-/**
- * Requests Android Quick Settings tile refreshes strictly on distinct state transitions so
- * active tiles reflect streaming and microphone changes without polling or 500 ms telemetry churn.
- */
-@Singleton
 class DishTileStateObserver
     @Inject
     constructor(

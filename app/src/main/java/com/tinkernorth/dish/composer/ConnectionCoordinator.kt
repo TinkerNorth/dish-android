@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.AppArtRepository
@@ -23,14 +24,6 @@ import javax.inject.Singleton
 enum class ConnectionKind { SATELLITE, BLUETOOTH, MOONLIGHT }
 
 enum class LinkState { Found, Stale, Saved, Ready, Connecting, Connected, Unstable }
-
-// Catalog ids (wire enum values): the picker renders from GET /api/catalog,
-// these constants only name the types this app has bundled art for.
-const val CONTROLLER_TYPE_XBOX = 0
-const val CONTROLLER_TYPE_PLAYSTATION = 1
-const val CONTROLLER_TYPE_DUALSENSE = 2
-const val CONTROLLER_TYPE_SWITCHPRO = 3
-const val CONTROLLER_TYPE_DUALSENSE_EDGE = 4
 
 data class ConnectionSummary(
     val id: String,
@@ -72,7 +65,7 @@ class ConnectionCoordinator
         private val composer: ConnectionsComposer,
         private val gamepadRegistry: PhysicalGamepadRegistry,
         private val appArtRepository: AppArtRepository?,
-    ) {
+    ) : BindingOrchestratorPort {
         internal constructor(
             satellite: SatelliteConnectionManager,
             bt: BluetoothGamepadRegistry,
@@ -99,8 +92,8 @@ class ConnectionCoordinator
         private val typeStore: ControllerTypeStore get() = slotStores.types
         private val lightBarStore: LightBarEnabledStore get() = slotStores.lightBar
 
-        val bindings: StateFlow<Map<String, String>> = bindingStore.state
-        val satTypes: StateFlow<Map<Pair<String, String>, Int>> = typeStore.state
+        override val bindings: StateFlow<Map<String, String>> = bindingStore.state
+        override val satTypes: StateFlow<Map<Pair<String, String>, Int>> = typeStore.state
 
         // The live Moonlight sessions by host id; each one's pads are what its host was told about.
         val moonlightSessions: StateFlow<Map<String, MoonlightConnection>> get() = moonlight.connections
@@ -133,7 +126,7 @@ class ConnectionCoordinator
          * composer must never observe a binding without its type (a transient default
          * would churn the wire). Returns false for a slot the registry no longer knows.
          */
-        fun bind(
+        override fun bind(
             slotId: String,
             connectionId: String,
             controllerType: Int,
@@ -163,7 +156,7 @@ class ConnectionCoordinator
             return true
         }
 
-        fun unbind(slotId: String) {
+        override fun unbind(slotId: String) {
             val connId = bindingStore.connectionFor(slotId) ?: return
             // A departed pad has no descriptor here (the registry dropped it before the observer
             // released the slot), so only the user's unbind reaches the memory.
@@ -289,7 +282,7 @@ class ConnectionCoordinator
         // A person's Reconnect, for the host they asked about: their own connect for a satellite, which
         // lifts the hold Stop or Disconnect put on it, and a new session for a Bluetooth host. Every
         // other host reconnects as Dish does by itself.
-        fun reconnectForThePerson(connectionId: String?) {
+        override fun reconnectForThePerson(connectionId: String?) {
             store.remembered().firstOrNull { it.id == connectionId }?.let { asked ->
                 satellite.connect(asked.toDiscovered(), ConnectIntent.USER_INITIATED)
             }

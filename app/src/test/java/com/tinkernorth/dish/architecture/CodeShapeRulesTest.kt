@@ -134,6 +134,99 @@ class CodeShapeRulesTest {
         assertEquals(listOf(ShapeViolationKind.STORED_CALLBACK_LAMBDA), scanCodeShape(source).map(ShapeFinding::kind))
     }
 
+    @Test
+    fun `no non-Inject lateinit var in production sources (Rule N6)`() {
+        val files = layout.productionKotlinFiles()
+        assertTrue("expected to scan production kotlin files", files.size > MIN_SCANNED_FILES)
+        val findings =
+            files.flatMap { file ->
+                val path = layout.relativePath(file)
+                scanNonInjectLateinit(file.readText()).map { line -> "$path:$line [NON_INJECT_LATEINIT] lateinit var" }
+            }
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `Rule N6 catches bare and non-Inject annotated lateinit var while allowing Inject lateinit var`() {
+        val source =
+            """
+            class Example {
+                @Inject lateinit var ok1: Foo
+                @Inject
+                internal lateinit var ok2: Bar
+                @field:Inject
+                @Named("x")
+                lateinit var ok3: Baz
+                private lateinit var bad1: Foo
+                @Suppress("unused")
+                lateinit var bad2: Bar
+                lateinit internal var bad3: Baz
+                val lateinit = "lateinit var ignored"
+            }
+            """.trimIndent()
+        assertEquals(listOf(8, 10, 11), scanNonInjectLateinit(source))
+    }
+
+    @Test
+    fun `production files stay within 450 code lines outside shrinking legacy ratchet (Rule N7)`() {
+        val files = layout.productionKotlinFiles()
+        assertTrue("expected to scan production kotlin files", files.size > MIN_SCANNED_FILES)
+        val overCap = linkedMapOf<String, Int>()
+        for (file in files) {
+            val path = layout.relativePath(file)
+            val count = countCodeLines(file.readText())
+            if (count > MAX_PRODUCTION_CODE_LINES) overCap[path] = count
+        }
+        val unexpected =
+            overCap
+                .filterKeys { it !in N7_LEGACY_FILE_LOC_ALLOWLIST }
+                .map { (path, count) -> "$path ($count > $MAX_PRODUCTION_CODE_LINES)" }
+        val stale = N7_LEGACY_FILE_LOC_ALLOWLIST.filter { it !in overCap }.sorted()
+        assertEquals("unexpected production files over $MAX_PRODUCTION_CODE_LINES code lines", emptyList<String>(), unexpected)
+        assertEquals("remove shrunk or deleted files from N7_LEGACY_FILE_LOC_ALLOWLIST", emptyList<String>(), stale)
+    }
+
+    @Test
+    fun `Dish types do not scatter top-level extension functions across more than 3 files (Rule N7)`() {
+        val files = layout.productionKotlinFiles()
+        assertTrue("expected to scan production kotlin files", files.size > MIN_SCANNED_FILES)
+        val filesByReceiver = linkedMapOf<String, MutableSet<String>>()
+        for (file in files) {
+            val path = layout.relativePath(file)
+            for (receiver in topLevelExtensionReceivers(file.readText())) {
+                if (receiver !in FRAMEWORK_EXTENSION_RECEIVERS) {
+                    filesByReceiver.getOrPut(receiver) { linkedSetOf() }.add(path)
+                }
+            }
+        }
+        val violations =
+            filesByReceiver
+                .filterValues { it.size > MAX_EXTENSION_FILES_PER_RECEIVER }
+                .map { (receiver, paths) ->
+                    "$receiver declared in ${paths.size} files (max $MAX_EXTENSION_FILES_PER_RECEIVER): ${paths.sorted()}"
+                }
+        assertEquals(emptyList<String>(), violations)
+    }
+
+    @Test
+    fun `Rule N7 helpers count only code lines and detect top-level extension receivers accurately`() {
+        val source =
+            """
+            // comment line
+            /* multi-line
+               comment */
+
+            fun Foo.one() = Unit
+            internal suspend fun <T> Bar<T>?.two() = Unit
+            fun plainFunction() = Unit
+            class Holder {
+                fun IgnoredMember.ext() = Unit
+            }
+            """.trimIndent()
+        assertEquals(6, countCodeLines(source))
+        assertEquals(setOf("Foo", "Bar"), topLevelExtensionReceivers(source))
+    }
+
     private fun findingsInFile(file: File): List<String> {
         val path = layout.relativePath(file)
         return scanCodeShape(file.readText()).map { finding ->
@@ -680,3 +773,232 @@ private fun findLambdaBodyStart(
 }
 
 private const val CALLBACK_TYPE_LOOKAHEAD = 20
+private const val MAX_PRODUCTION_CODE_LINES = 450
+private const val MAX_EXTENSION_FILES_PER_RECEIVER = 3
+
+private val PROPERTY_MODIFIERS =
+    setOf("public", "private", "internal", "protected", "override", "open", "final", "abstract", "actual", "expect")
+
+private val FRAMEWORK_EXTENSION_RECEIVERS =
+    setOf("Context", "Modifier", "LazyListScope", "BoxScope", "Activity", "AppCompatActivity")
+
+/**
+ * Shrinking legacy ratchet for Rule N7: generated theme file + 22 untouched protocol/hotpath/Canvas/screen files.
+ * Zero Round-4 refactored coordinators, ViewModels, Activities, or command handlers appear here.
+ */
+private val N7_LEGACY_FILE_LOC_ALLOWLIST =
+    setOf(
+        "app/src/main/java/com/tinkernorth/dish/core/model/ScreenV8Models.kt",
+        "app/src/main/java/com/tinkernorth/dish/core/net/SatelliteHttpClient.kt",
+        "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlSession.kt",
+        "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/enet/EnetClient.kt",
+        "app/src/main/java/com/tinkernorth/dish/hotpath/input/PhysicalGamepadRegistry.kt",
+        "app/src/main/java/com/tinkernorth/dish/hotpath/input/RumbleRouter.kt",
+        "app/src/main/java/com/tinkernorth/dish/hotpath/overlay/ScreenMouseTouchEngine.kt",
+        "app/src/main/java/com/tinkernorth/dish/repository/AppArtRepository.kt",
+        "app/src/main/java/com/tinkernorth/dish/source/connection/SatelliteConnection.kt",
+        "app/src/main/java/com/tinkernorth/dish/source/connection/moonlight/MoonlightConnection.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/GamepadGestureRecognizer.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/GamepadPadRenderer.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/GamepadTouchView.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/kit/DishListDetailScaffold.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/kit/DishPlayCard.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/kit/DishSegmentedChoice.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/screens/AddByAddressSheet.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/screens/ConnectionsScreen.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/screens/DishNavChrome.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/screens/PcDetailScreen.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/screens/TvAppLibraryScreen.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/screens/TvPairingDialog.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/theme/DishTheme.kt",
+    )
+
+internal fun scanNonInjectLateinit(source: String): List<Int> {
+    val tokens = tokenizeKotlin(source)
+    val matchingParen = matchParens(tokens)
+    val lines = mutableListOf<Int>()
+    for (i in tokens.indices) {
+        val tok = tokens[i]
+        if (tok.kind == TokKind.WORD && tok.text == "lateinit" && isLateinitVarDecl(tokens, i)) {
+            if (!hasInjectAnnotationBefore(tokens, i, matchingParen)) {
+                lines.add(tok.line)
+            }
+        }
+    }
+    return lines
+}
+
+private fun isLateinitVarDecl(
+    tokens: List<Tok>,
+    lateinitIdx: Int,
+): Boolean {
+    var cur = nextSignificant(tokens, lateinitIdx + 1)
+    while (cur != null && tokens[cur].kind == TokKind.WORD && tokens[cur].text in PROPERTY_MODIFIERS) {
+        cur = nextSignificant(tokens, cur + 1)
+    }
+    return cur != null && tokens[cur].kind == TokKind.WORD && tokens[cur].text == "var"
+}
+
+private fun hasInjectAnnotationBefore(
+    tokens: List<Tok>,
+    lateinitIdx: Int,
+    matchingParen: Map<Int, Int>,
+): Boolean {
+    var cur = prevSignificant(tokens, lateinitIdx - 1)
+    while (cur != null) {
+        val tok = tokens[cur]
+        if (tok.kind == TokKind.WORD && tok.text in PROPERTY_MODIFIERS) {
+            cur = prevSignificant(tokens, cur - 1)
+            continue
+        }
+        val ann = parsePrecedingAnnotation(tokens, cur, matchingParen) ?: return false
+        if (ann.first == "Inject") return true
+        cur = prevSignificant(tokens, ann.second - 1)
+    }
+    return false
+}
+
+private fun parsePrecedingAnnotation(
+    tokens: List<Tok>,
+    endIdx: Int,
+    matchingParen: Map<Int, Int>,
+): Pair<String, Int>? {
+    val nameIdx = annotationNameIndex(tokens, endIdx, matchingParen) ?: return null
+    val qualifiedStart = walkBackQualifiedName(tokens, nameIdx)
+    val atIdx = findAnnotationAtIndex(tokens, qualifiedStart) ?: return null
+    return tokens[nameIdx].text to atIdx
+}
+
+private fun annotationNameIndex(
+    tokens: List<Tok>,
+    endIdx: Int,
+    matchingParen: Map<Int, Int>,
+): Int? {
+    val candidate =
+        if (tokens[endIdx].kind == TokKind.RPAREN) {
+            matchingParen[endIdx]?.let { prevSignificant(tokens, it - 1) }
+        } else {
+            endIdx
+        }
+    return candidate?.takeIf { tokens[it].kind == TokKind.WORD }
+}
+
+private fun walkBackQualifiedName(
+    tokens: List<Tok>,
+    nameIdx: Int,
+): Int {
+    var cur = nameIdx
+    var prev = prevSignificant(tokens, cur - 1)
+    while (prev != null && tokens[prev].kind == TokKind.DOT) {
+        val beforeDot = prevSignificant(tokens, prev - 1)
+        if (beforeDot == null || tokens[beforeDot].kind != TokKind.WORD) break
+        cur = beforeDot
+        prev = prevSignificant(tokens, cur - 1)
+    }
+    return cur
+}
+
+private fun findAnnotationAtIndex(
+    tokens: List<Tok>,
+    qualifiedStart: Int,
+): Int? {
+    val beforeName = prevSignificant(tokens, qualifiedStart - 1) ?: return null
+    val atIdx =
+        if (tokens[beforeName].kind == TokKind.COLON) {
+            val targetIdx = prevSignificant(tokens, beforeName - 1)?.takeIf { tokens[it].kind == TokKind.WORD }
+            targetIdx?.let { prevSignificant(tokens, it - 1) }
+        } else {
+            beforeName
+        }
+    return atIdx?.takeIf { tokens[it].text == "@" }
+}
+
+internal fun countCodeLines(source: String): Int =
+    tokenizeKotlin(source)
+        .asSequence()
+        .filter { it.kind != TokKind.NEWLINE }
+        .map(Tok::line)
+        .distinct()
+        .count()
+
+internal fun topLevelExtensionReceivers(source: String): Set<String> {
+    val tokens = tokenizeKotlin(source)
+    val receivers = linkedSetOf<String>()
+    var braceDepth = 0
+    var parenDepth = 0
+    for (i in tokens.indices) {
+        val tok = tokens[i]
+        when (tok.kind) {
+            TokKind.LBRACE -> braceDepth++
+            TokKind.RBRACE -> if (braceDepth > 0) braceDepth--
+            TokKind.LPAREN -> parenDepth++
+            TokKind.RPAREN -> if (parenDepth > 0) parenDepth--
+            TokKind.WORD ->
+                if (braceDepth == 0 && parenDepth == 0 && tok.text == "fun") {
+                    extractExtensionReceiver(tokens, i)?.let(receivers::add)
+                }
+            else -> Unit
+        }
+    }
+    return receivers
+}
+
+private fun extractExtensionReceiver(
+    tokens: List<Tok>,
+    funIdx: Int,
+): String? {
+    val start = skipOptionalTypeParams(tokens, funIdx + 1) ?: return null
+    var cur: Int? = start
+    var lastReceiver: String? = null
+    while (cur != null && tokens[cur].kind == TokKind.WORD) {
+        val dotIdx = findDotAfterTypeSegment(tokens, cur) ?: break
+        lastReceiver = tokens[cur].text
+        cur = nextSignificant(tokens, dotIdx + 1)
+    }
+    return lastReceiver?.takeIf { it.isNotEmpty() && it[0].isUpperCase() }
+}
+
+private fun skipOptionalTypeParams(
+    tokens: List<Tok>,
+    startIdx: Int,
+): Int? {
+    val first = nextSignificant(tokens, startIdx) ?: return null
+    if (tokens[first].text != "<") return first
+    val closeAngle = findBalancedAngleClose(tokens, first) ?: return null
+    return nextSignificant(tokens, closeAngle + 1)
+}
+
+private fun findDotAfterTypeSegment(
+    tokens: List<Tok>,
+    wordIdx: Int,
+): Int? {
+    val afterWord = nextSignificant(tokens, wordIdx + 1) ?: return null
+    val afterTypeArgs =
+        if (tokens[afterWord].text == "<") {
+            findBalancedAngleClose(tokens, afterWord)?.let { nextSignificant(tokens, it + 1) }
+        } else {
+            afterWord
+        }
+    val afterNullability =
+        afterTypeArgs?.let { idx ->
+            if (tokens[idx].text == "?") nextSignificant(tokens, idx + 1) else idx
+        }
+    return afterNullability?.takeIf { tokens[it].kind == TokKind.DOT || tokens[it].text == "?." }
+}
+
+private fun findBalancedAngleClose(
+    tokens: List<Tok>,
+    openIdx: Int,
+): Int? {
+    var depth = 0
+    for (i in openIdx until tokens.size) {
+        when (tokens[i].text) {
+            "<" -> depth++
+            ">" -> {
+                depth--
+                if (depth == 0) return i
+            }
+        }
+    }
+    return null
+}

@@ -5,16 +5,18 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.testing.composerTest
 import com.tinkernorth.dish.architecture.testing.probe
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.CatalogDto
 import com.tinkernorth.dish.core.model.CatalogTypeDto
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_DS4
+import com.tinkernorth.dish.core.model.TOUCHPAD_MODE_MOUSE
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.XBOX
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_DS4
-import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
 import com.tinkernorth.dish.source.store.SatelliteHostRuntime
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatus
 import kotlinx.coroutines.flow.MutableStateFlow

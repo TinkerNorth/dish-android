@@ -83,12 +83,11 @@
                     android:textAllCaps="true"
                     tools:text="Scanning" />
 
-                <LinearLayout
+                <androidx.compose.ui.platform.ComposeView
                     android:id="@+id/usbList"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/spacing_md"
-                    android:orientation="vertical" />
+                    android:layout_marginTop="@dimen/spacing_md" />
             </LinearLayout>
 
             <LinearLayout

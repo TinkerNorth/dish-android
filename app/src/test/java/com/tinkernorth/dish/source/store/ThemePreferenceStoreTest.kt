@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.source.store
 
 import androidx.appcompat.app.AppCompatDelegate
+import com.tinkernorth.dish.core.model.ThemeMode
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import io.mockk.every
 import io.mockk.just

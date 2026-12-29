@@ -42,11 +42,9 @@ import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.resume
 
 // What a screen needs to dim, gathered once so each screen asks for one thing.
-@Singleton
 class LowPowerDims
     @Inject
     constructor(

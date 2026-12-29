@@ -16,8 +16,8 @@ import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.net.SATELLITE_VERSION_FOR_SCREEN
-import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.toDishList
 
@@ -69,8 +69,8 @@ internal fun buildPcScreenAndSoundUi(
     val (showOnChoice, showOnSummary, showOnCastId) = resolveShowOn(context, state?.video, holdsViewer, input.isTelevision)
     val tail = if (allowedSubStatus != null && facts.tailSoundOff) context.getString(R.string.dish_sound_off) else null
     val hostPipeline =
-        if (allowed) resolveHostPipeline(context, input.hostFeatures, state?.stream, input.viewerStatus) else null
-    val figures = if (allowed && pictureHere) resolvePictureFigures(input.screen.viewing.picture, input.viewerStatus) else null
+        if (allowed) resolveHostPipeline(context, input.hostFeatures, state?.stream) else null
+    val figures = if (allowed && pictureHere) resolvePictureFigures(input.screen.viewing.picture, status = null) else null
     val appRows =
         buildPcDetailAppRows(
             context = context,

@@ -4,7 +4,9 @@
 package com.tinkernorth.dish.source.screen
 
 import android.view.Surface
+import com.tinkernorth.dish.core.model.ViewerPhase
 import com.tinkernorth.dish.core.model.ViewerSalt
+import com.tinkernorth.dish.core.model.ViewerStatus
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.ui.common
 
 import com.tinkernorth.dish.composer.PlayState
-import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.tileSupportFor

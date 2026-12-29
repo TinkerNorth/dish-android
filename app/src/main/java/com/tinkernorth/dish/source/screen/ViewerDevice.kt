@@ -3,14 +3,18 @@
 
 package com.tinkernorth.dish.source.screen
 
+import com.tinkernorth.dish.core.model.DecoderFacts
 import com.tinkernorth.dish.core.model.MediaCipher
+import com.tinkernorth.dish.core.model.PanelFacts
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.SOUND_CODEC
 import com.tinkernorth.dish.core.model.StreamChromaPreference
+import com.tinkernorth.dish.core.model.VideoBounds
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerAudioDto
 import com.tinkernorth.dish.core.model.ViewerDisplayDto
 import com.tinkernorth.dish.core.model.ViewerDto
+import com.tinkernorth.dish.core.model.ViewerLink
 import com.tinkernorth.dish.core.model.ViewerSalt
 import com.tinkernorth.dish.core.model.ViewerVideoDto
 import java.util.Locale
@@ -20,47 +24,6 @@ import java.util.Locale
 internal const val FALLBACK_PANEL_WIDTH = 1920
 internal const val FALLBACK_PANEL_HEIGHT = 1080
 internal const val FALLBACK_PANEL_HZ = 60
-
-data class PanelFacts(
-    val width: Int,
-    val height: Int,
-    val refreshHz: Int,
-    val hdr10: Boolean = false,
-    val maxLuminanceNits: Int = 0,
-    val hdrFormats: Set<PanelHdrFormat> = if (hdr10) setOf(PanelHdrFormat.HDR10) else emptySet(),
-    val supportedRefreshRatesHz: Set<Int> = setOf(refreshHz.coerceAtLeast(1)),
-    val supportedModes: List<ProbedDisplayMode> = emptyList(),
-)
-
-data class VideoBounds(
-    val maxWidth: Int,
-    val maxHeight: Int,
-    val widthAlignment: Int = 1,
-    val heightAlignment: Int = 1,
-)
-
-data class DecoderFacts(
-    val name: String,
-    val codec: VideoCodec,
-    val hardware: Boolean,
-    val maxWidth: Int,
-    val maxHeight: Int,
-    // At the largest picture the panel can use.
-    val maxFps: Int,
-    val lowLatency: Boolean = false,
-    val alias: Boolean = false,
-    val excluded: Boolean = false,
-    val hdr10: Boolean = false,
-    val chroma444: Boolean = false,
-)
-
-enum class ViewerLink(
-    val wire: String,
-) {
-    WIFI("wifi"),
-    ETHERNET("ethernet"),
-    USB("usb"),
-}
 
 private val STANDARD_REFERENCE_SIZES: List<Pair<Int, Int>> =
     listOf(

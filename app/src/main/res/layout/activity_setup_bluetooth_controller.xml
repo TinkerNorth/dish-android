@@ -213,11 +213,10 @@
                     android:textColor="@color/colorMuted"
                     android:text="@string/setup_btc_paired_eyebrow" />
 
-                <LinearLayout
+                <androidx.compose.ui.platform.ComposeView
                     android:id="@+id/pairedList"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:layout_height="wrap_content" />
 
                 <TextView
                     android:id="@+id/tvPairedEmpty"

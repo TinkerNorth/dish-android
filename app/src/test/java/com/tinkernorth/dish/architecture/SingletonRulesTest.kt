@@ -28,6 +28,36 @@ class SingletonRulesTest {
     }
 
     @Test
+    fun `rule N5 prohibits Singleton annotations in ui production packages`() {
+        val uiFiles =
+            layout
+                .productionKotlinFiles()
+                .filter { file -> layout.relativePath(file).contains("/dish/ui/") }
+        assertTrue("expected to scan ui kotlin files", uiFiles.size > MIN_UI_SCANNED_FILES)
+        val findings = uiFiles.flatMap(::uiSingletonFindingsInFile)
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `rule N5 catches Singleton annotation in ui while allowing HiltViewModel`() {
+        val bad =
+            """
+            package com.tinkernorth.dish.ui.screens
+            import javax.inject.Singleton
+            @Singleton
+            class BadCoordinator
+            """.trimIndent()
+        assertEquals(1, scanUiSingletonAnnotations("app/src/main/java/com/tinkernorth/dish/ui/screens/Bad.kt", bad).size)
+        val good =
+            """
+            package com.tinkernorth.dish.ui.screens
+            @HiltViewModel
+            class GoodViewModel
+            """.trimIndent()
+        assertEquals(emptyList<String>(), scanUiSingletonAnnotations("app/src/main/java/com/tinkernorth/dish/ui/screens/Good.kt", good))
+    }
+
+    @Test
     fun `companion object function is caught`() {
         val source =
             """
@@ -108,8 +138,11 @@ class SingletonRulesTest {
         }
     }
 
+    private fun uiSingletonFindingsInFile(file: File): List<String> = scanUiSingletonAnnotations(layout.relativePath(file), file.readText())
+
     private companion object {
         const val MIN_SCANNED_FILES = 100
+        const val MIN_UI_SCANNED_FILES = 20
     }
 }
 
@@ -366,3 +399,19 @@ private fun isAllowedCompanionVar(
 // Process-wide holders explicitly justified in CONTRIBUTING.md ("No singletons").
 private val DOCUMENTED_PROCESS_HOLDERS = setOf("HotPathBenchController", "AppSingletons")
 private val DECLARATION_STOP_WORDS = setOf("class", "interface", "object", "fun", "val", "var", "package", "import")
+
+internal fun scanUiSingletonAnnotations(
+    relativePath: String,
+    source: String,
+): List<String> {
+    val pkg = extractPackageName(source) ?: return emptyList()
+    if (!pkg.startsWith("com.tinkernorth.dish.ui")) return emptyList()
+    val tokens = tokenizeKotlin(source)
+    val findings = mutableListOf<String>()
+    for (i in 0 until tokens.size - 1) {
+        if (tokens[i].text == "@" && tokens[i + 1].kind == TokKind.WORD && tokens[i + 1].text == "Singleton") {
+            findings.add("$relativePath:${tokens[i].line}: [N5] @Singleton is forbidden in ui/ packages")
+        }
+    }
+    return findings
+}

@@ -5,8 +5,8 @@ package com.tinkernorth.dish.ui.settings
 
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.IDLE_STOP_MINUTES
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.notification.NotificationAccess
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.ui.common.NotificationsRoute
 import org.junit.Assert.assertEquals

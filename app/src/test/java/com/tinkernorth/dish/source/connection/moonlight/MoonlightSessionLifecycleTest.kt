@@ -5,6 +5,8 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.tinkernorth.dish.core.model.DecoderFacts
+import com.tinkernorth.dish.core.model.PanelFacts
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.resolveStreamSettings
 import com.tinkernorth.dish.core.net.moonlight.CAP_ACCELEROMETER
@@ -15,8 +17,6 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.core.net.moonlight.XBOX
-import com.tinkernorth.dish.source.screen.DecoderFacts
-import com.tinkernorth.dish.source.screen.PanelFacts
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import io.mockk.MockKMatcherScope
 import io.mockk.every

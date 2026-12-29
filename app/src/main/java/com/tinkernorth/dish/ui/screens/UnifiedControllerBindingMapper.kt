@@ -25,8 +25,10 @@ import com.tinkernorth.dish.ui.main.SlotInputType
 import com.tinkernorth.dish.ui.main.directUnlockedFeaturesForTarget
 import com.tinkernorth.dish.ui.main.isBindingStreaming
 import com.tinkernorth.dish.ui.main.isPathUnreadable
+import com.tinkernorth.dish.ui.main.lastUsedTypeFor
 import com.tinkernorth.dish.ui.main.mapBindingCard
 import com.tinkernorth.dish.ui.main.resolveCardText
+import com.tinkernorth.dish.ui.main.typeLabel
 
 /**
  * Maps live controller & draft state into [EditBindingUi] for the dedicated Draft Edit Binding

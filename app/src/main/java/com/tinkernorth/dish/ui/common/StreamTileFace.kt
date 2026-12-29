@@ -10,8 +10,8 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.composer.hostLabelOf
+import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.audio.MicIndicatorState
-import com.tinkernorth.dish.source.store.LeaveBehavior
 
 internal enum class TileStatus { PLAYING, WAITING_FOR_THE_LINK, NOTHING_TO_PLAY }
 

@@ -9,8 +9,8 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.di.IoDispatcher
+import com.tinkernorth.dish.runtime.StreamingLifecycle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

@@ -6,7 +6,6 @@ package com.tinkernorth.dish.ui.screens
 import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.composer.ShellEntry
 import com.tinkernorth.dish.composer.ShellPlace
-import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import io.mockk.spyk
 import io.mockk.verify
@@ -52,10 +51,7 @@ class MainShellNavigationViewModelTest {
     fun `transient overlay updates perform zero SavedStateHandle writes`() {
         val savedState = spyk(SavedStateHandle())
         val vm = MainShellNavigationViewModel(savedState)
-        val server = DiscoveredServer(name = "Desk", ip = "10.0.0.4", machineId = "sat-1")
 
-        vm.update { it.copy(activePairing = ActivePairingState(server = server, clientPin = "123456")) }
-        vm.update { it.copy(activePairing = it.activePairing?.copy(expiresAtElapsedMs = 120_000L)) }
         vm.update { it.copy(pendingDeepLink = PendingDeepLink(token = 1L, link = DishDeepLink.Home)) }
         vm.update { it.copy(pendingContextUnbind = PendingUnbindPrompt(slotId = "1", controllerName = "Pad", hostName = "PC")) }
         vm.update {
@@ -68,7 +64,16 @@ class MainShellNavigationViewModelTest {
                     ),
             )
         }
-        vm.update { it.copy(activePairing = null, pendingDeepLink = null, pendingContextUnbind = null, pendingContextForget = null) }
+        vm.update { it.copy(streamQualityConnectionId = "sat:1", showTvAddControllerDialog = true) }
+        vm.update {
+            it.copy(
+                pendingDeepLink = null,
+                pendingContextUnbind = null,
+                pendingContextForget = null,
+                streamQualityConnectionId = null,
+                showTvAddControllerDialog = false,
+            )
+        }
 
         verify(exactly = 0) { savedState.set<Any?>(any(), any()) }
     }

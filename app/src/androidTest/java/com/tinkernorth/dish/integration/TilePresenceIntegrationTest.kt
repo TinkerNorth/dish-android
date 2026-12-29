@@ -16,7 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.EXTRA_FLOAT_TILE
+import com.tinkernorth.dish.runtime.EXTRA_FLOAT_TILE
 import com.tinkernorth.dish.source.notification.theLaunchersIntent
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.ui.main.MainActivity
@@ -70,7 +70,7 @@ class TilePresenceIntegrationTest {
 
     private fun ActivityScenario<MainActivity>.presence(): DishPresence {
         val seen = AtomicReference<DishPresence>()
-        onActivity { seen.set(it.play.state.value.presence) }
+        onActivity { seen.set(it.chromeDeps.gamepad.play.state.value.presence) }
         return seen.get()
     }
 

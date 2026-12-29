@@ -16,8 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.source.store.UsbDefaultPath
-import com.tinkernorth.dish.source.store.UsbInputPreferences
+import com.tinkernorth.dish.core.model.UsbDefaultPath
+import com.tinkernorth.dish.core.model.UsbInputPreferences
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton

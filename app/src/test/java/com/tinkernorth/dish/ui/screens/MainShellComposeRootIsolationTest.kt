@@ -3,7 +3,6 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import android.content.Context
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.R
@@ -13,6 +12,8 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
+import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -72,6 +73,12 @@ class MainShellComposeRootIsolationTest {
         Dispatchers.resetMain()
     }
 
+    private data class ShellIsolationHarness(
+        val dispatcher: ShellCommandDispatcher,
+        val navVm: MainShellNavigationViewModel,
+        val pairingVm: SatellitePairingViewModel,
+    )
+
     private fun buildController(
         bindingUi: MutableStateFlow<ConfigUiState> = MutableStateFlow(ConfigUiState()),
         mainUi: MutableStateFlow<MainUiState> = MutableStateFlow(MainUiState()),
@@ -80,10 +87,11 @@ class MainShellComposeRootIsolationTest {
         hooks: MainShellActivityHooks = mockk(relaxed = true),
         nav: DishNavigator = mockk(relaxed = true),
         localNetworkNeedsPermission: MutableStateFlow<Boolean> = MutableStateFlow(false),
-    ): MainShellController {
-        val deps =
-            MainShellDeps(
-                context = mockk<Context>(relaxed = true),
+    ): ShellIsolationHarness {
+        val navVm = MainShellNavigationViewModel(SavedStateHandle())
+        val pairingVm = SatellitePairingViewModel(FakeSatellitePairingPort())
+        val dispatcher =
+            ShellCommandDispatcher(
                 viewModels =
                     MainShellViewModels(
                         main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns mainUi },
@@ -96,27 +104,30 @@ class MainShellComposeRootIsolationTest {
                         binding = mockk<ConfigureBindingsViewModel>(relaxed = true) { every { ui } returns bindingUi },
                         btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
                     ),
-                satellite = mockk<SatelliteConnectionManager>(relaxed = true),
-                moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
-                btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
-                hub = mockk<ConnectionCoordinator>(relaxed = true),
-                notifications = mockk<DishNotifications>(relaxed = true),
-                nav = nav,
-                localNetworkNeedsPermission = localNetworkNeedsPermission,
+                sessionVms = MainShellSessionViewModels(nav = navVm, pairing = pairingVm),
+                hostServices =
+                    ShellHostServices(
+                        satellite = mockk<SatelliteConnectionManager>(relaxed = true),
+                        moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
+                        btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
+                        hub = mockk<ConnectionCoordinator>(relaxed = true),
+                        notifications = mockk<DishNotifications>(relaxed = true),
+                        nav = nav,
+                        localNetworkNeedsPermission = localNetworkNeedsPermission,
+                    ),
+                hooks = hooks,
+                platform = FakeShellPlatformBridge(),
             )
-        return MainShellController(
-            deps = deps,
-            navViewModel = MainShellNavigationViewModel(SavedStateHandle()),
-            hooks = hooks,
-        )
+        return ShellIsolationHarness(dispatcher, navVm, pairingVm)
     }
 
     @Test
     fun `active tab re-tap pops pushed detail or remap before emitting scrollToTopEvents`() =
         runTest(dispatcher) {
-            val controller = buildController()
+            val h = buildController()
+            val controller = h.dispatcher
             val scrollEvents = mutableListOf<DishPlace>()
-            val job = backgroundScope.launch { controller.scrollToTopEvents.collect(scrollEvents::add) }
+            val job = backgroundScope.launch { h.navVm.scrollToTopEvents.collect(scrollEvents::add) }
             dispatcher.scheduler.runCurrent()
 
             // Already at root HOME -> re-tap emits scroll-to-top.
@@ -160,7 +171,7 @@ class MainShellComposeRootIsolationTest {
     fun `active tab re-tap triggers N-14 discard guard on dirty edit binding and pops immediately on hardware detail`() =
         runTest(dispatcher) {
             val dirtyState = mockk<ConfigUiState>(relaxed = true) { every { isDirty } returns true }
-            val controller = buildController(MutableStateFlow(dirtyState))
+            val controller = buildController(MutableStateFlow(dirtyState)).dispatcher
 
             // Hardware Controller Detail (D-88) is 100% immediate-apply: never triggers N-14 leave guard.
             controller.handle(ShellIntent.SelectController("pad-1"))
@@ -181,7 +192,7 @@ class MainShellComposeRootIsolationTest {
     fun `deep link unknown IDs calmly fall back to place root and post calm snackbar notice`() =
         runTest(dispatcher) {
             val hooks = mockk<MainShellActivityHooks>(relaxed = true)
-            val controller = buildController(hooks = hooks)
+            val controller = buildController(hooks = hooks).dispatcher
 
             controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.ControllerDetail("missing-pad")))
             assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
@@ -204,7 +215,7 @@ class MainShellComposeRootIsolationTest {
             val mainFlow = MutableStateFlow(MainUiState())
             val connFlow = MutableStateFlow(ConnectionsUiState.Empty)
             val nav = mockk<DishNavigator>(relaxed = true)
-            val controller = buildController(mainUi = mainFlow, connectionsUi = connFlow, nav = nav)
+            val controller = buildController(mainUi = mainFlow, connectionsUi = connFlow, nav = nav).dispatcher
             val hydratedConn =
                 ConnectionsUiState.Empty.copy(
                     padNames = mapOf(VIRTUAL_SLOT_ID to "On-screen controller"),
@@ -256,7 +267,7 @@ class MainShellComposeRootIsolationTest {
         runTest(dispatcher) {
             val mainFlow = MutableStateFlow(MainUiState())
             val connFlow = MutableStateFlow(ConnectionsUiState.Empty)
-            val controller = buildController(mainUi = mainFlow, connectionsUi = connFlow)
+            val controller = buildController(mainUi = mainFlow, connectionsUi = connFlow).dispatcher
 
             controller.queuePendingDeepLink(DishDeepLink.ControllerDetail("pad-1"))
             val ctrlPending = controller.state.value.pendingDeepLink!!
@@ -291,7 +302,7 @@ class MainShellComposeRootIsolationTest {
                     hooks = hooks,
                     nav = nav,
                     localNetworkNeedsPermission = needsLocalNet,
-                )
+                ).dispatcher
 
             controller.handle(ShellIntent.OpenEditBinding("pad-1"))
             val guardedLinks =
@@ -347,7 +358,7 @@ class MainShellComposeRootIsolationTest {
                     mainUi = MutableStateFlow(MainUiState(slots = listOf(slot))),
                     detailVm = detailVm,
                     hooks = hooks,
-                )
+                ).dispatcher
 
             every { detailVm.detailFor(any()) } returns idleDetail
             controller.handle(ShellIntent.ControllerContextMenu("pad-1", MENU_CTRL_UNBIND))
@@ -364,29 +375,30 @@ class MainShellComposeRootIsolationTest {
     @Test
     fun `pairing deadline and overlay updates isolate activePairing and overlayState from chromeState`() =
         runTest(dispatcher) {
-            val controller = buildController()
+            val h = buildController()
+            val controller = h.dispatcher
             val chromeStates = mutableListOf<ShellNavigationState>()
             val pairings = mutableListOf<ActivePairingState?>()
             val overlays = mutableListOf<ShellOverlayState>()
-            val cJob = backgroundScope.launch { controller.chromeState.collect(chromeStates::add) }
-            val pJob = backgroundScope.launch { controller.activePairing.collect(pairings::add) }
-            val oJob = backgroundScope.launch { controller.overlayState.collect(overlays::add) }
+            val cJob = backgroundScope.launch { h.navVm.chromeState.collect(chromeStates::add) }
+            val pJob = backgroundScope.launch { h.pairingVm.activePairing.collect(pairings::add) }
+            val oJob = backgroundScope.launch { h.navVm.overlayState.collect(overlays::add) }
             dispatcher.scheduler.runCurrent()
 
             val chromeAfterInitial = chromeStates.size
             val server = DiscoveredServer(name = "Desk", ip = "10.0.0.4", machineId = "sat-1")
-            controller.openPairing(server)
+            h.pairingVm.openPairing(server)
             dispatcher.scheduler.runCurrent()
             assertTrue((pairings.last()?.expiresAtElapsedMs ?: 0L) > 0L)
             assertEquals(chromeAfterInitial, chromeStates.size)
 
-            controller.onPairingError("Wrong PIN", ConnectionError.PairingRefused("Wrong PIN"))
+            h.pairingVm.onPairingError("Wrong PIN", ConnectionError.PairingRefused("Wrong PIN"))
             dispatcher.scheduler.runCurrent()
             assertTrue("Path A PIN error must preserve Path B countdown", (pairings.last()?.expiresAtElapsedMs ?: 0L) > 0L)
             assertTrue("Path A PIN error must keep awaitingApproval", pairings.last()?.awaitingApproval == true)
             assertEquals(chromeAfterInitial, chromeStates.size)
 
-            controller.onPairingError("Timed out", ConnectionError.ApprovalTimedOut)
+            h.pairingVm.onPairingError("Timed out", ConnectionError.ApprovalTimedOut)
             dispatcher.scheduler.runCurrent()
             assertNull(pairings.last()?.expiresAtElapsedMs)
             assertFalse(pairings.last()?.awaitingApproval == true)
@@ -401,7 +413,7 @@ class MainShellComposeRootIsolationTest {
             dispatcher.scheduler.runCurrent()
             assertEquals(chromeAfterInitial + 1, chromeStates.size)
 
-            controller.dismissPairingOnConnect()
+            h.pairingVm.dismissOnConnect()
             dispatcher.scheduler.runCurrent()
             assertNull(pairings.last())
             assertEquals(chromeAfterInitial + 1, chromeStates.size)
@@ -529,8 +541,9 @@ class MainShellComposeRootIsolationTest {
         val gamepadProfile = File(sourceRoot, "core/input/GamepadProfile.kt").readText()
         assertFalse(gamepadProfile.contains("androidx.compose."))
 
-        val shellHost = File(sourceRoot, "ui/screens/MainShellHost.kt").readText().replace("\r\n", "\n")
-        assertTrue(shellHost.contains("@Immutable\ninternal data class ActivePairingState"))
-        assertTrue(shellHost.contains("@Immutable\ninternal data class ShellNavigationState"))
+        val pairingSource = File(sourceRoot, "ui/screens/SatellitePairingViewModel.kt").readText().replace("\r\n", "\n")
+        assertTrue(pairingSource.contains("@Immutable\ninternal data class ActivePairingState"))
+        val navModelsSource = File(sourceRoot, "ui/screens/ShellNavigationModels.kt").readText().replace("\r\n", "\n")
+        assertTrue(navModelsSource.contains("@Immutable\ninternal data class ShellNavigationState"))
     }
 }

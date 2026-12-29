@@ -7,10 +7,10 @@ import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.ViewerPhase
+import com.tinkernorth.dish.core.model.ViewerPhase
 import kotlin.math.roundToInt
 
 /** Touch control layer shown over a PC's picture on phones and tablets (D-91, D-96). */

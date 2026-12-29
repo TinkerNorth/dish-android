@@ -70,11 +70,10 @@
                     android:layout_height="wrap_content"
                     android:text="@string/setup_bth_pick_pc_subtitle" />
 
-                <LinearLayout
+                <androidx.compose.ui.platform.ComposeView
                     android:id="@+id/hostContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
                     android:layout_marginTop="@dimen/spacing_sm" />
 
                 <include

@@ -5,26 +5,34 @@ package com.tinkernorth.dish.ui.main
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.PlayLayer
-import com.tinkernorth.dish.composer.PlayOverlayAction
-import com.tinkernorth.dish.composer.PlayOverlayEffect
-import com.tinkernorth.dish.composer.PlayOverlayFrame
-import com.tinkernorth.dish.composer.PlayOverlayStackState
+import com.tinkernorth.dish.composer.PlayOverlayMediaSnapshot
 import com.tinkernorth.dish.composer.parsePlayLayer
 import com.tinkernorth.dish.core.model.PlayControlMode
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS
+import com.tinkernorth.dish.core.model.ScreenApp
+import com.tinkernorth.dish.core.model.ScreenAppKind
+import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.parsePlayControlMode
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.overlay.GestureExclusionPlanner
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.PlayControlModeStore
@@ -35,6 +43,9 @@ import com.tinkernorth.dish.ui.tv.isTvRemoteControlKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+private const val EXCLUSION_INTS_LEN = 16
+private const val MAX_EXCLUSION_RECTS = 4
 
 internal fun resolveInitialPlayControlMode(
     isTelevision: Boolean,
@@ -53,17 +64,17 @@ internal fun resolveInitialPlayControlMode(
 
 internal fun applyPlaySurfaceWindowInsets(
     isTelevision: Boolean,
-    overlay: PlaySurfacePillController?,
-    chromeController: PlaySurfaceChromeController?,
+    commandBar: PlaySurfaceCommandBarBinder?,
+    onChromeInsets: (topPx: Int, imeVisible: Boolean, imeBottomPx: Int) -> Unit,
     view: View,
     insets: WindowInsetsCompat,
 ): WindowInsetsCompat {
-    if (!isTelevision && overlay != null) {
-        applyPlayCutoutInsets(view, insets, overlay)
+    if (!isTelevision && commandBar != null) {
+        applyPlayCutoutInsets(view, insets, commandBar)
         val cutoutTop = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
         val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
         val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-        chromeController?.updateInsets(cutoutTop, imeVisible, imeBottom)
+        onChromeInsets(cutoutTop, imeVisible, imeBottom)
     }
     return insets
 }
@@ -72,19 +83,25 @@ internal fun routePlaySurfaceKeyEvent(
     event: KeyEvent,
     isTelevision: Boolean,
     childSheetOpen: Boolean,
-    overlay: PlaySurfacePillController,
+    commandBar: PlaySurfaceCommandBarBinder,
     inputBridge: PlaySurfaceInputBridge,
+    onSummonOverlay: () -> Unit,
+    onDismissOverlay: () -> Unit,
     onLeave: () -> Unit,
     superDispatch: () -> Boolean,
 ): Boolean {
     val gamepad = isGamepadButtonKeyCode(event.keyCode)
     val tvHwKeyboard = isTelevision && !isTvRemoteControlKey(event.keyCode) && !gamepad
     return when {
-        childSheetOpen || overlay.isDialogOpen -> superDispatch()
-        overlay.isOverlayOpen ->
-            if (isTelevision) handlePlayTvOverlayKey(event, overlay, onLeave, superDispatch) else superDispatch()
+        childSheetOpen || commandBar.isDialogOpen -> superDispatch()
+        commandBar.isOverlayOpen ->
+            if (isTelevision) {
+                handlePlayTvOverlayKey(event, commandBar, onDismissOverlay, onLeave, superDispatch)
+            } else {
+                superDispatch()
+            }
         tvHwKeyboard && inputBridge.tryForwardHardwareKeyboardKey(event) -> true
-        isTelevision -> handlePlayTvKey(event, overlay, onLeave, superDispatch)
+        isTelevision -> handlePlayTvKey(event, onSummonOverlay, onLeave, superDispatch)
         !gamepad && inputBridge.tryForwardHardwareKeyboardKey(event) -> true
         else -> superDispatch()
     }
@@ -95,30 +112,22 @@ internal fun startPlayControlSurfaceObservers(
     controlModeStore: PlayControlModeStore,
     foldAwareSession: FoldAwareSession,
     gamepadRegistry: PhysicalGamepadRegistry,
-    chromeController: () -> PlaySurfaceChromeController?,
+    onPreferencesChanged: () -> Unit,
     onPosture: (Posture) -> Unit,
     onPeripheralChanged: () -> Unit,
     onHardwareMouseChanged: (Boolean) -> Unit,
 ) {
     owner.lifecycleScope.launch {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            controlModeStore.state.collect { prefs -> chromeController()?.updatePreferences(prefs) }
-        }
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { controlModeStore.state.collect { onPreferencesChanged() } }
     }
     owner.lifecycleScope.launch {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            foldAwareSession.posture.collect(onPosture)
-        }
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { foldAwareSession.posture.collect(onPosture) }
     }
     owner.lifecycleScope.launch {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            gamepadRegistry.devices.collect { onPeripheralChanged() }
-        }
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { gamepadRegistry.devices.collect { onPeripheralChanged() } }
     }
     owner.lifecycleScope.launch {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            gamepadRegistry.hasHardwareMouse.collect(onHardwareMouseChanged)
-        }
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { gamepadRegistry.hasHardwareMouse.collect(onHardwareMouseChanged) }
     }
 }
 
@@ -128,7 +137,7 @@ internal fun startPlayMediaObservers(
     connectionId: String,
     moonlight: MoonlightConnectionManager,
     screenController: ScreenController,
-    media: PlaySurfaceMediaController,
+    media: PlaySurfaceMediaAdapter,
     viewerPollMs: Long,
     fastPollMs: Long,
     onFastPoll: () -> Unit,
@@ -195,76 +204,88 @@ internal class PlaySurfaceMouseCallback(
     override fun onViewportTransformChanged() = onViewportChanged()
 }
 
-internal class PlayOverlaySyncTargets(
-    val binding: ActivityPlaySurfaceBinding,
-    val overlay: PlaySurfacePillController,
-    val quickSettings: PlayQuickSettingsController?,
-    val audioStream: PlayAudioStreamController?,
-    val multiStream: PlaySurfaceMultiStreamController?,
-    val chromeController: PlaySurfaceChromeController?,
-    val onReconcilePointerCapture: () -> Unit,
-)
-
-internal fun syncPlayOverlayViewsFromStack(
-    targets: PlayOverlaySyncTargets,
-    stack: PlayOverlayStackState,
-    effects: List<PlayOverlayEffect>,
+internal class PlayGestureExclusionBinder(
+    private val context: Context,
+    private val container: View,
 ) {
-    val top = stack.top
-    val restoreFocus = effects.filterIsInstance<PlayOverlayEffect.RestoreCommandFocus>().lastOrNull()?.action
-    closeStaleChildOverlays(targets, top)
-    applyTopPlayOverlayFrame(targets, top, stack.hasParent, restoreFocus)
-    applyPlayOverlayEffects(targets, effects)
-}
+    private val planner = GestureExclusionPlanner()
+    private val ints = IntArray(EXCLUSION_INTS_LEN)
+    private val rectPool = Array(MAX_EXCLUSION_RECTS) { Rect() }
+    private val rectList = ArrayList<Rect>(MAX_EXCLUSION_RECTS)
 
-private fun closeStaleChildOverlays(
-    targets: PlayOverlaySyncTargets,
-    top: PlayOverlayFrame?,
-) {
-    if (top !is PlayOverlayFrame.VideoStream && targets.quickSettings?.isOpen == true) {
-        targets.quickSettings.close(targets.binding.playQuickSettingsContainer)
-    }
-    if (top !is PlayOverlayFrame.AudioStream && targets.audioStream?.isOpen == true) {
-        targets.audioStream.close(targets.binding.playAudioStreamContainer)
-    }
-    val multiOpen = targets.multiStream?.isAnyOpen == true
-    val isMultiFrame = top is PlayOverlayFrame.MoveScreen || top is PlayOverlayFrame.ViewersRoster
-    if (!isMultiFrame && multiOpen) {
-        targets.multiStream.closeAll(targets.binding.playDestinationContainer, targets.binding.playRosterContainer)
+    fun apply(
+        mode: PlayControlMode,
+        mouseDockVisible: Boolean,
+        isZoomed: Boolean,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val w = container.width
+        val h = container.height
+        if (w <= 0 || h <= 0) return
+        val edgePx = context.resources.getDimensionPixelSize(R.dimen.play_gesture_exclusion_edge)
+        val maxBudgetPx = context.resources.getDimensionPixelSize(R.dimen.play_gesture_exclusion_max_budget)
+        planner.setDockState(visible = mouseDockVisible, onRight = true, topPx = h / 4, bottomPx = (h * 3) / 4)
+        val count = planner.computeBands(mode, w, h, edgePx, maxBudgetPx, isZoomed, ints)
+        rectList.clear()
+        var i = 0
+        while (i < count) {
+            val base = i * 4
+            val rect = rectPool[i]
+            rect.set(ints[base], ints[base + 1], ints[base + 2], ints[base + 3])
+            rectList += rect
+            i += 1
+        }
+        ViewCompat.setSystemGestureExclusionRects(container, rectList)
     }
 }
 
-private fun applyTopPlayOverlayFrame(
-    targets: PlayOverlaySyncTargets,
-    top: PlayOverlayFrame?,
-    hasParent: Boolean,
-    restoreFocus: PlayOverlayAction?,
+internal fun applyPlayFoldablePosture(
+    binding: ActivityPlaySurfaceBinding,
+    posture: Posture,
 ) {
-    when (top) {
-        is PlayOverlayFrame.CommandOverlay -> targets.overlay.summonOverlay(restoreFocus ?: top.focusedAction)
-        PlayOverlayFrame.VideoStream -> {
-            targets.overlay.dismissOverlay(notifyHost = false)
-            targets.quickSettings?.open(targets.binding.playQuickSettingsContainer, hasParent)
+    val lp = binding.pictureFrame.layoutParams
+    if (posture is Posture.Tabletop) {
+        val hingeTop = posture.hingeBounds.top.coerceAtLeast(1)
+        val hingeBottom = posture.hingeBounds.bottom.coerceAtLeast(hingeTop)
+        if (lp.height != hingeTop) {
+            lp.height = hingeTop
+            binding.pictureFrame.layoutParams = lp
         }
-        PlayOverlayFrame.AudioStream -> {
-            targets.overlay.dismissOverlay(notifyHost = false)
-            targets.audioStream?.open(targets.binding.playAudioStreamContainer, hasParent)
+        binding.layerContainer.updatePadding(top = hingeBottom)
+    } else {
+        if (lp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            binding.pictureFrame.layoutParams = lp
         }
-        PlayOverlayFrame.MoveScreen -> {
-            targets.overlay.dismissOverlay(notifyHost = false)
-            targets.multiStream?.openDestination(targets.binding.playDestinationContainer)
+        if (binding.layerContainer.paddingTop != 0) {
+            binding.layerContainer.updatePadding(top = 0)
         }
-        PlayOverlayFrame.ViewersRoster -> {
-            targets.overlay.dismissOverlay(notifyHost = false)
-            targets.multiStream?.openRoster(targets.binding.playRosterContainer)
-        }
-        PlayOverlayFrame.ControlsQuickPill -> {
-            targets.overlay.dismissOverlay(notifyHost = false)
-            targets.chromeController?.openControlsStrip()
-        }
-        null -> targets.overlay.dismissOverlay(notifyHost = false)
-        else -> Unit
     }
+}
+
+internal fun buildMoonlightOverlaySnapshot(
+    conn: MoonlightConnection?,
+    activeVideo: StreamVideo?,
+): PlayOverlayMediaSnapshot {
+    val mlApp =
+        conn?.sessionAppName?.takeIf(String::isNotBlank)?.let { name ->
+            ScreenApp(id = conn.sessionAppId.orEmpty(), kind = ScreenAppKind.OTHER, name = name, running = true)
+        }
+    return PlayOverlayMediaSnapshot(
+        video = activeVideo,
+        runningApp = mlApp,
+        soundActive = conn?.isSoundEnabled == true,
+        audioChannels = conn?.sessionAudioChannels ?: SOUND_CHANNELS,
+    )
+}
+
+internal fun hasVideoFormatChanged(
+    previous: StreamVideo?,
+    next: StreamVideo,
+): Boolean {
+    if (previous == null) return false
+    val sizeChanged = previous.width != next.width || previous.height != next.height
+    return sizeChanged || previous.isHdr10 != next.isHdr10
 }
 
 internal fun animateAutoHideTouchControlsForPeripheral(
@@ -297,18 +318,4 @@ internal fun animateAutoHideTouchControlsForPeripheral(
             context.getString(R.string.dish_touch_controls_hidden_controller_connected, padName),
             Toast.LENGTH_SHORT,
         ).show()
-}
-
-internal fun applyPlayOverlayEffects(
-    targets: PlayOverlaySyncTargets,
-    effects: List<PlayOverlayEffect>,
-) {
-    for (effect in effects) {
-        when (effect) {
-            PlayOverlayEffect.CancelAutoHideTimer -> targets.overlay.cancelAutoHide()
-            PlayOverlayEffect.ResetAutoHideTimer -> targets.overlay.resetAutoHide()
-            PlayOverlayEffect.ReconcilePointerCaptureAndIntercept -> targets.onReconcilePointerCapture()
-            is PlayOverlayEffect.RestoreCommandFocus -> Unit
-        }
-    }
 }

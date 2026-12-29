@@ -8,6 +8,8 @@ import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenTelemetrySnapshot
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamTelemetry
+import com.tinkernorth.dish.core.model.ViewerNumbers
+import com.tinkernorth.dish.core.model.ViewerStatus
 
 internal fun screenTelemetrySnapshotOf(
     status: ViewerStatus?,

@@ -11,31 +11,32 @@ import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.BuildConfig
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CapabilityComposer
+import com.tinkernorth.dish.core.model.DimTimeout
+import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.GlobalFeatureSettings
+import com.tinkernorth.dish.core.model.GlobalLightBarMode
+import com.tinkernorth.dish.core.model.LeaveBehavior
+import com.tinkernorth.dish.core.model.PanelFacts
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.StreamQuickSettings
+import com.tinkernorth.dish.core.model.ThemeMode
+import com.tinkernorth.dish.core.model.UsbDefaultPath
+import com.tinkernorth.dish.core.model.UsbInputPreferences
 import com.tinkernorth.dish.source.controllerdb.ControllerDbStatus
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
 import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
-import com.tinkernorth.dish.source.screen.PanelFacts
 import com.tinkernorth.dish.source.screen.formatPanelAutoSummary
 import com.tinkernorth.dish.source.store.CrashReportingStore
 import com.tinkernorth.dish.source.store.DeviceNameStore
-import com.tinkernorth.dish.source.store.DimTimeout
 import com.tinkernorth.dish.source.store.DimTimeoutStore
-import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
-import com.tinkernorth.dish.source.store.GlobalLightBarMode
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.NotificationAskStore
 import com.tinkernorth.dish.source.store.StreamSettingsRepository
-import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
-import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
-import com.tinkernorth.dish.source.store.UsbInputPreferences
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.tileSupportFor
 import com.tinkernorth.dish.source.update.UpdateNoticePhase
@@ -66,9 +67,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
 class SettingsStores {
     val deviceName: DeviceNameStore
     val theme: ThemePreferenceStore
@@ -120,7 +119,6 @@ class SettingsStores {
     }
 }
 
-@Singleton
 class SettingsPlatformServices
     @Inject
     constructor(
@@ -137,18 +135,19 @@ class DishSettingsViewModel
         @ApplicationContext private val context: Context,
         private val stores: SettingsStores,
         private val services: SettingsPlatformServices,
-        computeDispatcher: CoroutineDispatcher?,
+        computeDispatcher: CoroutineDispatcher? = null,
     ) : ViewModel() {
         @Inject
         constructor(
             @ApplicationContext context: Context,
             stores: SettingsStores,
             services: SettingsPlatformServices,
+            dispatchers: DishDispatchers,
         ) : this(
             context = context,
             stores = stores,
             services = services,
-            computeDispatcher = null,
+            computeDispatcher = dispatchers.default,
         )
 
         private val notificationsRoute = MutableStateFlow(NotificationsRoute.PROMPT)
@@ -159,7 +158,7 @@ class DishSettingsViewModel
             )
         }
         private val effectiveComputeDispatcher: CoroutineDispatcher =
-            computeDispatcher ?: resolveComputeDispatcher(viewModelScope)
+            resolveComputeDispatcher(viewModelScope, computeDispatcher)
 
         val themeMode: StateFlow<ThemeMode> get() = stores.theme.state
         val deviceName: StateFlow<String> get() = stores.deviceName.state

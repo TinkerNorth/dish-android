@@ -69,6 +69,17 @@ internal enum class AudioLocalMuteChoice {
 }
 
 @Immutable
+internal data class PlayAudioHealthSnapshot(
+    val statusText: String,
+    val statusTone: DishTone,
+    val formatText: String,
+    val captureText: String?,
+    val bufferText: String?,
+    val burstText: String?,
+    val underrunCount: Int?,
+)
+
+@Immutable
 internal data class PlayAudioStreamUi(
     val statusText: String,
     val statusTone: DishTone,
@@ -139,6 +150,7 @@ internal fun PlayAudioStreamOverlay(
     isTelevision: Boolean,
     hasParent: Boolean = false,
     callbacks: PlayAudioStreamCallbacks,
+    liveStateCard: (@Composable () -> Unit)? = null,
 ) {
     val firstFocus = remember { FocusRequester() }
     val backKeyLatch = remember { PlayOverlayBackKeyLatch() }
@@ -182,6 +194,7 @@ internal fun PlayAudioStreamOverlay(
                 hasParent = hasParent,
                 firstFocus = firstFocus,
                 callbacks = callbacks,
+                liveStateCard = liveStateCard,
                 modifier = panelModifier,
             )
         }
@@ -194,6 +207,7 @@ private fun PlayAudioStreamPanelCard(
     hasParent: Boolean,
     firstFocus: FocusRequester,
     callbacks: PlayAudioStreamCallbacks,
+    liveStateCard: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = DishTheme.colors
@@ -214,6 +228,7 @@ private fun PlayAudioStreamPanelCard(
             ui = ui,
             primaryFocus = firstFocus,
             callbacks = callbacks,
+            liveStateCard = liveStateCard,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         if (ui.hasStagedReconnectChanges) {
@@ -252,6 +267,7 @@ private fun AudioStreamPanelScrollBody(
     ui: PlayAudioStreamUi,
     primaryFocus: FocusRequester,
     callbacks: PlayAudioStreamCallbacks,
+    liveStateCard: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = DishTheme.colors
@@ -276,7 +292,11 @@ private fun AudioStreamPanelScrollBody(
                 onCancel = callbacks.route.onCancelMoveSoundHere,
             )
         }
-        AudioLiveStateCard(ui = ui)
+        if (liveStateCard != null) {
+            liveStateCard()
+        } else {
+            AudioLiveStateCard(health = ui.toHealthSnapshot())
+        }
         if (ui.isMoonlight) {
             DishText(
                 text = stringResource(id = R.string.dish_moonlight_sound_routing_note),
@@ -304,16 +324,16 @@ private fun AudioStreamPanelScrollBody(
 }
 
 @Composable
-private fun AudioLiveStateCard(ui: PlayAudioStreamUi) {
+internal fun AudioLiveStateCard(health: PlayAudioHealthSnapshot) {
     val colors = DishTheme.colors
     val facts =
         listOfNotNull(
-            DishFactRowUi(stringResource(R.string.play_audio_status_label), ui.statusText, ui.statusTone),
-            DishFactRowUi(stringResource(R.string.play_audio_format_label), ui.formatText),
-            ui.captureText?.let { DishFactRowUi(stringResource(R.string.play_audio_capture_label), it) },
-            ui.bufferText?.let { DishFactRowUi(stringResource(R.string.play_audio_buffer_label), it) },
-            ui.burstText?.let { DishFactRowUi(stringResource(R.string.play_audio_burst_label), it) },
-            ui.underrunCount?.let { count ->
+            DishFactRowUi(stringResource(R.string.play_audio_status_label), health.statusText, health.statusTone),
+            DishFactRowUi(stringResource(R.string.play_audio_format_label), health.formatText),
+            health.captureText?.let { DishFactRowUi(stringResource(R.string.play_audio_capture_label), it) },
+            health.bufferText?.let { DishFactRowUi(stringResource(R.string.play_audio_buffer_label), it) },
+            health.burstText?.let { DishFactRowUi(stringResource(R.string.play_audio_burst_label), it) },
+            health.underrunCount?.let { count ->
                 DishFactRowUi(
                     stringResource(R.string.play_audio_underruns_label),
                     count.toString(),
@@ -334,6 +354,17 @@ private fun AudioLiveStateCard(ui: PlayAudioStreamUi) {
         facts.forEach { fact -> DishCardFactRow(fact = fact) }
     }
 }
+
+private fun PlayAudioStreamUi.toHealthSnapshot(): PlayAudioHealthSnapshot =
+    PlayAudioHealthSnapshot(
+        statusText = statusText,
+        statusTone = statusTone,
+        formatText = formatText,
+        captureText = captureText,
+        bufferText = bufferText,
+        burstText = burstText,
+        underrunCount = underrunCount,
+    )
 
 private fun noopAudioOverlayClick() = Unit
 

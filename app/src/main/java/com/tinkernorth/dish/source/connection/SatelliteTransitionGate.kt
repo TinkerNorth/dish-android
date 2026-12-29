@@ -203,14 +203,6 @@ internal class SatelliteTransitionGate {
         updateDiagnostics(id) { it.copy(closeReason = reason, busy503 = false, awaitingApproval = false) }
     }
 
-    fun noteBusy503(id: String) {
-        updateDiagnostics(id) { it.copy(busy503 = true) }
-    }
-
-    fun noteIdentityChanged(id: String) {
-        updateDiagnostics(id) { it.copy(identityChanged = true, retryAtMs = null, busy503 = false) }
-    }
-
     fun noteAwaitingApproval(
         id: String,
         awaiting: Boolean,
@@ -223,8 +215,9 @@ internal class SatelliteTransitionGate {
         error: ConnectionError,
     ) {
         when (error) {
-            ConnectionError.ServerBusy -> noteBusy503(id)
-            ConnectionError.IdentityChanged -> noteIdentityChanged(id)
+            ConnectionError.ServerBusy -> updateDiagnostics(id) { it.copy(busy503 = true) }
+            ConnectionError.IdentityChanged ->
+                updateDiagnostics(id) { it.copy(identityChanged = true, retryAtMs = null, busy503 = false) }
             else -> Unit
         }
     }

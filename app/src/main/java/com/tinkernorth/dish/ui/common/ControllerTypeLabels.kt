@@ -5,10 +5,10 @@ package com.tinkernorth.dish.ui.common
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE_EDGE
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_SWITCHPRO
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_DUALSENSE_EDGE
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
+import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_SWITCHPRO
 import com.tinkernorth.dish.core.net.moonlight.NINTENDO
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.XBOX

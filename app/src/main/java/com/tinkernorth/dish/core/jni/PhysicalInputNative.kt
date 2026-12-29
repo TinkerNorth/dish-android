@@ -3,7 +3,7 @@
 package com.tinkernorth.dish.core.jni
 
 import com.tinkernorth.dish.core.controllerdb.ServedRows
-import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.core.model.TrackpadPick
 import javax.inject.Inject
 import javax.inject.Singleton
 

@@ -4,10 +4,10 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Immutable
+import com.tinkernorth.dish.core.model.PerGameSettingsKey
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
-import com.tinkernorth.dish.source.store.PerGameSettingsKey
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList

@@ -4,11 +4,11 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Immutable
-import com.tinkernorth.dish.source.store.RemapButton
+import com.tinkernorth.dish.core.model.RemapButton
 import com.tinkernorth.dish.ui.main.DishDeepLink
 
 /**
- * UI intents dispatched from [DishMainShell] into [MainShellController].
+ * UI intents dispatched from [DishMainShell] into [ShellCommandDispatcher].
  */
 @Immutable
 sealed interface ShellIntent {

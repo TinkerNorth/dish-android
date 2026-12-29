@@ -6,8 +6,11 @@ package com.tinkernorth.dish.repository
 import android.util.Log
 import com.tinkernorth.dish.architecture.interfaces.KeyedRepository
 import com.tinkernorth.dish.architecture.testing.AbstractKeyedRepositoryContract
+import com.tinkernorth.dish.core.model.RememberedScreenApp
+import com.tinkernorth.dish.core.model.RememberedScreenApps
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
+import com.tinkernorth.dish.core.model.toScreenApp
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic

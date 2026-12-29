@@ -336,12 +336,12 @@
             android:configChanges="keyboardHidden" />
 
         <service
-            android:name=".composer.StreamingService"
+            android:name=".runtime.StreamingService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|mediaPlayback" />
 
         <service
-            android:name=".composer.MoonlightSessionService"
+            android:name=".runtime.MoonlightSessionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|mediaPlayback" />
 

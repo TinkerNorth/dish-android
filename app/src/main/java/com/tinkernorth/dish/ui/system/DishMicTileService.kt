@@ -6,22 +6,21 @@ package com.tinkernorth.dish.ui.system
 import android.app.PendingIntent
 import android.graphics.drawable.Icon
 import android.os.Build
-import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.service.quicksettings.PendingIntentActivityWrapper
 import androidx.core.service.quicksettings.TileServiceCompat
-import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.MicCaptureComposer
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.MicTileModel
 import com.tinkernorth.dish.composer.MicTilePhase
 import com.tinkernorth.dish.composer.micTileModelFor
+import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,13 +40,17 @@ class DishMicTileService : TileService() {
 
     @Inject lateinit var micIndicator: MicIndicatorCoordinator
 
+    @Inject
+    @MainDispatcher
+    lateinit var mainDispatcher: CoroutineDispatcher
+
     private var listeningScope: CoroutineScope? = null
 
     override fun onStartListening() {
         super.onStartListening()
         renderModel(currentModel())
         listeningScope?.cancel()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
         listeningScope = scope
         scope.launch {
             micCapture.state
@@ -72,17 +75,12 @@ class DishMicTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        when (currentModel().phase) {
-            MicTilePhase.LIVE -> toggleMicAndRefresh()
-            MicTilePhase.MUTED -> {
-                if (isLocked) {
-                    unlockAndRun(::toggleMicAndRefresh)
-                } else {
-                    toggleMicAndRefresh()
-                }
+        when (val action = resolveMicTileClick(currentModel(), isLocked)) {
+            is QsMicTileClickAction.ToggleMic -> {
+                if (action.requiresUnlock) unlockAndRun(::toggleMicAndRefresh) else toggleMicAndRefresh()
             }
-            MicTilePhase.UNAVAILABLE -> {
-                val launchIntent = dishDeepLinkIntent(this, "dish://controllers")
+            is QsMicTileClickAction.OpenDeepLink -> {
+                val launchIntent = dishDeepLinkIntent(this, action.uri)
                 val wrapper =
                     PendingIntentActivityWrapper(
                         this,
@@ -108,22 +106,13 @@ class DishMicTileService : TileService() {
 
     private fun renderModel(model: MicTileModel) {
         val tile = qsTile ?: return
-        tile.label = getString(R.string.qs_tile_mic_label)
-        val iconRes = if (model.phase == MicTilePhase.LIVE) R.drawable.ic_mic else R.drawable.ic_mic_off
-        tile.icon = Icon.createWithResource(this, iconRes)
-        tile.state =
-            when (model.phase) {
-                MicTilePhase.LIVE -> Tile.STATE_ACTIVE
-                MicTilePhase.MUTED -> Tile.STATE_INACTIVE
-                MicTilePhase.UNAVAILABLE -> Tile.STATE_UNAVAILABLE
-            }
+        val spec = mapMicTileVisual(model)
+        tile.label = getString(spec.labelRes)
+        tile.icon = Icon.createWithResource(this, spec.iconRes)
+        tile.state = spec.tileState
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle =
-                when (model.phase) {
-                    MicTilePhase.LIVE -> getString(R.string.session_bar_mic_live)
-                    MicTilePhase.MUTED -> getString(R.string.qs_tile_mic_muted)
-                    MicTilePhase.UNAVAILABLE -> getString(R.string.qs_tile_mic_unavailable)
-                }
+            val sub = spec.subtitle as QsTileSubtitle.Resource
+            tile.subtitle = getString(sub.resId)
         }
         tile.updateTile()
     }

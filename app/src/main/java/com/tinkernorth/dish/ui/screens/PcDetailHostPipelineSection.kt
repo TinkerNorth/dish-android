@@ -20,12 +20,15 @@ internal fun HostPipelineAndPictureSubsections(
     hostPipelineSummary: String?,
     softwareEncodingNote: String?,
     pictureFigures: String?,
+    livePictureSection: (@Composable () -> Unit)? = null,
 ) {
     if (hostPipelineSummary != null) {
         Spacer(modifier = Modifier.height(DishSpace.s6))
         HostPipelineSubsection(summary = hostPipelineSummary, softwareEncodingNote = softwareEncodingNote)
     }
-    if (pictureFigures != null) {
+    if (livePictureSection != null) {
+        livePictureSection()
+    } else if (pictureFigures != null) {
         Spacer(modifier = Modifier.height(DishSpace.s6))
         PictureSubsection(figures = pictureFigures)
     }
@@ -47,7 +50,7 @@ private fun HostPipelineSubsection(
 }
 
 @Composable
-private fun PictureSubsection(figures: String) {
+internal fun PictureSubsection(figures: String) {
     DishEyebrow(text = stringResource(id = R.string.dish_picture))
     Spacer(modifier = Modifier.height(DishSpace.s2))
     DishText(text = figures, style = DishType.mono, color = DishTheme.colors.onSurface)

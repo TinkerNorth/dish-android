@@ -4,13 +4,13 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PcScreen
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
 /** Ordered action items in the D-96 translucent video-player Command Overlay (amended by D-103/D-106/v8). */
 enum class PlayOverlayAction {

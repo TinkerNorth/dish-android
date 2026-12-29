@@ -2,9 +2,8 @@
 
 package com.tinkernorth.dish.core.net
 
-import android.util.Log
-import com.tinkernorth.dish.repository.SatellitePinRepository
-import com.tinkernorth.dish.repository.Unpinned
+import com.tinkernorth.dish.core.model.CoreLogSink
+import com.tinkernorth.dish.core.model.NoOpCoreLogSink
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -109,8 +108,11 @@ private const val DEFAULT_TIMEOUT_MS = 5_000
 class SatelliteHttpClient
     @Inject
     constructor(
-        private val pins: SatellitePinRepository,
+        private val pins: HostPinStore,
+        private val log: CoreLogSink,
     ) {
+        constructor(pins: HostPinStore) : this(pins, NoOpCoreLogSink())
+
         @Volatile private var defaultClientFormFactor: String? = null
 
         @Volatile private var defaultClientPlatform: String? = null
@@ -482,7 +484,7 @@ class SatelliteHttpClient
             options: RequestOptions = RequestOptions(),
         ): HttpReply {
             val url = URL(SCHEME, ip, port, path)
-            Log.i(TAG, "$method $SCHEME://$ip:$port$path")
+            log.info(TAG, "$method $SCHEME://$ip:$port$path")
             var conn: HttpsURLConnection? = null
             var pooled = false
             val pinMismatch = PinMismatchRecorder()
@@ -504,16 +506,16 @@ class SatelliteHttpClient
                 val succeeded = status in SUCCESS_STATUSES
                 val stream = if (succeeded) conn.inputStream else conn.errorStream
                 val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-                Log.i(TAG, "$method $path -> HTTP $status (${text.length} bytes)")
+                log.info(TAG, "$method $path -> HTTP $status (${text.length} bytes)")
                 // Fully drained: leave normal sockets in the keep-alive pool; never pool read-only probes.
                 pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe
                 HttpReply(status, text, conn.getHeaderField(HEADER_ETAG))
             } catch (e: IOException) {
                 val timedOut = isTimeoutCause(e)
                 if (timedOut) {
-                    Log.e(TAG, "$method $path timed out: ${e.message}")
+                    log.error(TAG, "$method $path timed out: ${e.message}")
                 } else {
-                    Log.e(TAG, "$method $path failed: ${e.message}")
+                    log.error(TAG, "$method $path failed: ${e.message}")
                 }
                 HttpReply(0, requestFailedBody(e.message), null, pinMismatch.mismatched, timedOut = timedOut)
             } finally {
@@ -558,7 +560,7 @@ class SatelliteHttpClient
                 }
             } catch (e: IOException) {
                 val timedOut = isTimeoutCause(e)
-                Log.w(TAG, "$method $path binary failed: ${e.message}")
+                log.warn(TAG, "$method $path binary failed: ${e.message}")
                 BinaryHttpReply(0, ByteArray(0), null, null, pinMismatch.mismatched, timedOut = timedOut)
             } finally {
                 if (!pooled) conn?.disconnect()
@@ -627,7 +629,7 @@ class SatelliteHttpClient
             onMismatch: () -> Unit,
             timeoutMs: Int = READ_TIMEOUT_MS,
         ): HttpsURLConnection {
-            val trust = TofuTrustManager(address, pins, pinPolicy, onMismatch)
+            val trust = TofuTrustManager(address, pins, pinPolicy, onMismatch, log)
             return (url.openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = socketFactoryOver(trust)
                 hostnameVerifier = sessionVerifierOver(trust)

@@ -176,7 +176,7 @@ class PcLiveSessionReducerTest {
         assertEquals("Resident Evil 4", live.activeAppName)
         val closeable =
             closeableAppFor(
-                com.tinkernorth.dish.source.screen.PcScreen(
+                com.tinkernorth.dish.core.model.PcScreen(
                     grant =
                         com.tinkernorth.dish.core.model
                             .ScreenGrant(asked = true, granted = true),

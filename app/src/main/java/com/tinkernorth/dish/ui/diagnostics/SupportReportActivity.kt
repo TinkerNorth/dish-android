@@ -29,97 +29,110 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class SupportReportActivity : BaseGamepadHostActivity() {
     private val viewModel: SupportReportViewModel by viewModels()
-    private lateinit var binding: ActivitySupportReportBinding
+    private var binding: ActivitySupportReportBinding? = null
 
-    // The controller chips the screen shows, by the slot each names.
     private var renderedSlots: List<String> = emptyList()
     private var defaultApplied = false
     private var previewDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = setScaffoldContent(ActivitySupportReportBinding::inflate)
-        setupDishToolbar(binding.toolbar)
+        val views = setScaffoldContent(ActivitySupportReportBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
         val start = viewModel.uiState.value.startCategory
-        binding.toolbar.setTitle(if (start == ReportCategory.QUESTION) R.string.report_question else R.string.report_problem)
-        binding.sectionCategory.labelSection.setText(R.string.report_category_heading)
-        binding.sectionController.labelSection.setText(R.string.report_controller_heading)
-        binding.sectionHolds.labelSection.setText(R.string.report_holds_heading)
-        binding.tvReportHolds.text = holdsText()
-        if (savedInstanceState == null) start?.let { binding.chipGroupCategory.check(chipFor(it)) }
-        binding.btnReportPreview.setOnClickListener { viewModel.preview(draft()) }
-        binding.btnReportContinue.setOnClickListener { viewModel.send(draft()) }
+        views.toolbar.setTitle(if (start == ReportCategory.QUESTION) R.string.report_question else R.string.report_problem)
+        views.sectionCategory.labelSection.setText(R.string.report_category_heading)
+        views.sectionController.labelSection.setText(R.string.report_controller_heading)
+        views.sectionHolds.labelSection.setText(R.string.report_holds_heading)
+        views.tvReportHolds.text = holdsText()
+        if (savedInstanceState == null) start?.let { views.chipGroupCategory.check(chipFor(views, it)) }
+        views.btnReportPreview.setOnClickListener { viewModel.preview(draft(views)) }
+        views.btnReportContinue.setOnClickListener { viewModel.send(draft(views)) }
         observeWhileStarted(viewModel.uiState, ::render)
         observeWhileStarted(viewModel.events, ::onEvent)
     }
 
     private fun render(state: SupportReportViewModel.UiState) {
-        renderControllers(state)
-        binding.tvReportPreparing.visibility = if (state.preparing) View.VISIBLE else View.GONE
-        binding.btnReportPreview.isEnabled = !state.preparing
-        binding.btnReportContinue.isEnabled = !state.preparing
+        val views = binding ?: return
+        renderControllers(views, state)
+        views.tvReportPreparing.visibility = if (state.preparing) View.VISIBLE else View.GONE
+        views.btnReportPreview.isEnabled = !state.preparing
+        views.btnReportContinue.isEnabled = !state.preparing
     }
 
-    private fun renderControllers(state: SupportReportViewModel.UiState) {
+    private fun renderControllers(
+        views: ActivitySupportReportBinding,
+        state: SupportReportViewModel.UiState,
+    ) {
         val slots = state.controllers.map { it.slotId }
         if (slots != renderedSlots) {
-            val picked = pickedSlot()
-            val group = binding.chipGroupControllers
+            val picked = pickedSlot(views)
+            val group = views.chipGroupControllers
             group.removeViews(1, group.childCount - 1)
-            state.controllers.forEach { choice -> group.addView(controllerChip(choice)) }
+            state.controllers.forEach { choice -> group.addView(controllerChip(views, choice)) }
             renderedSlots = slots
-            picked?.let(::checkSlot)
+            picked?.let { checkSlot(views, it) }
         }
         val first = state.defaultSlotId
         if (!defaultApplied && first != null) {
-            checkSlot(first)
+            checkSlot(views, first)
             defaultApplied = true
         }
     }
 
-    private fun controllerChip(choice: ReportControllerChoice): Chip {
-        val chip = ReportControllerChipBinding.inflate(layoutInflater, binding.chipGroupControllers, false).root
+    private fun controllerChip(
+        views: ActivitySupportReportBinding,
+        choice: ReportControllerChoice,
+    ): Chip {
+        val chip = ReportControllerChipBinding.inflate(layoutInflater, views.chipGroupControllers, false).root
         chip.id = View.generateViewId()
         chip.tag = choice.slotId
         chip.text = choice.name
         return chip
     }
 
-    private fun checkSlot(slotId: String) {
-        val chip = binding.chipGroupControllers.findViewWithTag<Chip>(slotId) ?: return
-        binding.chipGroupControllers.check(chip.id)
+    private fun checkSlot(
+        views: ActivitySupportReportBinding,
+        slotId: String,
+    ) {
+        val chip = views.chipGroupControllers.findViewWithTag<Chip>(slotId) ?: return
+        views.chipGroupControllers.check(chip.id)
     }
 
-    private fun pickedSlot(): String? {
-        val checked = binding.chipGroupControllers.checkedChipId
-        return binding.chipGroupControllers.findViewById<Chip>(checked)?.tag as? String
+    private fun pickedSlot(views: ActivitySupportReportBinding): String? {
+        val checked = views.chipGroupControllers.checkedChipId
+        return views.chipGroupControllers.findViewById<Chip>(checked)?.tag as? String
     }
 
-    private fun draft(): ReportDraft =
+    private fun draft(views: ActivitySupportReportBinding): ReportDraft =
         ReportDraft(
-            category = reportCategoryOrOther(pickedCategory()),
+            category = reportCategoryOrOther(pickedCategory(views)),
             text =
-                binding.etReportText.text
+                views.etReportText.text
                     ?.toString()
                     .orEmpty(),
-            slotId = pickedSlot(),
+            slotId = pickedSlot(views),
         )
 
-    private fun pickedCategory(): ReportCategory? {
-        val checked = binding.chipGroupCategory.checkedChipId
-        return categoryChips().firstOrNull { (chip, _) -> chip == checked }?.second
+    private fun pickedCategory(views: ActivitySupportReportBinding): ReportCategory? {
+        val checked = views.chipGroupCategory.checkedChipId
+        return categoryChips(views).firstOrNull { (chip, _) -> chip == checked }?.second
     }
 
-    private fun chipFor(category: ReportCategory): Int = categoryChips().first { it.second == category }.first
+    private fun chipFor(
+        views: ActivitySupportReportBinding,
+        category: ReportCategory,
+    ): Int = categoryChips(views).first { it.second == category }.first
 
-    private fun categoryChips(): List<Pair<Int, ReportCategory>> =
+    private fun categoryChips(views: ActivitySupportReportBinding): List<Pair<Int, ReportCategory>> =
         listOf(
-            binding.chipNotRecognised.id to ReportCategory.NOT_RECOGNISED,
-            binding.chipNoFeedback.id to ReportCategory.NO_FEEDBACK,
-            binding.chipConnection.id to ReportCategory.CONNECTION,
-            binding.chipAudio.id to ReportCategory.AUDIO,
-            binding.chipOther.id to ReportCategory.OTHER,
-            binding.chipQuestion.id to ReportCategory.QUESTION,
+            views.chipNotRecognised.id to ReportCategory.NOT_RECOGNISED,
+            views.chipNoFeedback.id to ReportCategory.NO_FEEDBACK,
+            views.chipConnection.id to ReportCategory.CONNECTION,
+            views.chipAudio.id to ReportCategory.AUDIO,
+            views.chipOther.id to ReportCategory.OTHER,
+            views.chipQuestion.id to ReportCategory.QUESTION,
         )
 
     private fun holdsText(): String = HOLDS.joinToString("\n") { item -> getString(R.string.report_bullet, getString(item)) }
@@ -135,6 +148,7 @@ class SupportReportActivity : BaseGamepadHostActivity() {
     override fun onDestroy() {
         previewDialog?.dismiss()
         previewDialog = null
+        binding = null
         super.onDestroy()
     }
 

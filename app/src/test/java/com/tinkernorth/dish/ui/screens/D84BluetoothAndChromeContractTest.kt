@@ -12,6 +12,8 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.ConnectionsComposer
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
+import com.tinkernorth.dish.fakes.FakeShellPlatformBridge
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
@@ -62,15 +64,21 @@ class D84BluetoothAndChromeContractTest {
             every { ctx.getString(any(), *anyVararg()) } returns "formatted"
         }
 
+    private data class ShellHarness(
+        val dispatcher: ShellCommandDispatcher,
+        val pairing: SatellitePairingViewModel,
+    )
+
     private fun buildShellController(
         satellite: SatelliteConnectionManager = mockk(relaxed = true),
+        pairingPort: FakeSatellitePairingPort = FakeSatellitePairingPort(),
         btRegistry: BluetoothGamepadRegistry = mockk(relaxed = true),
         hub: ConnectionCoordinator = mockk(relaxed = true),
         connectionsUi: ConnectionsUiState = ConnectionsUiState.Empty,
-    ): MainShellController {
-        val deps =
-            MainShellDeps(
-                context = fakeContext(),
+    ): ShellHarness {
+        val pairing = SatellitePairingViewModel(pairingPort)
+        val dispatcher =
+            ShellCommandDispatcher(
                 viewModels =
                     MainShellViewModels(
                         main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
@@ -83,24 +91,30 @@ class D84BluetoothAndChromeContractTest {
                         binding = mockk<ConfigureBindingsViewModel>(relaxed = true),
                         btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
                     ),
-                satellite = satellite,
-                moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
-                btRegistry = btRegistry,
-                hub = hub,
-                notifications = mockk<DishNotifications>(relaxed = true),
-                nav = mockk<DishNavigator>(relaxed = true),
+                sessionVms =
+                    MainShellSessionViewModels(
+                        nav = MainShellNavigationViewModel(SavedStateHandle()),
+                        pairing = pairing,
+                    ),
+                hostServices =
+                    ShellHostServices(
+                        satellite = satellite,
+                        moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
+                        btRegistry = btRegistry,
+                        hub = hub,
+                        notifications = mockk<DishNotifications>(relaxed = true),
+                        nav = mockk<DishNavigator>(relaxed = true),
+                    ),
+                hooks = mockk<MainShellActivityHooks>(relaxed = true),
+                platform = FakeShellPlatformBridge(),
             )
-        return MainShellController(
-            deps = deps,
-            navViewModel = MainShellNavigationViewModel(SavedStateHandle()),
-            hooks = mockk<MainShellActivityHooks>(relaxed = true),
-        )
+        return ShellHarness(dispatcher, pairing)
     }
 
     @Test
-    fun `MainShellController Cancel and Disconnect clean up Bluetooth registry and abort reverse pairing polls`() {
+    fun `ShellCommandDispatcher Cancel and Disconnect clean up Bluetooth registry and abort reverse pairing polls`() {
         val btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true)
-        val satellite = mockk<SatelliteConnectionManager>(relaxed = true)
+        val pairingPort = FakeSatellitePairingPort()
         val btSummary =
             ConnectionSummary(
                 id = "bt-pending-123",
@@ -110,9 +124,9 @@ class D84BluetoothAndChromeContractTest {
                 live = LinkState.Connecting,
                 boundSlotIds = emptyList(),
             )
-        val controller =
+        val harness =
             buildShellController(
-                satellite = satellite,
+                pairingPort = pairingPort,
                 btRegistry = btRegistry,
                 connectionsUi =
                     ConnectionsUiState(
@@ -126,16 +140,16 @@ class D84BluetoothAndChromeContractTest {
                     ),
             )
 
-        controller.handle(ShellIntent.ConnectionPrimary("bt-pending-123"))
+        harness.dispatcher.handle(ShellIntent.ConnectionPrimary("bt-pending-123"))
         verify(exactly = 1) { btRegistry.stop("bt-pending-123") }
 
-        controller.handle(ShellIntent.PcDetail("bt:AA:BB", PcDetailIntent.Disconnect))
+        harness.dispatcher.handle(ShellIntent.PcDetail("bt:AA:BB", PcDetailIntent.Disconnect))
         verify(exactly = 1) { btRegistry.disconnect("bt:AA:BB") }
 
         val server = DiscoveredServer(name = "Desk", ip = "192.168.1.5", machineId = "sat-1")
-        controller.openPairing(server)
-        controller.handle(ShellIntent.DismissPairingSheet)
-        verify(exactly = 1) { satellite.cancelPairing(satelliteConnectionIdFor(server)) }
+        harness.pairing.openPairing(server)
+        harness.dispatcher.handle(ShellIntent.DismissPairingSheet)
+        assertEquals(listOf(satelliteConnectionIdFor(server)), pairingPort.cancelPairingCalls)
     }
 
     @Test

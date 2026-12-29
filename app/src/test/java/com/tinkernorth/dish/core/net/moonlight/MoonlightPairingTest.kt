@@ -109,6 +109,13 @@ class MoonlightPairingTest {
     }
 
     @Test
+    fun `onPhase3 called before onPhase1 returns false instead of throwing`() {
+        val pairing = newPairing("0451")
+        val wellSizedSecret = bytesToHex(ByteArray(16 + 256))
+        assertFalse(pairing.onPhase3(wellSizedSecret))
+    }
+
+    @Test
     fun `onPhase3 refuses a server that cannot sign its own secret`() {
         val pin = "0451"
         val server = newServer(pin)

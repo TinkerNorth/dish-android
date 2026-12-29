@@ -62,21 +62,27 @@ class LicensesViewModel
 
 @AndroidEntryPoint
 class LicensesActivity : BaseGamepadHostActivity() {
-    private lateinit var binding: ActivityLicensesBinding
+    private var binding: ActivityLicensesBinding? = null
     private val viewModel: LicensesViewModel by viewModels()
     private val adapter = LicensesAdapter(::openLicenseUrl)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = setScaffoldContent(ActivityLicensesBinding::inflate)
-        setupDishToolbar(binding.toolbar)
+        val views = setScaffoldContent(ActivityLicensesBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
 
-        binding.toolbar.title = getString(R.string.settings_open_source_licenses_title)
+        views.toolbar.title = getString(R.string.settings_open_source_licenses_title)
         adapter.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
-        binding.recyclerLicenses.layoutManager = LinearLayoutManager(this)
-        binding.recyclerLicenses.adapter = adapter
+        views.recyclerLicenses.layoutManager = LinearLayoutManager(this)
+        views.recyclerLicenses.adapter = adapter
 
         observeWhileStarted(viewModel.libraries, adapter::submitList)
+    }
+
+    override fun onDestroy() {
+        binding = null
+        super.onDestroy()
     }
 
     private fun openLicenseUrl(entry: LicenseEntry) {

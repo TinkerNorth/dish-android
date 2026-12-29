@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.main
 
+import android.content.Context
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
@@ -13,22 +14,22 @@ import com.tinkernorth.dish.composer.PlayAppCloseState
 import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlaySoundActionState
+import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
-import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
 private const val TABLET_MIN_SW_DP = 600
 
 internal fun isPhonePortraitSurface(
-    activity: PlaySurfaceActivity,
+    context: Context,
     isTelevision: Boolean,
 ): Boolean {
     if (isTelevision) return false
-    val cfg = activity.resources.configuration
+    val cfg = context.resources.configuration
     return cfg.orientation == Configuration.ORIENTATION_PORTRAIT && cfg.smallestScreenWidthDp < TABLET_MIN_SW_DP
 }
 
 internal fun applyPlayOverlayMargins(
-    activity: PlaySurfaceActivity,
+    context: Context,
     binding: ActivityPlaySurfaceBinding,
     isTelevision: Boolean,
     overlayOpen: Boolean,
@@ -36,7 +37,7 @@ internal fun applyPlayOverlayMargins(
     baseStartInsetPx: Int,
     baseBottomInsetPx: Int,
 ) {
-    val res = activity.resources
+    val res = context.resources
     val safeH =
         if (isTelevision) {
             res.getDimensionPixelSize(R.dimen.tv_safe_horizontal)
@@ -112,7 +113,7 @@ internal fun renderPlayOverlayHeader(
 }
 
 internal fun renderPlayOverlayActions(
-    activity: PlaySurfaceActivity,
+    context: Context,
     binding: ActivityPlaySurfaceBinding,
     spec: PlayOverlaySpec,
     visibleActions: List<PlayOverlayAction>,
@@ -127,8 +128,8 @@ internal fun renderPlayOverlayActions(
         } else {
             R.string.dish_stops_viewing_here_the_app_keeps_running_on_the_pc_so_you_can
         }
-    ViewCompat.setStateDescription(binding.btnPlayActionLeave, activity.getString(leaveDescRes))
-    bindPlayCloseAction(activity, binding, spec, PlayOverlayAction.CLOSE_APP in visibleActions, closeState)
+    ViewCompat.setStateDescription(binding.btnPlayActionLeave, context.getString(leaveDescRes))
+    bindPlayCloseAction(context, binding, spec, PlayOverlayAction.CLOSE_APP in visibleActions, closeState)
     val telemetryLabelRes =
         when (spec.telemetryMode) {
             PlayTelemetryHudMode.OFF -> R.string.play_telemetry_off
@@ -136,7 +137,7 @@ internal fun renderPlayOverlayActions(
             PlayTelemetryHudMode.FULL -> R.string.play_telemetry_on
         }
     binding.btnPlayActionTelemetry.setText(telemetryLabelRes)
-    bindPlaySoundAction(activity, binding, spec.soundState)
+    bindPlaySoundAction(context, binding, spec.soundState)
     binding.btnPlayActionMoveScreen.isVisible = PlayOverlayAction.MOVE_SCREEN in visibleActions
     binding.btnPlayActionViewers.isVisible = PlayOverlayAction.VIEWERS in visibleActions
     binding.btnPlayActionQuality.isVisible = PlayOverlayAction.QUALITY in visibleActions
@@ -145,7 +146,7 @@ internal fun renderPlayOverlayActions(
 }
 
 private fun bindPlayCloseAction(
-    activity: PlaySurfaceActivity,
+    context: Context,
     binding: ActivityPlaySurfaceBinding,
     spec: PlayOverlaySpec,
     visible: Boolean,
@@ -158,7 +159,7 @@ private fun bindPlayCloseAction(
     val appName = spec.closeableApp?.name.orEmpty()
     val closeDesc =
         if (appName.isNotEmpty()) {
-            activity.getString(R.string.dish_closes_s_on_the_pc_and_stops_the_stream, appName)
+            context.getString(R.string.dish_closes_s_on_the_pc_and_stops_the_stream, appName)
         } else {
             null
         }
@@ -166,7 +167,7 @@ private fun bindPlayCloseAction(
 }
 
 private fun bindPlaySoundAction(
-    activity: PlaySurfaceActivity,
+    context: Context,
     binding: ActivityPlaySurfaceBinding,
     soundState: PlaySoundActionState,
 ) {
@@ -175,32 +176,32 @@ private fun bindPlaySoundAction(
         PlaySoundActionState.AUDIO_STREAM -> {
             btn.isEnabled = true
             btn.setText(R.string.play_action_audio_stream)
-            btn.setTextColor(activity.getColor(R.color.dish_on_surface))
+            btn.setTextColor(context.getColor(R.color.dish_on_surface))
             ViewCompat.setStateDescription(btn, null)
         }
         PlaySoundActionState.MUTE -> {
             btn.isEnabled = true
             btn.setText(R.string.dish_mute)
-            btn.setTextColor(activity.getColor(R.color.dish_on_surface))
+            btn.setTextColor(context.getColor(R.color.dish_on_surface))
             ViewCompat.setStateDescription(btn, null)
         }
         PlaySoundActionState.UNMUTE -> {
             btn.isEnabled = true
             btn.setText(R.string.dish_unmute)
-            btn.setTextColor(activity.getColor(R.color.dish_on_surface))
+            btn.setTextColor(context.getColor(R.color.dish_on_surface))
             ViewCompat.setStateDescription(btn, null)
         }
         PlaySoundActionState.SOUND_HERE -> {
             btn.isEnabled = true
             btn.setText(R.string.dish_sound_here)
-            btn.setTextColor(activity.getColor(R.color.dish_on_surface))
+            btn.setTextColor(context.getColor(R.color.dish_on_surface))
             ViewCompat.setStateDescription(btn, null)
         }
         PlaySoundActionState.UNAVAILABLE -> {
             btn.isEnabled = false
             btn.setText(R.string.dish_sound_not_supported)
-            btn.setTextColor(activity.getColor(R.color.dish_disabled))
-            ViewCompat.setStateDescription(btn, activity.getString(R.string.dish_sound_not_supported))
+            btn.setTextColor(context.getColor(R.color.dish_disabled))
+            ViewCompat.setStateDescription(btn, context.getString(R.string.dish_sound_not_supported))
         }
     }
 }

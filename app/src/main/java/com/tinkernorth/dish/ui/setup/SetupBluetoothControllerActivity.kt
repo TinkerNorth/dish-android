@@ -12,36 +12,38 @@ import androidx.activity.viewModels
 import androidx.core.app.ActivityCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivitySetupBluetoothControllerBinding
-import com.tinkernorth.dish.databinding.SetupBtcPairedRowBinding
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
+import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openBluetoothSettings
 import com.tinkernorth.dish.ui.common.openDishAppDetailsSettings
 import com.tinkernorth.dish.ui.common.setupDishToolbar
+import com.tinkernorth.dish.ui.common.toSetupConnection
+import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.emptyDishList
+import com.tinkernorth.dish.ui.kit.toDishList
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 
-// Stage 2 Bluetooth controller (design 2C). Pairing lives in the system Bluetooth
-// settings; this screen gates on the runtime permission, lists the controllers
-// currently connected, and advances the moment one is tapped. The Activity owns
-// the permission prompt and the jump to settings, mirroring ConnectionsActivity.
 @AndroidEntryPoint
 class SetupBluetoothControllerActivity : BaseGamepadHostActivity() {
     @Inject lateinit var onboarding: OnboardingPreferenceStore
 
-    private lateinit var binding: ActivitySetupBluetoothControllerBinding
+    @Inject lateinit var themePreferenceStore: ThemePreferenceStore
+
+    private var binding: ActivitySetupBluetoothControllerBinding? = null
     private val viewModel: SetupBluetoothControllerViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
-
+    private val pairedRows = MutableStateFlow<DishList<SetupListCardUi>>(emptyDishList())
+    private var latestControllers: List<SetupBluetoothControllerViewModel.Controller> = emptyList()
     private var permissionRequested = false
 
     private val permissionLauncher =
-        registerForActivityResult(
-            ActivityResultContracts.RequestPermission(),
-        ) { _ ->
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
             permissionRequested = true
             viewModel.onPermissionResult()
         }
@@ -49,18 +51,19 @@ class SetupBluetoothControllerActivity : BaseGamepadHostActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         permissionRequested = savedInstanceState?.getBoolean(KEY_PERMISSION_REQUESTED, false) == true
-        binding = setScaffoldContent(ActivitySetupBluetoothControllerBinding::inflate)
-        setupDishToolbar(binding.toolbar)
-        wireSetupSkip(binding.toolbar, onboarding, nav)
-        binding.toolbar.setNavigationOnClickListener { handleBack() }
-        binding.breadcrumb.applyStep(SETUP_STEP_INPUT)
+        val views = setScaffoldContent(ActivitySetupBluetoothControllerBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
+        wireSetupSkip(views.toolbar, onboarding, nav)
+        views.toolbar.setNavigationOnClickListener { handleBack() }
+        views.breadcrumb.applyStep(SETUP_STEP_INPUT)
 
-        binding.btnBack.setOnClickListener { handleBack() }
-        binding.btnGrant.setOnClickListener { requestBluetoothPermissions() }
-        binding.cardPairNew.setOnClickListener { openBluetoothSettings() }
+        views.btnBack.setOnClickListener { handleBack() }
+        views.btnGrant.setOnClickListener { requestBluetoothPermissions() }
+        views.cardPairNew.setOnClickListener { openBluetoothSettings() }
+        installSetupCardList(views.pairedList, pairedRows, themePreferenceStore, ::onPairedControllerTapped)
 
         onBackPressedDispatcher.addCallback(this) { handleBack() }
-
         observe()
     }
 
@@ -71,13 +74,21 @@ class SetupBluetoothControllerActivity : BaseGamepadHostActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The grant or a fresh pairing both happen outside this screen; re-poll on return.
         viewModel.refresh()
     }
 
+    override fun onDestroy() {
+        binding = null
+        super.onDestroy()
+    }
+
+    private fun onPairedControllerTapped(slotId: String) {
+        latestControllers.firstOrNull { it.slotId == slotId }?.let(viewModel::onControllerTapped)
+    }
+
     private fun observe() {
-        observeWhileStarted(viewModel.state) { render(it) }
-        observeWhileStarted(viewModel.events) { onEvent(it) }
+        observeWhileStarted(viewModel.state, ::render)
+        observeWhileStarted(viewModel.events, ::onEvent)
     }
 
     private fun onEvent(event: SetupBluetoothControllerViewModel.Event) {
@@ -87,19 +98,33 @@ class SetupBluetoothControllerActivity : BaseGamepadHostActivity() {
     }
 
     private fun render(state: SetupBluetoothControllerViewModel.State) {
-        binding.groupPermission.visibility = visibleIf(state.permissionMissing)
-        binding.groupPaired.visibility = visibleIf(!state.permissionMissing)
+        val views = binding ?: return
+        views.groupPermission.visibility = visibleIf(state.permissionMissing)
+        views.groupPaired.visibility = visibleIf(!state.permissionMissing)
         if (state.permissionMissing) {
             val permanentlyDenied = isConnectPermissionPermanentlyDenied()
-            binding.tvPermissionBody.setText(
+            views.tvPermissionBody.setText(
                 if (permanentlyDenied) R.string.bt_permission_denied_settings_body else R.string.setup_btc_permission_body,
             )
-            binding.btnGrant.setText(
+            views.btnGrant.setText(
                 if (permanentlyDenied) R.string.local_network_open_settings else R.string.setup_btc_permission_action,
             )
-            binding.btnGrant.setOnClickListener { onPermissionActionClicked(permanentlyDenied) }
+            views.btnGrant.setOnClickListener { onPermissionActionClicked(permanentlyDenied) }
         } else {
-            renderControllers(state.controllers)
+            latestControllers = state.controllers
+            views.tvPairedEmpty.visibility = visibleIf(state.controllers.isEmpty())
+            val connectedLabel = getString(R.string.setup_btc_status_connected)
+            pairedRows.value =
+                state.controllers
+                    .map { ctrl ->
+                        SetupListCardUi(
+                            id = ctrl.slotId,
+                            iconRes = R.drawable.ic_gamepad,
+                            title = ctrl.name,
+                            subtitle = connectedLabel,
+                            subtitleTone = DishTone.SUCCESS,
+                        )
+                    }.toDishList()
         }
     }
 
@@ -112,23 +137,8 @@ class SetupBluetoothControllerActivity : BaseGamepadHostActivity() {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.BLUETOOTH_CONNECT)
 
-    private fun renderControllers(controllers: List<SetupBluetoothControllerViewModel.Controller>) {
-        binding.tvPairedEmpty.visibility = visibleIf(controllers.isEmpty())
-        val container = binding.pairedList
-        container.removeAllViews()
-        for (controller in controllers) {
-            val rowBinding = SetupBtcPairedRowBinding.inflate(layoutInflater, container, false)
-            rowBinding.pairedName.text = controller.name
-            rowBinding.pairedStatus.setText(R.string.setup_btc_status_connected)
-            rowBinding.pairedStatus.setTextColor(getColor(R.color.colorSuccess))
-            rowBinding.pairedCard.setOnClickListener { viewModel.onControllerTapped(controller) }
-            container.addView(rowBinding.root)
-        }
-    }
-
     private fun requestBluetoothPermissions() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            // Pre-S relies on install-time grants; nothing to prompt for.
             viewModel.onPermissionResult()
             return
         }
@@ -136,7 +146,6 @@ class SetupBluetoothControllerActivity : BaseGamepadHostActivity() {
         permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
     }
 
-    // 2C is a single screen with no reversible sub-state, so back always exits the branch.
     private fun handleBack() {
         finish()
     }

@@ -2,8 +2,9 @@
 
 package com.tinkernorth.dish.composer
 
-import android.util.Log
 import com.tinkernorth.dish.architecture.abstracts.AbstractController
+import com.tinkernorth.dish.core.model.CoreLogSink
+import com.tinkernorth.dish.core.model.NoOpCoreLogSink
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.RememberedBinding
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -49,7 +50,15 @@ class MoonlightBindingRestoreController
         private val hub: ConnectionCoordinator,
         private val moonlight: MoonlightConnectionManager,
         scope: CoroutineScope,
+        private val log: CoreLogSink,
     ) : AbstractController<List<BindingRestore>>(scope) {
+        internal constructor(
+            registry: PhysicalGamepadRegistry,
+            hub: ConnectionCoordinator,
+            moonlight: MoonlightConnectionManager,
+            scope: CoroutineScope,
+        ) : this(registry, hub, moonlight, scope, NoOpCoreLogSink())
+
         override fun upstream(): Flow<List<BindingRestore>> =
             combine(registry.devices, hub.bindings, moonlight.remembered) { devices, bindings, hosts ->
                 planMoonlightBindingRestore(devices.values, bindings, moonlight.rememberedBindings, hosts.mapTo(mutableSetOf()) { it.id })
@@ -57,7 +66,7 @@ class MoonlightBindingRestoreController
 
         override fun apply(value: List<BindingRestore>) {
             for (restore in value) {
-                Log.i(TAG, "putting slot ${restore.slotId} back on ${restore.hostId}")
+                log.info(TAG, "putting slot ${restore.slotId} back on ${restore.hostId}")
                 hub.bind(restore.slotId, restore.hostId, restore.controllerType)
             }
         }

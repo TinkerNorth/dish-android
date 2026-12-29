@@ -17,20 +17,26 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class HelpActivity : BaseGamepadHostActivity() {
-    private lateinit var binding: ActivityHelpBinding
+    private var binding: ActivityHelpBinding? = null
     private val nav by lazy { DishNavigator(this) }
     private val expandedFaqIds = LinkedHashSet<Int>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getIntArray(KEY_EXPANDED_FAQS)?.forEach { expandedFaqIds += it }
-        binding = setScaffoldContent(ActivityHelpBinding::inflate)
-        setupDishToolbar(binding.toolbar)
+        val views = setScaffoldContent(ActivityHelpBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
 
-        bindRunSetupCard()
-        bindSectionLabels()
-        bindFaqRows()
-        bindLinkCards()
+        bindRunSetupCard(views)
+        bindSectionLabels(views)
+        bindFaqRows(views)
+        bindLinkCards(views)
+    }
+
+    override fun onDestroy() {
+        binding = null
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -38,43 +44,43 @@ class HelpActivity : BaseGamepadHostActivity() {
         outState.putIntArray(KEY_EXPANDED_FAQS, expandedFaqIds.toIntArray())
     }
 
-    private fun bindRunSetupCard() {
+    private fun bindRunSetupCard(views: ActivityHelpBinding) {
         if (isTelevision()) {
-            binding.cardRunSetup.isVisible = false
+            views.cardRunSetup.isVisible = false
             return
         }
-        binding.cardRowRunSetup.cardRowIcon.setImageResource(R.drawable.ic_route)
-        binding.cardRowRunSetup.cardRowTitle.setText(R.string.help_run_setup_title)
-        binding.cardRowRunSetup.cardRowSubtitle.setText(R.string.help_run_setup_body)
-        binding.cardRunSetup.setOnClickListener { nav.toSetupInput(fromSettings = true) }
+        views.cardRowRunSetup.cardRowIcon.setImageResource(R.drawable.ic_route)
+        views.cardRowRunSetup.cardRowTitle.setText(R.string.help_run_setup_title)
+        views.cardRowRunSetup.cardRowSubtitle.setText(R.string.help_run_setup_body)
+        views.cardRunSetup.setOnClickListener { nav.toSetupInput(fromSettings = true) }
     }
 
-    private fun bindSectionLabels() {
-        binding.sectionConcepts.labelSection.setText(R.string.help_section_concepts)
-        binding.sectionPerformance.labelSection.setText(R.string.help_section_performance)
-        binding.sectionTrouble.labelSection.setText(R.string.help_section_troubleshooting)
-        binding.sectionAbout.labelSection.setText(R.string.help_section_about)
+    private fun bindSectionLabels(views: ActivityHelpBinding) {
+        views.sectionConcepts.labelSection.setText(R.string.help_section_concepts)
+        views.sectionPerformance.labelSection.setText(R.string.help_section_performance)
+        views.sectionTrouble.labelSection.setText(R.string.help_section_troubleshooting)
+        views.sectionAbout.labelSection.setText(R.string.help_section_about)
     }
 
-    private fun bindFaqRows() {
-        bindFaq(binding.faqWhatIsDish, R.string.help_q_what_is_dish, R.string.help_a_what_is_dish)
-        bindFaq(binding.faqWhatIsSatellite, R.string.help_q_what_is_satellite, R.string.help_a_what_is_satellite)
-        bindFaq(binding.faqLanVsBluetooth, R.string.help_q_lan_vs_bluetooth, R.string.help_a_lan_vs_bluetooth)
-        bindFaq(binding.faqControllerModes, R.string.help_q_controller_modes, R.string.help_a_controller_modes)
-        bindFaq(binding.faqMotionTouchpad, R.string.help_q_motion_touchpad, R.string.help_a_motion_touchpad)
+    private fun bindFaqRows(views: ActivityHelpBinding) {
+        bindFaq(views.faqWhatIsDish, R.string.help_q_what_is_dish, R.string.help_a_what_is_dish)
+        bindFaq(views.faqWhatIsSatellite, R.string.help_q_what_is_satellite, R.string.help_a_what_is_satellite)
+        bindFaq(views.faqLanVsBluetooth, R.string.help_q_lan_vs_bluetooth, R.string.help_a_lan_vs_bluetooth)
+        bindFaq(views.faqControllerModes, R.string.help_q_controller_modes, R.string.help_a_controller_modes)
+        bindFaq(views.faqMotionTouchpad, R.string.help_q_motion_touchpad, R.string.help_a_motion_touchpad)
 
-        bindFaq(binding.faqBestSetup, R.string.help_q_best_setup, R.string.help_a_best_setup)
-        bindFaq(binding.faqWhyLanLower, R.string.help_q_why_lan_lower, R.string.help_a_why_lan_lower)
-        bindFaq(binding.faqWiredBetter, R.string.help_q_wired_better, R.string.help_a_wired_better)
+        bindFaq(views.faqBestSetup, R.string.help_q_best_setup, R.string.help_a_best_setup)
+        bindFaq(views.faqWhyLanLower, R.string.help_q_why_lan_lower, R.string.help_a_why_lan_lower)
+        bindFaq(views.faqWiredBetter, R.string.help_q_wired_better, R.string.help_a_wired_better)
 
-        bindFaq(binding.faqNoSatellites, R.string.help_q_no_satellites, R.string.help_a_no_satellites)
-        bindFaq(binding.faqPinRejected, R.string.help_q_pin_rejected, R.string.help_a_pin_rejected)
-        bindFaq(binding.faqDisconnects, R.string.help_q_disconnects, R.string.help_a_disconnects)
-        bindFaq(binding.faqNoMotion, R.string.help_q_no_motion, R.string.help_a_no_motion)
-        bindFaq(binding.faqBatteryDrain, R.string.help_q_battery_drain, R.string.help_a_battery_drain)
+        bindFaq(views.faqNoSatellites, R.string.help_q_no_satellites, R.string.help_a_no_satellites)
+        bindFaq(views.faqPinRejected, R.string.help_q_pin_rejected, R.string.help_a_pin_rejected)
+        bindFaq(views.faqDisconnects, R.string.help_q_disconnects, R.string.help_a_disconnects)
+        bindFaq(views.faqNoMotion, R.string.help_q_no_motion, R.string.help_a_no_motion)
+        bindFaq(views.faqBatteryDrain, R.string.help_q_battery_drain, R.string.help_a_battery_drain)
 
-        bindFaq(binding.faqOpenSource, R.string.help_q_open_source, R.string.help_a_open_source)
-        bindFaq(binding.faqPrivacy, R.string.help_q_privacy, R.string.help_a_privacy)
+        bindFaq(views.faqOpenSource, R.string.help_q_open_source, R.string.help_a_open_source)
+        bindFaq(views.faqPrivacy, R.string.help_q_privacy, R.string.help_a_privacy)
     }
 
     private fun bindFaq(
@@ -111,18 +117,18 @@ class HelpActivity : BaseGamepadHostActivity() {
         }
     }
 
-    private fun bindLinkCards() {
-        binding.cardRowHelpPrivacy.cardRowIcon.setImageResource(R.drawable.ic_shield)
-        binding.cardRowHelpPrivacy.cardRowTitle.setText(R.string.help_view_privacy_policy)
-        binding.cardRowHelpPrivacy.cardRowSubtitle.text = hostLabel(getString(R.string.url_privacy_policy))
-        binding.cardHelpPrivacy.setOnClickListener {
+    private fun bindLinkCards(views: ActivityHelpBinding) {
+        views.cardRowHelpPrivacy.cardRowIcon.setImageResource(R.drawable.ic_shield)
+        views.cardRowHelpPrivacy.cardRowTitle.setText(R.string.help_view_privacy_policy)
+        views.cardRowHelpPrivacy.cardRowSubtitle.text = hostLabel(getString(R.string.url_privacy_policy))
+        views.cardHelpPrivacy.setOnClickListener {
             openExternalUrl(getString(R.string.url_privacy_policy), getString(R.string.help_view_privacy_policy))
         }
 
-        binding.cardRowHelpGithub.cardRowIcon.setImageResource(R.drawable.ic_open_in_new)
-        binding.cardRowHelpGithub.cardRowTitle.setText(R.string.help_view_github)
-        binding.cardRowHelpGithub.cardRowSubtitle.text = hostLabel(getString(R.string.url_github))
-        binding.cardHelpGithub.setOnClickListener {
+        views.cardRowHelpGithub.cardRowIcon.setImageResource(R.drawable.ic_open_in_new)
+        views.cardRowHelpGithub.cardRowTitle.setText(R.string.help_view_github)
+        views.cardRowHelpGithub.cardRowSubtitle.text = hostLabel(getString(R.string.url_github))
+        views.cardHelpGithub.setOnClickListener {
             openExternalUrl(getString(R.string.url_github), getString(R.string.help_view_github))
         }
     }

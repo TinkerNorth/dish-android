@@ -15,6 +15,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.di.IoDispatcher
+import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.SteamBleBridge
 import com.tinkernorth.dish.hotpath.input.Transport
@@ -23,8 +25,8 @@ import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothPermissionState
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -92,6 +94,9 @@ class SteamBleManager
         private val native: PhysicalInputNative,
         private val scope: CoroutineScope,
         private val bridgeInstaller: (SteamBleBridge.Writer) -> Unit,
+        private val ioDispatcher: CoroutineDispatcher =
+            scope.coroutineContext[kotlin.coroutines.ContinuationInterceptor] as CoroutineDispatcher,
+        private val mainDispatcher: CoroutineDispatcher = ioDispatcher,
     ) {
         @Inject
         constructor(
@@ -101,6 +106,8 @@ class SteamBleManager
             registry: PhysicalGamepadRegistry,
             native: PhysicalInputNative,
             scope: CoroutineScope,
+            @IoDispatcher ioDispatcher: CoroutineDispatcher,
+            @MainDispatcher mainDispatcher: CoroutineDispatcher,
         ) : this(
             context = context,
             permission = permission,
@@ -109,6 +116,8 @@ class SteamBleManager
             native = native,
             scope = scope,
             bridgeInstaller = SteamBleBridge::install,
+            ioDispatcher = ioDispatcher,
+            mainDispatcher = mainDispatcher,
         )
 
         private val radio = AndroidSteamBleRadio(context)
@@ -117,7 +126,7 @@ class SteamBleManager
         private val writers = ConcurrentHashMap<Int, SteamBleWriter>()
 
         // One claim or release at a time: each waits on the controller's answers.
-        private val work = Dispatchers.IO.limitedParallelism(1).asExecutor()
+        private val work = ioDispatcher.limitedParallelism(1).asExecutor()
 
         private val links = SteamBleLinks(radio, Claims(), work)
 
@@ -208,7 +217,7 @@ class SteamBleManager
             )
             combine(adapterState.state, permission.state, ::statusOf)
                 .distinctUntilChanged()
-                .onEach { next -> withContext(Dispatchers.Main) { applyStatus(next) } }
+                .onEach { next -> withContext(mainDispatcher) { applyStatus(next) } }
                 .launchIn(scope)
         }
 

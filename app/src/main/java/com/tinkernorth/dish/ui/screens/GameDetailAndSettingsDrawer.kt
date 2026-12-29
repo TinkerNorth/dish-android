@@ -48,12 +48,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.DEFAULT_HERO_HEIGHT_PX
+import com.tinkernorth.dish.core.model.DEFAULT_HERO_WIDTH_PX
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.net.ScreenRoute
-import com.tinkernorth.dish.repository.DEFAULT_HERO_HEIGHT_PX
-import com.tinkernorth.dish.repository.DEFAULT_HERO_WIDTH_PX
 import com.tinkernorth.dish.ui.common.rememberAppArtImage
 import com.tinkernorth.dish.ui.kit.DishArtBitmap
 import com.tinkernorth.dish.ui.kit.DishEyebrow

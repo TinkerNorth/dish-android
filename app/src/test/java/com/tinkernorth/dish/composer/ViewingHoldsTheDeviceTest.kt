@@ -3,13 +3,19 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.LeaveBehavior
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.Viewing
+import com.tinkernorth.dish.runtime.AwayPlay
+import com.tinkernorth.dish.runtime.ForegroundMode
+import com.tinkernorth.dish.runtime.RefreshAction
+import com.tinkernorth.dish.runtime.StreamingSnapshot
+import com.tinkernorth.dish.runtime.awayPlayFor
+import com.tinkernorth.dish.runtime.refreshActionFor
 import com.tinkernorth.dish.source.audio.MicIndicatorState
-import com.tinkernorth.dish.source.screen.PcScreen
-import com.tinkernorth.dish.source.screen.Viewing
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest

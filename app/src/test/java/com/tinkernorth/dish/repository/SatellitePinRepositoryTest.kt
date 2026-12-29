@@ -2,6 +2,8 @@
 
 package com.tinkernorth.dish.repository
 
+import com.tinkernorth.dish.core.net.TofuVerdict
+import com.tinkernorth.dish.core.net.Unpinned
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

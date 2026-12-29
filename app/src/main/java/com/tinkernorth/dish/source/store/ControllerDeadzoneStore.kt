@@ -7,20 +7,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.StickDeadzones
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-
-data class StickDeadzones(
-    val left: Float = DEFAULT_DEADZONE,
-    val right: Float = DEFAULT_DEADZONE,
-) {
-    companion object {
-        const val MIN_DEADZONE = 0.0f
-        const val MAX_DEADZONE = 0.40f
-        const val DEFAULT_DEADZONE = 0.10f
-    }
-}
 
 /**
  * Per-controller stick dead-zone fractions (M-13, D-70), applied natively via

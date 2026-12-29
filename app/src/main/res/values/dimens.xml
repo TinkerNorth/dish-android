@@ -185,8 +185,6 @@
 
     <dimen name="binding_label_column_width">@dimen/size_80</dimen>
 
-    <dimen name="binding_action_gap">@dimen/spacing_md</dimen>
-
     <dimen name="binding_edge_padding">@dimen/size_22</dimen>
     <dimen name="binding_edge_icon_size">@dimen/size_28</dimen>
     <dimen name="binding_edge_gap">@dimen/size_9</dimen>
@@ -201,9 +199,7 @@
     <!-- How far the dim's block keeps from the edges, past the bars and any cutout. -->
     <dimen name="low_power_drift_margin">@dimen/spacing_6xl</dimen>
 
-    <dimen name="config_section_header_gap">@dimen/spacing_lg</dimen>
     <dimen name="config_section_icon_size">@dimen/size_15</dimen>
-    <dimen name="config_section_icon_gap">@dimen/size_7</dimen>
     <dimen name="config_row_icon_size">@dimen/icon_card_glyph</dimen>
     <dimen name="config_row_icon_gap">@dimen/size_11</dimen>
     <!-- Aligns a note under a config row's label rather than its glyph (icon + gap). -->

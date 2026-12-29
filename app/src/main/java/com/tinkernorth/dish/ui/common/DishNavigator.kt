@@ -30,9 +30,6 @@ import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.main.PadArrangeViewModel
 import com.tinkernorth.dish.ui.main.PlaySurfaceActivity
 import com.tinkernorth.dish.ui.main.TouchpadOverlayActivity
-import com.tinkernorth.dish.ui.setup.EXTRA_CONNECTION_ID
-import com.tinkernorth.dish.ui.setup.EXTRA_INPUT_TYPE
-import com.tinkernorth.dish.ui.setup.EXTRA_SLOT_ID
 import com.tinkernorth.dish.ui.setup.SetupInputActivity
 import com.tinkernorth.dish.ui.web.WebAddressActivity
 
@@ -58,15 +55,48 @@ class DishNavigator(
         return NavInflater(activity, provider).inflate(R.navigation.nav_graph)
     }
 
-    private fun go(
+    internal fun go(
         destinationId: Int,
         args: Bundle? = null,
     ) {
         navigator.navigate(graph.findNode(destinationId) as ActivityNavigator.Destination, args, null, null)
     }
 
+    internal fun propagatedSetupArgs(extra: Bundle? = null): Bundle? {
+        val fromSettings = activity.intent?.getBooleanExtra(EXTRA_LAUNCHED_FROM_SETTINGS, false) == true
+        if (!fromSettings) return extra
+        return (extra ?: Bundle()).apply { putBoolean(EXTRA_LAUNCHED_FROM_SETTINGS, true) }
+    }
+
+    internal fun reset(reset: StackReset) {
+        activity.startActivity(newIntent(activity, reset.target).addFlags(reset.flags))
+    }
+
+    internal fun finishActivity() {
+        activity.finish()
+    }
+
     fun toConnections() {
         go(R.id.connectionsActivity)
+    }
+
+    fun toSetupInput(fromSettings: Boolean = false) {
+        val args =
+            if (fromSettings) {
+                Bundle().apply { putBoolean(EXTRA_LAUNCHED_FROM_SETTINGS, true) }
+            } else {
+                null
+            }
+        go(R.id.setupInputActivity, args)
+    }
+
+    fun finishSetupToDashboard(fromSettings: Boolean = false) {
+        if (fromSettings) {
+            reset(StackReset.RETURN_TO_DASHBOARD)
+        } else {
+            reset(StackReset.SETUP_TO_DASHBOARD)
+        }
+        finishActivity()
     }
 
     fun toConnectionsForPairing(connectionId: String) {
@@ -105,75 +135,6 @@ class DishNavigator(
                 .setData(uri)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         activity.startActivity(intent)
-    }
-
-    fun toSetupInput(fromSettings: Boolean = false) {
-        val args =
-            if (fromSettings) {
-                Bundle().apply { putBoolean(EXTRA_LAUNCHED_FROM_SETTINGS, true) }
-            } else {
-                null
-            }
-        go(R.id.setupInputActivity, args)
-    }
-
-    private fun propagatedSetupArgs(extra: Bundle? = null): Bundle? {
-        val fromSettings = activity.intent?.getBooleanExtra(EXTRA_LAUNCHED_FROM_SETTINGS, false) == true
-        if (!fromSettings) return extra
-        return (extra ?: Bundle()).apply { putBoolean(EXTRA_LAUNCHED_FROM_SETTINGS, true) }
-    }
-
-    fun toSetupUsb() {
-        go(R.id.setupUsbActivity, propagatedSetupArgs())
-    }
-
-    fun toSetupBluetoothController() {
-        go(R.id.setupBluetoothControllerActivity, propagatedSetupArgs())
-    }
-
-    fun toSetupConnection(
-        inputType: String,
-        slotId: String,
-    ) {
-        go(
-            R.id.setupConnectionActivity,
-            propagatedSetupArgs(
-                Bundle().apply {
-                    putString(EXTRA_INPUT_TYPE, inputType)
-                    putString(EXTRA_SLOT_ID, slotId)
-                },
-            ),
-        )
-    }
-
-    fun toSetupBluetoothHost(
-        inputType: String,
-        slotId: String,
-    ) {
-        go(
-            R.id.setupBluetoothHostActivity,
-            propagatedSetupArgs(
-                Bundle().apply {
-                    putString(EXTRA_INPUT_TYPE, inputType)
-                    putString(EXTRA_SLOT_ID, slotId)
-                },
-            ),
-        )
-    }
-
-    fun toSetupConfigure(
-        slotId: String,
-        connectionId: String,
-    ) {
-        go(
-            R.id.setupConfigureActivity,
-            propagatedSetupArgs(
-                Bundle().apply {
-                    putString(EXTRA_SLOT_ID, slotId)
-                    putString(EXTRA_CONNECTION_ID, connectionId)
-                },
-            ),
-        )
     }
 
     fun toHelp() {
@@ -230,23 +191,6 @@ class DishNavigator(
                 putString(BindingInspectorViewModel.EXTRA_LABEL, label)
             },
         )
-    }
-
-    fun finishSetupToDashboard(fromSettings: Boolean = false) {
-        if (fromSettings) {
-            reset(StackReset.RETURN_TO_DASHBOARD)
-        } else {
-            reset(StackReset.SETUP_TO_DASHBOARD)
-        }
-        activity.finish()
-    }
-
-    fun rewindSetupToStart() {
-        reset(StackReset.SETUP_TO_START)
-    }
-
-    private fun reset(reset: StackReset) {
-        activity.startActivity(newIntent(activity, reset.target).addFlags(reset.flags))
     }
 
     fun toTouchpad(

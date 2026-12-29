@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
@@ -44,9 +44,9 @@ internal fun SessionBarLeaf(
     compact: Boolean,
     onIntent: (ShellIntent) -> Unit,
 ) {
-    val controller = sources.controller
-    val isEditingBinding by remember(controller) {
-        controller.state.map { it.editingBindingSlotId != null }.distinctUntilChanged()
+    val navVm = sources.sessionVms.nav
+    val isEditingBinding by remember(navVm) {
+        navVm.state.map { it.editingBindingSlotId != null }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
     if (isEditingBinding) return
     val context = LocalContext.current
@@ -122,8 +122,11 @@ internal fun ShellPlaceRouter(
                 EditBindingPlaceHost(sources = sources, navState = navState, onIntent = onIntent)
             }
         } else if (libraryConnectionId != null) {
-            Box(modifier = Modifier.fillMaxSize().background(DishTheme.colors.background)) {
-                AppLibraryPlaceHost(connectionId = libraryConnectionId, sources = sources, onIntent = onIntent)
+            val libraryVm = sources.sessionVms.appLibrary
+            if (libraryVm != null) {
+                Box(modifier = Modifier.fillMaxSize().background(DishTheme.colors.background)) {
+                    AppLibraryPlaceHost(connectionId = libraryConnectionId, viewModel = libraryVm, onIntent = onIntent)
+                }
             }
         }
     }
@@ -171,7 +174,7 @@ private fun ControllersPlaceHost(
     val activeDevice = remember(effectiveSlotId, devices) { effectiveSlotId?.toIntOrNull()?.let(devices::get) }
     val activeWiredSwitch = remember(effectiveSlotId, rowsById) { rowsById[effectiveSlotId]?.pathCard?.wiredSwitchAvailable == true }
     LaunchedEffect(effectiveSlotId, navState.selectedSlotId, activeDevice, activeWiredSwitch) {
-        syncSelectedControllerTwin(effectiveSlotId, navState.selectedSlotId, sources.controller)
+        syncSelectedControllerTwin(effectiveSlotId, navState.selectedSlotId, sources.dispatcher)
     }
     val controllerCards =
         remember(context, rows, effectiveSlotId) {
@@ -269,14 +272,13 @@ private fun ConnectionsPlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val isTv = sources.controller.deps.isTelevision
+    val isTv = sources.hostServices.isTelevision
     val connVm = sources.viewModels.connections
     val connUi by connVm.ui.collectAsStateWithLifecycle()
-    val initialPairing = remember(sources.controller) { sources.controller.state.value.activePairing }
-    val activePairing by remember(sources.controller) { sources.controller.activePairing }
-        .collectAsStateWithLifecycle(initialValue = initialPairing)
+    val activePairing by sources.sessionVms.pairing.activePairing
+        .collectAsStateWithLifecycle()
     val canPinShortcut = remember(context, isTv) { !isTv && ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
-    val scrollToken = rememberScrollToScreenAndSoundToken(sources.controller)
+    val scrollToken = rememberScrollToScreenAndSoundToken(sources.sessionVms.nav)
     val screenUi = rememberConnectionsPlaceUi(sources, connUi, selectedConnectionId, isTv)
     val actions = connectionCardActions(connVm, onIntent)
     ConnectionsScreen(
@@ -298,7 +300,7 @@ private fun ConnectionsPlaceHost(
         statusSuffix = actions.statusSuffix,
         sessionTelemetry = if (isTv) null else actions.sessionTelemetry,
         detailPane = { showBack, animatedConnectionId ->
-            if (sources.controller.playSession != null) {
+            if (sources.sessionVms.playSheets != null) {
                 ConnectionsDetailPaneWithScreenLeaf(sources, connUi, animatedConnectionId, canPinShortcut, scrollToken, showBack, onIntent)
             } else {
                 CompositionLocalProvider(LocalActivePairingState provides activePairing) {
@@ -362,21 +364,21 @@ private fun SettingsPlaceHost(
 internal fun resolveBindingMenuForSlot(
     context: Context,
     mainVm: MainViewModel,
-    hostFeatures: SatelliteHostFeaturesStore,
+    hostFeatures: Map<String, HostFeatureSet>,
     slotId: String,
 ): DishList<DishCardMenuItem> {
     val row = mainVm.rowFor(slotId) ?: return emptyDishList()
-    val features = row.slot.boundConnectionId?.let { hostFeatures.state.value[it] }
+    val features = row.slot.boundConnectionId?.let { hostFeatures[it] }
     return resolveBindingCardMenuItems(context, row, features)
 }
 
 private fun syncSelectedControllerTwin(
     effectiveSlotId: String?,
     navSelectedSlotId: String?,
-    controller: MainShellController,
+    dispatcher: ShellCommandDispatcher,
 ) {
     if (effectiveSlotId == null) return
-    if (effectiveSlotId != navSelectedSlotId || controller.state.value.selectedSlotId == effectiveSlotId) {
-        controller.reconcileTwinSlot(effectiveSlotId)
+    if (effectiveSlotId != navSelectedSlotId || dispatcher.state.value.selectedSlotId == effectiveSlotId) {
+        dispatcher.reconcileTwinSlot(effectiveSlotId)
     }
 }

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.tinkernorth.dish.core.model.ScannedBluetoothDevice
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -33,7 +34,7 @@ class BluetoothDeviceScannerTest {
     private lateinit var adapter: BluetoothAdapter
     private lateinit var scanner: BluetoothDeviceScanner
 
-    private val devices: List<BluetoothDeviceScanner.Device> get() = scanner.state.value.devices
+    private val devices: List<ScannedBluetoothDevice> get() = scanner.state.value.devices
     private val scanning: Boolean get() = scanner.state.value.scanning
 
     @Before

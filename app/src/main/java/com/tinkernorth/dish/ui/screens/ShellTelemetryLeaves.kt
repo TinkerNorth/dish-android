@@ -18,15 +18,10 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.GamepadSkin
-import com.tinkernorth.dish.repository.TrackpadPick
-import com.tinkernorth.dish.source.store.GlobalFeatureSettings
-import com.tinkernorth.dish.source.store.LightBarEnabledStore
-import com.tinkernorth.dish.source.store.MicEnabledStore
-import com.tinkernorth.dish.source.store.MotionEnabledStore
-import com.tinkernorth.dish.source.store.RemapButton
-import com.tinkernorth.dish.source.store.RumbleEnabledStore
-import com.tinkernorth.dish.source.store.SpeakerEnabledStore
-import com.tinkernorth.dish.source.store.StickDeadzones
+import com.tinkernorth.dish.core.model.GlobalFeatureSettings
+import com.tinkernorth.dish.core.model.RemapButton
+import com.tinkernorth.dish.core.model.StickDeadzones
+import com.tinkernorth.dish.core.model.TrackpadPick
 import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCardFactRow
 import com.tinkernorth.dish.ui.kit.DishMap
@@ -45,6 +40,7 @@ import com.tinkernorth.dish.ui.main.RatesDisplay
 import com.tinkernorth.dish.ui.main.SlotInputType
 import com.tinkernorth.dish.ui.main.bindingRatesDisplayFor
 import com.tinkernorth.dish.ui.main.controllerRatesDisplayFor
+import com.tinkernorth.dish.ui.main.directPollRateFor
 import com.tinkernorth.dish.ui.main.isBindingStreaming
 import com.tinkernorth.dish.ui.main.isPathUnreadable
 import com.tinkernorth.dish.ui.main.isSlotStreaming
@@ -246,25 +242,19 @@ private fun collectSlotPerPadToggles(
     detailViewModel: ControllerDetailViewModel,
 ): SlotPerPadToggleSnapshot {
     val motionFlow = remember(slotId, detailViewModel) { detailViewModel.motionFor(slotId) }
-    val motionInit = remember(slotId, detailViewModel) { detailViewModel.motionState.value[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED }
+    val motionInit = remember(slotId, detailViewModel) { detailViewModel.currentMotionFor(slotId) }
     val motion by motionFlow.collectAsStateWithLifecycle(initialValue = motionInit)
     val rumbleFlow = remember(slotId, detailViewModel) { detailViewModel.rumbleFor(slotId) }
-    val rumbleInit = remember(slotId, detailViewModel) { detailViewModel.rumbleState.value[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED }
+    val rumbleInit = remember(slotId, detailViewModel) { detailViewModel.currentRumbleFor(slotId) }
     val rumble by rumbleFlow.collectAsStateWithLifecycle(initialValue = rumbleInit)
     val lightBarFlow = remember(slotId, detailViewModel) { detailViewModel.lightBarFor(slotId) }
-    val lightBarInit =
-        remember(slotId, detailViewModel) {
-            detailViewModel.lightBarState.value[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED
-        }
+    val lightBarInit = remember(slotId, detailViewModel) { detailViewModel.currentLightBarFor(slotId) }
     val lightBar by lightBarFlow.collectAsStateWithLifecycle(initialValue = lightBarInit)
     val micFlow = remember(slotId, detailViewModel) { detailViewModel.micFor(slotId) }
-    val micInit = remember(slotId, detailViewModel) { detailViewModel.micState.value[slotId] ?: MicEnabledStore.DEFAULT_ENABLED }
+    val micInit = remember(slotId, detailViewModel) { detailViewModel.currentMicFor(slotId) }
     val mic by micFlow.collectAsStateWithLifecycle(initialValue = micInit)
     val speakerFlow = remember(slotId, detailViewModel) { detailViewModel.speakerFor(slotId) }
-    val speakerInit =
-        remember(slotId, detailViewModel) {
-            detailViewModel.speakerState.value[slotId] ?: SpeakerEnabledStore.DEFAULT_ENABLED
-        }
+    val speakerInit = remember(slotId, detailViewModel) { detailViewModel.currentSpeakerFor(slotId) }
     val speaker by speakerFlow.collectAsStateWithLifecycle(initialValue = speakerInit)
     val trackpadFlow = remember(slotId, detailViewModel) { detailViewModel.trackpadFor(slotId) }
     val trackpadInit = remember(slotId, detailViewModel) { detailViewModel.trackpadState.value[slotId] }

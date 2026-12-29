@@ -3,6 +3,11 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.runtime.STREAMING_BUTTON_ACTIONS
+import com.tinkernorth.dish.runtime.ServiceAnswer
+import com.tinkernorth.dish.runtime.StreamingCommand
+import com.tinkernorth.dish.runtime.serviceAnswerFor
+import com.tinkernorth.dish.runtime.streamingCommandFor
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

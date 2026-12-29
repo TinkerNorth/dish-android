@@ -4,13 +4,13 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
+import com.tinkernorth.dish.core.model.LeaveBehavior
+import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.slotNeedsTheWindow
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
-import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.PcScreenStore
 import com.tinkernorth.dish.source.store.DEFAULT_LEAVE_BEHAVIOR
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.system.BackgroundAskSource
 import com.tinkernorth.dish.source.system.DishPresence
