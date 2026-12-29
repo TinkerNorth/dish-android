@@ -72,7 +72,9 @@ class PhoneLandscapeWithGamepadComposeTest {
                                 )
                             },
                             content = {
-                                reportedCanvasWidth.set(LocalDishCanvasWidth.current)
+                                val density = LocalDensity.current
+                                val widthPx = LocalDishCanvasWidth.current.widthPx
+                                reportedCanvasWidth.set(if (widthPx > 0) with(density) { widthPx.toDp() } else null)
                                 Box(modifier = Modifier.fillMaxSize().testTag(TAG_CONTENT))
                             },
                         )

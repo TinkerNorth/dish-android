@@ -51,26 +51,6 @@ import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
 import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
 
-internal class PlayPillSheetActions(
-    val onOpenStreamQuality: () -> Unit = {},
-    val onOpenAudioStream: () -> Unit = {},
-    val onOpenMoveScreen: () -> Unit = {},
-    val onOpenViewers: () -> Unit = {},
-    val onOpenControlsStrip: () -> Unit = {},
-)
-
-internal class PlayPillActions(
-    val onLeaveStream: () -> Unit,
-    val onSelectLayer: (PlayLayer) -> Unit,
-    val onMuteSound: () -> Unit,
-    val onRestoreSound: () -> Unit,
-    val onCycleTelemetry: () -> PlayTelemetryHudMode,
-    val onCloseAppConfirmed: (ScreenApp, Boolean) -> Unit,
-    val onToggleSessionMode: () -> SessionMode,
-    val onOverlayDismissed: () -> Unit = {},
-    val sheets: PlayPillSheetActions = PlayPillSheetActions(),
-)
-
 /**
  * Drives the D-96 zero-chrome-at-rest video-player Play surface:
  * - Priority-ordered non-blocking transient status banners (`Starting…`, `Stopped responding`,
@@ -84,11 +64,17 @@ internal class PlayPillActions(
 internal class PlaySurfacePillController(
     private val activity: PlaySurfaceActivity,
     private val binding: ActivityPlaySurfaceBinding,
-    private val actions: PlayPillActions,
+    actions: PlayPillActions = PlayPillActions(),
     private val isTelevision: Boolean = false,
     private val isSatellite: Boolean = true,
     private val isLocalSoundMuted: () -> Boolean = { false },
 ) {
+    private var actions: PlayPillActions = actions
+
+    fun bindActions(actions: PlayPillActions) {
+        this.actions = actions
+    }
+
     private var hasShownFirstPicture = false
     private var viewerPhase = ViewerPhase.OPENING
     private var hostHidesItsScreen = false

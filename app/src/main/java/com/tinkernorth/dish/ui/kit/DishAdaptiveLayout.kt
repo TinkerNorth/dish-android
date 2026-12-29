@@ -105,9 +105,10 @@ val LocalDishBottomChromeClearance = compositionLocalOf { ZeroDishBottomChromeCl
 
 /**
  * Measured post-rail, post-cutout inner content canvas width published by `DishChromeMeasurePolicy`
- * so multi-column grids compute breakpoints from actual available space (LH-AND-09).
+ * so multi-column grids compute breakpoints from actual available space (LH-AND-09) without
+ * recomposing the shell chrome provider.
  */
-val LocalDishCanvasWidth = compositionLocalOf<Dp?> { null }
+val LocalDishCanvasWidth = compositionLocalOf { UnmeasuredDishCanvasWidth }
 
 /**
  * Window-space vertical hinge rectangles for book-posture foldables (provided from

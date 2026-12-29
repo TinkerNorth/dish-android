@@ -156,6 +156,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         installOverlay(legacyLayerForMode(initialMode))
         installMediaAndSessionControllers()
         installInputAndChromeStack(initialMode)
+        overlay.bindActions(createOverlayActions())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             binding.root.setOnCapturedPointerListener(PlayCapturedPointerListener(inputBridge))
         }
@@ -432,25 +433,6 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             PlaySurfacePillController(
                 activity = this,
                 binding = binding,
-                actions =
-                    PlayPillActions(
-                        onLeaveStream = ::leaveAndStopPicture,
-                        onSelectLayer = ::switchPlayLayer,
-                        onMuteSound = media::muteSoundHere,
-                        onRestoreSound = media::requestSoundHere,
-                        onCycleTelemetry = telemetryPreferenceStore::cycleMode,
-                        onCloseAppConfirmed = media::closeAppOnPc,
-                        onToggleSessionMode = inputBridge::toggleSessionMode,
-                        onOverlayDismissed = ::onCommandOverlayDismissed,
-                        sheets =
-                            PlayPillSheetActions(
-                                onOpenStreamQuality = ::openStreamQualityOverlay,
-                                onOpenAudioStream = ::openAudioStreamOverlay,
-                                onOpenMoveScreen = ::openMoveScreenOverlay,
-                                onOpenViewers = ::openViewersOverlay,
-                                onOpenControlsStrip = ::openControlsStrip,
-                            ),
-                    ),
                 isTelevision = tvFormFactor.isTelevision,
                 isSatellite = !isMoonlightSession,
                 isLocalSoundMuted = { !isMoonlightSession && screenController.isUserLocalSoundMuted(connectionId) },
@@ -461,6 +443,26 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             pcName = hub.summary(connectionId)?.label.orEmpty(),
         )
     }
+
+    private fun createOverlayActions(): PlayPillActions =
+        PlayPillActions(
+            onLeaveStream = ::leaveAndStopPicture,
+            onSelectLayer = ::switchPlayLayer,
+            onMuteSound = media::muteSoundHere,
+            onRestoreSound = media::requestSoundHere,
+            onCycleTelemetry = telemetryPreferenceStore::cycleMode,
+            onCloseAppConfirmed = media::closeAppOnPc,
+            onToggleSessionMode = inputBridge::toggleSessionMode,
+            onOverlayDismissed = ::onCommandOverlayDismissed,
+            sheets =
+                PlayPillSheetActions(
+                    onOpenStreamQuality = ::openStreamQualityOverlay,
+                    onOpenAudioStream = ::openAudioStreamOverlay,
+                    onOpenMoveScreen = ::openMoveScreenOverlay,
+                    onOpenViewers = ::openViewersOverlay,
+                    onOpenControlsStrip = ::openControlsStrip,
+                ),
+        )
 
     private fun applyPlaySurfaceInsets(
         view: View,

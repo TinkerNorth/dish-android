@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -232,7 +231,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     fun afterAStopConnectingThePcBringsItsSatelliteBack() {
         aDirectPadBoundToASatellite()
         choose(LeaveBehavior.BACKGROUND)
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(await(condition = ::isPlaying))
             goHome()
             assertTrue(await { presence() == DishPresence.OFF_SCREEN })
@@ -240,15 +239,10 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue("background play should end", await { !isStreaming() })
             comeBackToDish()
 
-            scenario.onActivity {
-                it.startActivity(
-                    Intent(it, MainActivity::class.java)
-                        .setAction(Intent.ACTION_VIEW)
-                        .setData(Uri.parse("dish://connections"))
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                )
-            }
-            assertTrue("Connections should open", await { resumedScreens().any { it is MainActivity } })
+            assertTrue(
+                "Connections tab should open from the main shell",
+                await { tapComposeAction(context.getString(R.string.nav_connections)) },
+            )
             assertTrue("the PC card should offer Connect after Stop", await(condition = ::tapConnectOnConnectionsScreen))
 
             val playsAgain = await(condition = ::isPlaying)

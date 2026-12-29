@@ -10,8 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -138,8 +141,14 @@ class TvMultiStreamDrawersComposeTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText(context.getString(R.string.multistream_join_together)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.dish_multi_stream_vdd_outdated, "Den PC")).assertIsDisplayed()
+        composeRule
+            .onAllNodesWithText(context.getString(R.string.multistream_join_together))
+            .onFirst()
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText(context.getString(R.string.dish_multi_stream_vdd_outdated, "Den PC"))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test

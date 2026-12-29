@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -75,13 +76,13 @@ class PlayAudioDarkCinemaAndTvTest {
 
         composeRule.onNodeWithText(context.getString(R.string.play_action_audio_stream)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.dish_back)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.dish_audio_route_this_device_only)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.dish_audio_route_pc_only)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.dish_audio_route_here_and_pc)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.play_audio_route_off)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.dish_use_virtual_sound)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.dish_audio_route_this_device_only)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.dish_audio_route_pc_only)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.dish_audio_route_here_and_pc)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.play_audio_route_off)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.dish_use_virtual_sound)).performScrollTo().performClick()
         assertTrue("Clicking Use Virtual sound should invoke callback", switchedToVirtual.fired)
-        composeRule.onNodeWithText(context.getString(R.string.dish_apply_changes)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.dish_apply_changes)).assertIsDisplayed().performClick()
         assertTrue("Clicking Apply changes should invoke callback", applied.fired)
     }
 

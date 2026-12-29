@@ -439,8 +439,11 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
             productId = 0x028E,
         )
         assertTrue("hub should bind Direct pad", AppSingletons.hub.bind(DIRECT_SLOT, id, CONTROLLER_TYPE_XBOX))
+        assertTrue("bound Direct pad should start playing", await(condition = ::isPlaying))
         assertTrue(
-            "both controller and sound notifications should be posted simultaneously",
+            "both controller and sound notifications should be posted simultaneously " +
+                "(streaming=${activeNotification(STREAMING_NOTIFICATION_ID) != null}, " +
+                "sound=${activeNotification(SOUND_NOTIFICATION_ID) != null})",
             await { activeNotification(STREAMING_NOTIFICATION_ID) != null && activeNotification(SOUND_NOTIFICATION_ID) != null },
         )
 

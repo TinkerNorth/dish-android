@@ -215,6 +215,12 @@ private fun PlayAudioStreamPanelCard(
             callbacks = callbacks,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
+        if (ui.hasStagedReconnectChanges) {
+            AudioStagedTvApplyBar(
+                onApply = callbacks.settings.onApplyStagedChanges,
+                onDiscard = callbacks.settings.onDiscardStagedChanges,
+            )
+        }
     }
 }
 
@@ -291,12 +297,6 @@ private fun AudioStreamPanelScrollBody(
         AudioFormatControl(ui = ui, onSelectChannels = callbacks.settings.onSelectChannels)
         if (!ui.isMoonlight) {
             AudioCaptureStrategyControl(ui = ui, onSelectStrategy = callbacks.settings.onSelectSoundStrategy)
-        }
-        if (ui.hasStagedReconnectChanges) {
-            AudioStagedTvApplyBar(
-                onApply = callbacks.settings.onApplyStagedChanges,
-                onDiscard = callbacks.settings.onDiscardStagedChanges,
-            )
         }
         AudioScopeFooter(ui = ui, callbacks = callbacks.scope)
     }

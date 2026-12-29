@@ -73,20 +73,23 @@ sealed interface DishDeepLink {
 }
 
 /**
- * Consumes a `dish://` deep link from [intent] unless the intent was replayed from configuration
- * recreation or Android Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`). Always clears the
- * `dish://` URI once read or dropped so it cannot replay.
+ * Consumes a `dish://` deep link from [intent] unless the intent was already consumed or replayed
+ * from configuration recreation or Android Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`).
+ * Marks consumption via an intent extra (preserving `intent.data` so `Intent.filterEquals` stays
+ * intact for ActivityManager and `ActivityScenario`).
  */
 fun takeDishDeepLink(
     intent: Intent?,
     isRecreated: Boolean,
 ): DishDeepLink? {
-    val data = intent?.data ?: return null
+    if (intent == null) return null
+    val data = intent.data ?: return null
+    if (intent.getBooleanExtra(EXTRA_DEEP_LINK_CONSUMED, false)) return null
     val isDishUri = data.scheme.equals(DISH_SCHEME, ignoreCase = true)
     val replayed = isReplayed(isRecreated = isRecreated, launchFlags = intent.flags)
     val parsed = if (replayed) null else parseDishDeepLink(data)
     if (parsed != null || (replayed && isDishUri)) {
-        intent.data = null
+        intent.putExtra(EXTRA_DEEP_LINK_CONSUMED, true)
     }
     return parsed
 }
@@ -207,6 +210,7 @@ private fun sanitizePrefillValue(raw: String): String? {
 }
 
 const val DISH_SCHEME = "dish"
+internal const val EXTRA_DEEP_LINK_CONSUMED = "com.tinkernorth.dish.extra.DEEP_LINK_CONSUMED"
 private const val MAX_IDENTIFIER_LEN = 128
 private const val MAX_PREFILL_LEN = 256
 private const val MAX_PORT_CHARS = 5

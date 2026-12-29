@@ -141,12 +141,18 @@ class PageActionAndProgressTest {
                 )
             }
         }
-        scrollToMiddle()
+        // LH-AND-09: In CompactHeight, Home folds its compact title row into Item 0 (0 dp pinned
+        // top chrome). All header actions are reachable at top, scroll cleanly out of the way
+        // while browsing cards, and return immediately when scrolling back to Item 0.
         compose.onNode(heading).assertIsDisplayed()
         compose.onNodeWithText(update.headline).assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Dismiss").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription(add).assertIsDisplayed().performClick()
         assertEquals(listOf("Open", "Dismiss", add), headerTaps)
+        scrollToMiddle()
+        compose.onNode(heading).assertDoesNotExist()
+        scrollTo(0)
+        compose.onNode(heading).assertIsDisplayed()
     }
 
     @Test
@@ -173,6 +179,7 @@ class PageActionAndProgressTest {
         assertTrue(title.right <= button.left)
         assertEquals(title.center.y, button.center.y, 1f)
         assertScrollingUpdateBelow(button)
+        scrollTo(0)
         assertEquals(button, touchTarget(plus))
         plus.performClick()
         assertEquals(listOf("Open", "Dismiss", add), headerTaps)
@@ -192,6 +199,7 @@ class PageActionAndProgressTest {
         scrollTo(0)
         val status = compose.onNode(progress and hasText(context.getString(R.string.connections_searching)))
         assertScrollingUpdateBelow(status.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+        scrollTo(0)
         status.assertIsDisplayed()
         assertEquals(listOf("Open", "Dismiss", "Open", "Dismiss"), headerTaps)
     }
@@ -267,10 +275,15 @@ class PageActionAndProgressTest {
     fun shortWindowKeepsSearchBesideTheCompactHeading() {
         val ui = ConnectionsScreenUi(foundCards = pcs, scanning = true)
         compose.setContent { TestWindow(height = 360.dp) { TestConnections(ui) } }
-        scrollToMiddle()
+        // LH-AND-16: CompactHeight folds Connections + inline scan into Item 0 so landscape
+        // maximizes card viewport while scrolling, and keeps scan beside the compact heading at top.
         val title = compose.onNodeWithText(context.getString(R.string.nav_connections)).assertIsDisplayed()
         val banner = compose.onNode(progress and hasText(context.getString(R.string.connections_searching))).assertIsDisplayed()
         assertTrue(title.fetchSemanticsNode().boundsInRoot.right <= banner.fetchSemanticsNode().boundsInRoot.left)
+        scrollToMiddle()
+        compose.onNodeWithText(context.getString(R.string.nav_connections)).assertDoesNotExist()
+        scrollTo(0)
+        compose.onNodeWithText(context.getString(R.string.nav_connections)).assertIsDisplayed()
     }
 
     @Test
@@ -279,12 +292,13 @@ class PageActionAndProgressTest {
         compose.setContent {
             TestWindow(width = 232.dp, height = 400.dp, fontScale = 2f) { TestConnections(ui) }
         }
-        scrollToMiddle()
         val title = compose.onNodeWithText(context.getString(R.string.nav_connections)).assertIsDisplayed()
         val banner = compose.onNode(progress and hasText(context.getString(R.string.connections_searching))).assertIsDisplayed()
         val bounds = banner.fetchSemanticsNode().boundsInRoot
         assertTrue(bounds.top >= title.fetchSemanticsNode().boundsInRoot.bottom)
         assertTrue(bounds.width > title.fetchSemanticsNode().boundsInRoot.width)
+        scrollToMiddle()
+        compose.onNodeWithText(context.getString(R.string.nav_connections)).assertDoesNotExist()
     }
 
     @Test

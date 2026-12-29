@@ -21,6 +21,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
@@ -233,10 +234,14 @@ private fun HomeInventoryList(
     header: LazyListScope.() -> Unit,
 ) {
     val metrics = currentDishWindowMetrics()
-    val measuredCanvas = LocalDishCanvasWidth.current
+    val density = LocalDensity.current
+    val measuredWidthPx = LocalDishCanvasWidth.current.widthPx
     val effectiveCanvas =
-        measuredCanvas
-            ?: (metrics.width - if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) NAVIGATION_RAIL_WIDTH else 0.dp)
+        if (measuredWidthPx > 0) {
+            with(density) { measuredWidthPx.toDp() }
+        } else {
+            metrics.width - if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) NAVIGATION_RAIL_WIDTH else 0.dp
+        }
     val available = (effectiveCanvas - metrics.pageInset * 2).coerceAtLeast(0.dp)
     val columns = dishGridColumnsFor(available, maxColumns = 2)
     val maxWidth = if (columns == 2) DishLayout.contentMaxGrid else DishLayout.contentMaxReading

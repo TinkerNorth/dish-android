@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.COMPACT_BOTTOM_BAR_HEIGHT
 import com.tinkernorth.dish.ui.kit.DishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.DishCanvasWidth
 import com.tinkernorth.dish.ui.kit.DishDivider
 import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
@@ -71,6 +72,7 @@ import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.STANDARD_BOTTOM_BAR_HEIGHT
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishFocusRing
+import com.tinkernorth.dish.ui.kit.rememberInitialCanvasWidthPxState
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -418,7 +420,7 @@ private fun DishChromeScaffoldBody(
     val dockHeightPxState = remember { mutableIntStateOf(0) }
     val imeInsets = WindowInsets.ime
     val consumedInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(imeInsets)
-    val contentWidthPxState = remember { mutableIntStateOf(0) }
+    val contentWidthPxState = rememberInitialCanvasWidthPxState(contentWindowInsets, NAV_RAIL_WIDTH)
     val measurePolicy =
         remember(contentWindowInsets, imeInsets, dockHeightPxState, contentWidthPxState) {
             DishChromeMeasurePolicy(
@@ -474,13 +476,11 @@ private fun BottomChromeClearanceProvider(
     content: @Composable () -> Unit,
 ) {
     val clearance = remember(dockHeightPxState) { DishBottomChromeClearance(dockHeightPxState) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val widthPx = contentWidthPxState.intValue
-    val canvasWidthDp = if (widthPx > 0) with(density) { widthPx.toDp() } else null
+    val canvasWidth = remember(contentWidthPxState) { DishCanvasWidth(contentWidthPxState) }
     CompositionLocalProvider(
         LocalContentColor provides DishTheme.colors.onSurface,
         LocalDishBottomChromeClearance provides clearance,
-        LocalDishCanvasWidth provides canvasWidthDp,
+        LocalDishCanvasWidth provides canvasWidth,
         content = content,
     )
 }
