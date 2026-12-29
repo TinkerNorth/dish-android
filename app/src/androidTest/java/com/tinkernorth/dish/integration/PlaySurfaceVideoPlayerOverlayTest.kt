@@ -153,6 +153,7 @@ class PlaySurfaceVideoPlayerOverlayTest : DirectPadDeviceTest() {
                     !isPlayViewVisible(instrumentation, playActivity, R.id.playSummonHandle)
             },
         )
+        clickUiLabelForTest(instrumentation, context, context.getString(R.string.play_overlay_summon_handle))
         clickUiLabelForTest(instrumentation, context, context.getString(R.string.dish_more))
         assertTrue(
             "Quick-Pill More chip should open Command Overlay while touch pad is active",

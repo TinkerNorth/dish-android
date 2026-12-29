@@ -399,7 +399,7 @@ class GamepadTouchView
         ): Boolean {
             val l = layout ?: return false
             val hit = l.visibleControlAt(x, y)
-            if (hit != null && !isRightSideHybridControl(hit)) return true
+            if (hit != null && (!hybridLeftOnly || !isRightSideHybridControl(hit))) return true
             return overPicture &&
                 stickBehavior == StickBehavior.FLOATING_TETHERED &&
                 floatingLeftPointerId == NO_POINTER &&
