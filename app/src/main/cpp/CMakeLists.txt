@@ -157,6 +157,9 @@ add_library(satellite SHARED
     audio_codec.cpp
     gamepad_input.cpp
     usb_host.cpp
+    usb_transport_linux.cpp
+    usb_parser_io.cpp
+    usb_report_pipeline.cpp
     usb_output.cpp
     usb_parsers.cpp
     usb_parser_xbox.cpp

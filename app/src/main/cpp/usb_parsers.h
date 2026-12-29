@@ -475,17 +475,10 @@ class SwitchStart {
     int startsWithoutStream_ = 0;
 };
 
-// Writes the step to the OUT endpoint, recording the write's verdict. False when it failed.
-bool runSwitchStartStep(int fd, uint8_t epOut, SwitchStartStep step, int64_t atMs,
-                        WriteVerdict& verdict);
-
 // A GIP report whose flags ask for an acknowledgement (the mode-button report does) is
 // retransmitted until one arrives; this builds the ack xpad sends. Zero when none is owed.
 constexpr size_t kGipAckBytes = 13;
 size_t buildGipAck(const uint8_t* report, size_t len, uint8_t* out, size_t outCap);
-
-// One OUT report on the interrupt endpoint; nothing to write is a refusal, not a no-op.
-bool writeOutReport(int fd, uint8_t epOut, const uint8_t* buf, size_t n);
 
 // Pure: writes the index-th Steam Controller feature report for a config direction into out,
 // returns its length or 0 when there are no more. Payload only; the caller frames it as a
@@ -527,39 +520,6 @@ bool buildSteamBleSettingsRefresh(Parser p, BleWrite& out);
 
 // Pure: the merged rumble as a Bluetooth LE write; false for a family without rumble.
 bool buildSteamBleRumbleWrite(Parser p, FeedbackState& st, BleWrite& out);
-
-// Sends the attach-time init sequence InitKind names over the claimed interface; verdict is the
-// sequence's last write, or the one it stopped at.
-bool runInit(int fd, int interfaceNumber, uint8_t epOut, InitKind init, int64_t atMs,
-             WriteVerdict& verdict);
-
-// Undoes runInit's device-side changes. No-op for families that never changed the device, and for
-// the Steam Controller (2026), whose own watchdog restores lizard mode once the settings stop.
-void runTeardown(int fd, int interfaceNumber, Parser p);
-
-// Asks a receiver slot what it holds (buildReceiverStateRequest); its answer arrives as a report.
-// False when nothing was asked.
-bool runReceiverStateRequest(int fd, int interfaceNumber, Parser p);
-
-// Re-sends the settings refreshDue owes: the Steam Controller (2026)'s lizard switch, once, so a
-// refused write costs the output worker a single transfer. False for every other family.
-bool runSettingsRefresh(int fd, int interfaceNumber, Parser p);
-
-// Android write wrappers over the feedback builders, each answering its write's verdict. Each
-// refuses a device it has no route to (no OUT endpoint, and for rumble no control-pipe route
-// either, outputRouteFor) before it builds into FeedbackState, so a builder never records there a
-// write that cannot happen; the refusal's verdict names the report from a build into a copy.
-WriteVerdict runMergedRumble(int fd, int interfaceNumber, uint8_t epOut, Parser p,
-                             FeedbackState& st, uint8_t seq, int64_t atMs);
-WriteVerdict runLightbar(int fd, uint8_t epOut, Parser p, FeedbackState& st, uint8_t r, uint8_t g,
-                         uint8_t b, int64_t atMs);
-WriteVerdict runPlayerLeds(int fd, uint8_t epOut, Parser p, const FeedbackState& st,
-                           uint8_t ledMask, uint8_t seq, int64_t atMs);
-WriteVerdict runTriggerEffects(int fd, uint8_t epOut, Parser p, const FeedbackState& st,
-                               const uint8_t left[TRIGGER_EFFECT_BLOCK_LEN],
-                               const uint8_t right[TRIGGER_EFFECT_BLOCK_LEN], int64_t atMs);
-WriteVerdict runMicMuteLed(int fd, uint8_t epOut, Parser p, FeedbackState& st, uint8_t state,
-                           int64_t atMs);
 
 // Pure: writes the device's rumble report into out, returns its length (0 if unsupported or out is
 // too small). Host-tested in usb_parsers_test.cpp; the Android writer goes through

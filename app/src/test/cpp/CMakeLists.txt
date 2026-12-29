@@ -176,6 +176,7 @@ target_link_libraries(message_tally_test PRIVATE GTest::gtest_main)
 # builders build and test host-side across their per-family translation units.
 set(USB_PARSER_SOURCES
     "${SATELLITE_CPP}/usb_parsers.cpp"
+    "${SATELLITE_CPP}/usb_parser_io.cpp"
     "${SATELLITE_CPP}/usb_parser_xbox.cpp"
     "${SATELLITE_CPP}/usb_parser_sony.cpp"
     "${SATELLITE_CPP}/usb_parser_nintendo.cpp"
@@ -358,6 +359,30 @@ foreach(unit_test udp_socket_test discovery_beacon_test session_table_test send_
     target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(${unit_test} PRIVATE GTest::gtest_main fake_satellite dish_core)
 endforeach()
+
+# Pure host-tested Direct-USB report pipeline (125 Hz IMU cap, Switch handshake, BLE scheduler,
+# JSON output, GIP acks, receiver slot links) and USB parser I/O over FakeUsbTransport.
+add_executable(usb_report_pipeline_test
+    usb_report_pipeline_test.cpp
+    "${SATELLITE_CPP}/usb_report_pipeline.cpp"
+    ${USB_PARSER_SOURCES}
+    "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
+)
+target_include_directories(usb_report_pipeline_test PRIVATE "${SATELLITE_CPP}")
+target_compile_options(usb_report_pipeline_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(usb_report_pipeline_test PRIVATE GTest::gtest_main dish_core)
+dish_use_controller_tables(usb_report_pipeline_test)
+
+add_executable(usb_parser_io_test
+    usb_parser_io_test.cpp
+    ${USB_PARSER_SOURCES}
+    "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
+    "${SATELLITE_CPP}/gamepad_input.cpp"
+)
+target_include_directories(usb_parser_io_test PRIVATE "${SATELLITE_CPP}")
+target_compile_options(usb_parser_io_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(usb_parser_io_test PRIVATE GTest::gtest_main)
+dish_use_controller_tables(usb_parser_io_test)
 
 # The byte-level assembly (shifts, masks, sign extension) at 0x00, 0x7F, 0x80 and 0xFF in every
 # position, across the wire encoders, both paths, the USB decoders and the HID descriptor reader.
@@ -546,6 +571,8 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     speaker_queue_test
     usb_device_table_test
     usb_output_test
+    usb_report_pipeline_test
+    usb_parser_io_test
     byte_boundaries_test
     fuzz_corpus_test
     lock_laws_test
@@ -593,6 +620,8 @@ gtest_discover_tests(mpmc_ring_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(worker_wake_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(usb_device_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(usb_output_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(usb_report_pipeline_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(usb_parser_io_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_stats_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(lock_laws_test DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
