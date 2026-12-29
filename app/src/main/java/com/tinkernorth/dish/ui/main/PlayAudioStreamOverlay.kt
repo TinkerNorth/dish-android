@@ -162,17 +162,18 @@ internal fun PlayAudioStreamOverlay(
                         .clickable(interactionSource = dismissInteraction, indication = null, onClick = callbacks.onDismiss),
             )
             val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            val insetModifier = if (isTelevision) Modifier else Modifier.windowInsetsPadding(safeInsets)
             val panelModifier =
                 if (useTrailingDrawer) {
                     Modifier
                         .align(Alignment.CenterEnd)
-                        .windowInsetsPadding(safeInsets)
+                        .then(insetModifier)
                         .width(DishLayout.tvDrawerWidth)
                         .fillMaxHeight()
                 } else {
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(safeInsets)
+                        .then(insetModifier)
                         .fillMaxWidth()
                         .heightIn(max = maxHeight * AUDIO_PORTRAIT_SHEET_MAX_FRACTION)
                 }

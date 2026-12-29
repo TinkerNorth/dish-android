@@ -101,17 +101,18 @@ internal fun PlayQuickSettingsOverlay(
             )
             val panelWidth = DishLayout.tvDrawerWidth
             val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            val insetModifier = if (isTelevision) Modifier else Modifier.windowInsetsPadding(safeInsets)
             val panelModifier =
                 if (useTrailingDrawer) {
                     Modifier
                         .align(Alignment.CenterEnd)
-                        .windowInsetsPadding(safeInsets)
+                        .then(insetModifier)
                         .width(panelWidth)
                         .fillMaxHeight()
                 } else {
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(safeInsets)
+                        .then(insetModifier)
                         .fillMaxWidth()
                         .heightIn(max = maxHeight * PORTRAIT_SHEET_MAX_FRACTION)
                 }

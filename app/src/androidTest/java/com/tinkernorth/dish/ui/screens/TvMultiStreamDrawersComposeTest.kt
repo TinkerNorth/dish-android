@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -147,7 +146,6 @@ class TvMultiStreamDrawersComposeTest {
             .assertIsDisplayed()
         composeRule
             .onNodeWithText(context.getString(R.string.dish_multi_stream_vdd_outdated, "Den PC"))
-            .performScrollTo()
             .assertIsDisplayed()
     }
 
