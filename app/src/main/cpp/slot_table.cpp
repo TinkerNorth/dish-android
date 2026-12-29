@@ -919,12 +919,14 @@ void SlotTable::refreshMirrors() {
     }
 }
 
-size_t SlotTable::formatDeviceState(const int32_t deviceId, char* buf, const size_t cap) {
+bool SlotTable::readDeviceState(const int32_t deviceId,
+                                int32_t out[gamepad::kDeviceStateFields]) {
     const int index = find(deviceId);
-    if (index < 0) return 0;
+    if (index < 0) return false;
     const DeviceState s = readMirror(slots_[static_cast<size_t>(index)]);
-    if (find(deviceId) != index) return 0;
-    return gamepad::formatDeviceStateJson(s, buf, cap);
+    if (find(deviceId) != index) return false;
+    gamepad::packDeviceState(s, out);
+    return true;
 }
 
 uint64_t SlotTable::frameworkEventCount(const int32_t deviceId) {

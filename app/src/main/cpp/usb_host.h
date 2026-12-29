@@ -3,10 +3,10 @@
 #pragma once
 
 #include <stdint.h>
-#include <string>
 
 #include "gamepad_input.h"
 #include "usb_parsers.h"
+#include "usb_report_pipeline.h"
 
 namespace usbhost {
 
@@ -59,9 +59,8 @@ bool isClaimedDevice(int32_t deviceId);
 // and the wire carries the lower of it and the phone's.
 int32_t getPadBattery(int32_t deviceId);
 
-// {"model","parser","init","reportBytes","endpointOut","lastUrbStatus"} for a claimed device, and
-// "firmware" where attach read one.
-std::string deviceInfoJson(int32_t deviceId);
+// Fills model/parser/init/endpoint/firmware summary for a claimed device; false if gone.
+bool readDeviceInfo(int32_t deviceId, dish_usb::DeviceInfoSummary& out);
 
 // The pad's last output write and how long ago it was, on the output worker's clock; an
 // unrecorded verdict for a pad that has written nothing or is gone.
@@ -76,8 +75,9 @@ LastWrite lastWrite(int32_t deviceId);
 // gone or already capturing.
 bool armReportCapture(int32_t deviceId);
 
-// [{"ageMs","hex"}] of the reports the pad's capture kept so far, oldest first.
-std::string capturedReportsJson(int32_t deviceId);
+// Copies up to `maxCount` captured reports (oldest first) and writes the capture clock `nowMsOut`.
+size_t readCapturedReports(int32_t deviceId, dish_usb::CapturedReport* out, size_t maxCount,
+                           int64_t& nowMsOut);
 
 void sendRumble(int32_t syntheticDeviceId, uint16_t strong, uint16_t weak, uint16_t durationMs = 0);
 

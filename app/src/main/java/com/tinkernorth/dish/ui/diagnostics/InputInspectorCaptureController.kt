@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.diagnostics
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 
 internal sealed interface InspectorCaptureOutput {
     data class Counting(
@@ -36,8 +35,7 @@ internal data class InspectorPollStep(
  * from [InputInspectorActivity].
  */
 internal class InputInspectorCaptureController(
-    private val readDeviceStateJson: (Int) -> String,
-    private val json: Json,
+    private val readDeviceState: (Int, IntArray) -> Boolean,
     private val computeDispatcher: CoroutineDispatcher,
     private val elapsedMs: () -> Long,
 ) {
@@ -45,11 +43,12 @@ internal class InputInspectorCaptureController(
     private var captureEndsAtMs = 0L
     private val leftSamples = mutableListOf<StickSample>()
     private val rightSamples = mutableListOf<StickSample>()
-    private var lastRawJson: String? = null
+    private val scratch = IntArray(INPUT_SNAPSHOT_FIELDS)
+    private var lastFields: IntArray? = null
     private var lastSnapshot: InputSnapshot? = null
 
     fun resetLiveCache() {
-        lastRawJson = null
+        lastFields = null
         lastSnapshot = null
     }
 
@@ -64,14 +63,20 @@ internal class InputInspectorCaptureController(
     }
 
     suspend fun pollOnce(deviceId: Int): InspectorPollStep {
-        val rawJson = withContext(computeDispatcher) { readDeviceStateJson(deviceId) }
-        if (rawJson == lastRawJson) {
+        val ok = withContext(computeDispatcher) { readDeviceState(deviceId, scratch) }
+        if (!ok) return InspectorPollStep()
+        if (lastFields?.contentEquals(scratch) == true) {
             val cached = lastSnapshot
             val output = if (cached != null) tickCapture(cached) else null
             return InspectorPollStep(updatedSnapshot = null, captureOutput = output)
         }
-        val parsed = withContext(computeDispatcher) { parseInputSnapshot(json, rawJson) } ?: return InspectorPollStep()
-        lastRawJson = rawJson
+        val parsed = inputSnapshotFromNative(scratch) ?: return InspectorPollStep()
+        val prev = lastFields
+        if (prev == null) {
+            lastFields = scratch.copyOf()
+        } else {
+            scratch.copyInto(prev)
+        }
         lastSnapshot = parsed
         return InspectorPollStep(updatedSnapshot = parsed, captureOutput = tickCapture(parsed))
     }

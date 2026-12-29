@@ -27,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,8 +40,8 @@ class PadSourcesTest {
     private val registry = mockk<PhysicalGamepadRegistry> { every { devices } returns this@PadSourcesTest.devices }
     private val native =
         mockk<PhysicalInputNative> {
-            every { deviceLatencyJson(any()) } returns ""
-            every { deviceInfoJson(any()) } returns ""
+            every { readDeviceLatency(any(), any()) } returns false
+            every { readDeviceInfo(any(), any(), any()) } returns false
             every { getDeviceUrbErrorCount(any()) } returns URB_ERRORS
             every { getDeviceUrbCount(any()) } returns URB_COUNT
             every { getDeviceInputEventCount(any()) } returns EVENT_COUNT
@@ -63,7 +62,6 @@ class PadSourcesTest {
             PadAudioFactsStore(),
             UsbHardwareStore(),
             TestOutcomeStore(),
-            Json { ignoreUnknownKeys = true },
         )
 
     private fun direct(id: Int) = PhysicalGamepadRegistry.Device(id = id, name = "DualSense", isUsbSynthetic = true)

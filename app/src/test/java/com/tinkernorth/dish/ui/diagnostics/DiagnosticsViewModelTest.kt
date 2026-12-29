@@ -23,7 +23,6 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,7 +38,12 @@ class DiagnosticsViewModelTest {
     private val native =
         mockk<PhysicalInputNative> {
             justRun { setLatencyProbe(any()) }
-            every { hotPathBenchJson(false) } returns """{"rtt_us":{"n":4,"p50":6000.0}}"""
+            every { readHotPathBench(false, any(), any()) } answers {
+                val summary = secondArg<DoubleArray>()
+                summary[15] = 4.0
+                summary[17] = 6000.0
+                0
+            }
         }
     private val sources = mockk<DiagnosticsSources>(relaxed = true)
 
@@ -58,7 +62,6 @@ class DiagnosticsViewModelTest {
         DiagnosticsViewModel(
             store,
             native,
-            Json { ignoreUnknownKeys = true },
             sources,
             mockk(relaxed = true),
             mockk(relaxed = true),
@@ -132,7 +135,7 @@ class DiagnosticsViewModelTest {
     @Test
     fun `unparseable native output reads as waiting, not a crash`() =
         runTest(dispatcher.scheduler) {
-            every { native.hotPathBenchJson(false) } returns "garbage"
+            every { native.readHotPathBench(false, any(), any()) } returns -1
             profilingEnabled.value = true
             val vm = viewModel()
             val job = launch { vm.latency.collect {} }

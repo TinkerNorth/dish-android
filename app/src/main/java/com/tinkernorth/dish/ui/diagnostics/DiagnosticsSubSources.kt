@@ -40,7 +40,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -83,7 +82,6 @@ class PadSources
         private val audioFacts: PadAudioFactsStore,
         private val hardware: UsbHardwareStore,
         private val outcomes: TestOutcomeStore,
-        private val json: Json,
     ) {
         private val linkTypes = ConcurrentHashMap<Int, BluetoothLinkType>()
         private val serviceUuids = ConcurrentHashMap<Int, List<String>>()
@@ -141,14 +139,35 @@ class PadSources
             native.modelHasMicMuteLed(device.vendorId, device.productId)
 
         // A Direct pad is read straight from the native poller: its latency and URB counters.
-        private fun directPadFacts(ids: Set<Int>): DirectPadFacts =
-            DirectPadFacts(
-                latency = ids.mapNotNull { id -> parseDeviceLatency(json, native.deviceLatencyJson(id))?.let { id to it } }.toMap(),
-                info = ids.mapNotNull { id -> parseDeviceInfo(json, native.deviceInfoJson(id))?.let { id to it } }.toMap(),
+        private fun directPadFacts(ids: Set<Int>): DirectPadFacts {
+            val latencyBuf = DoubleArray(DEVICE_LATENCY_FIELDS)
+            val infoInts = IntArray(DEVICE_INFO_INTS)
+            val infoStrings = arrayOfNulls<String>(DEVICE_INFO_STRINGS)
+            return DirectPadFacts(
+                latency =
+                    ids
+                        .mapNotNull { id ->
+                            if (native.readDeviceLatency(id, latencyBuf)) {
+                                deviceLatencyFromNative(latencyBuf)?.let { id to it }
+                            } else {
+                                null
+                            }
+                        }.toMap(),
+                info =
+                    ids
+                        .mapNotNull { id ->
+                            infoStrings.fill(null)
+                            if (native.readDeviceInfo(id, infoInts, infoStrings)) {
+                                deviceInfoFromNative(infoInts, infoStrings)?.let { id to it }
+                            } else {
+                                null
+                            }
+                        }.toMap(),
                 urbErrors = ids.associateWith { native.getDeviceUrbErrorCount(it) },
                 reportCounts = ids.associateWith { native.getDeviceUrbCount(it) },
                 lastWrite = ids.mapNotNull { id -> writeVerdictOf(native.lastWriteVerdict(id))?.let { id to it } }.toMap(),
             )
+        }
 
         // A framework pad is read from the event timing store, and a Bluetooth one also carries
         // its link type, looked up once per device and forgotten with it.

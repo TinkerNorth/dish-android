@@ -18,7 +18,7 @@
 
 // Pure host-testable Direct-USB & BLE report pipeline: 125 Hz IMU cap, touch throttling,
 // mic-mute edge forwarding, receiver slot-link tracking, GIP ack scheduling, Switch handshake
-// machine, endpoint probe, UsbOutput/BleOutput refresh schedulers, and diagnostics JSON formatting.
+// machine, endpoint probe, UsbOutput/BleOutput refresh schedulers, and device summary helpers.
 namespace dish_usb {
 
 // Minimum spacing between MSG_MOTION sends per device (~125 Hz). Caps the motion stream so a
@@ -167,7 +167,6 @@ struct DeviceInfoSummary {
     usbparsers::Ds5FirmwareInfo firmware;
 };
 
-std::string formatDeviceInfoJson(const DeviceInfoSummary& info);
-std::string formatCapturedReportsJson(const CapturedReport* reports, size_t count, int64_t nowMs);
+const char* initKindName(usbparsers::InitKind init) noexcept;
 
 } // namespace dish_usb

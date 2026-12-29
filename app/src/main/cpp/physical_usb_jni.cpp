@@ -9,6 +9,7 @@
 #include <jni.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -212,12 +213,20 @@ Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_readDesktopPadSnapshot(JNI
     return JNI_TRUE;
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_deviceStateJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    char buf[gamepad::kDeviceStateJsonCap];
-    const size_t n =
-        dish_jni::slotTable().formatDeviceState(static_cast<int32_t>(deviceId), buf, sizeof(buf));
-    return env->NewStringUTF(n > 0 ? buf : "");
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_readDeviceState(
+    JNIEnv* env, jobject, jint deviceId, jintArray out27) {
+    constexpr auto kFields = static_cast<jsize>(gamepad::kDeviceStateFields);
+    if (out27 == nullptr || env->GetArrayLength(out27) < kFields) return JNI_FALSE;
+    int32_t fields[gamepad::kDeviceStateFields];
+    if (!dish_jni::slotTable().readDeviceState(static_cast<int32_t>(deviceId), fields)) {
+        return JNI_FALSE;
+    }
+    env->SetIntArrayRegion(out27, 0, kFields, fields);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
 }
 
 JNIEXPORT jlong JNICALL
@@ -363,9 +372,40 @@ Java_com_tinkernorth_dish_core_jni_UsbDirectNative_isUsbPadLinked(JNIEnv*, jobje
     return usbhost::isPadLinked(static_cast<int32_t>(deviceId)) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_deviceInfoJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    return env->NewStringUTF(usbhost::deviceInfoJson(static_cast<int32_t>(deviceId)).c_str());
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readDeviceInfo(
+    JNIEnv* env, jobject, jint deviceId, jintArray intsOut4, jobjectArray stringsOut3) {
+    if (intsOut4 == nullptr || stringsOut3 == nullptr || env->GetArrayLength(intsOut4) < 4 ||
+        env->GetArrayLength(stringsOut3) < 3) {
+        return JNI_FALSE;
+    }
+    dish_usb::DeviceInfoSummary info;
+    if (!usbhost::readDeviceInfo(static_cast<int32_t>(deviceId), info)) return JNI_FALSE;
+    const jint ints[4] = {
+        static_cast<jint>(info.epInMaxPacket),
+        info.epOut != 0 ? 1 : 0,
+        static_cast<jint>(info.lastUrbStatus),
+        info.firmware.valid ? static_cast<jint>(info.firmware.featureVersion) : -1,
+    };
+    env->SetIntArrayRegion(intsOut4, 0, 4, ints);
+    const char* const texts[3] = {
+        info.modelName.c_str(),
+        info.parserName.c_str(),
+        dish_usb::initKindName(info.init),
+    };
+    for (jsize i = 0; i < 3; ++i) {
+        jstring s = env->NewStringUTF(texts[i]);
+        if (s == nullptr) {
+            if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
+            return JNI_FALSE;
+        }
+        env->SetObjectArrayElement(stringsOut3, i, s);
+        env->DeleteLocalRef(s);
+    }
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
 }
 
 // {recorded, route, endpoint, reportId, ok, err, ageMs} of the pad's last output write.
@@ -391,14 +431,58 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_ar
     return usbhost::armReportCapture(static_cast<int32_t>(deviceId)) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_capturedReportsJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    return env->NewStringUTF(usbhost::capturedReportsJson(static_cast<int32_t>(deviceId)).c_str());
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readCapturedReports(
+    JNIEnv* env, jobject, jint deviceId, jobjectArray reportsOut, jlongArray agesOut) {
+    if (reportsOut == nullptr || agesOut == nullptr) return 0;
+    const jsize cap = std::min(env->GetArrayLength(reportsOut), env->GetArrayLength(agesOut));
+    if (cap <= 0) return 0;
+    dish_usb::CapturedReport reports[dish_usb::CAPTURE_REPORTS];
+    const size_t limit = std::min(static_cast<size_t>(cap), dish_usb::CAPTURE_REPORTS);
+    int64_t nowMs = 0;
+    const size_t n =
+        usbhost::readCapturedReports(static_cast<int32_t>(deviceId), reports, limit, nowMs);
+    if (n == 0) return 0;
+    jlong ages[dish_usb::CAPTURE_REPORTS];
+    for (size_t i = 0; i < n; ++i) {
+        ages[i] = static_cast<jlong>(nowMs - reports[i].atMs);
+        const auto len = static_cast<jsize>(reports[i].len);
+        jbyteArray arr = env->NewByteArray(len);
+        if (arr == nullptr) {
+            if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
+            return static_cast<jint>(i);
+        }
+        if (len > 0) {
+            env->SetByteArrayRegion(arr, 0, len, reinterpret_cast<const jbyte*>(reports[i].bytes));
+        }
+        env->SetObjectArrayElement(reportsOut, static_cast<jsize>(i), arr);
+        env->DeleteLocalRef(arr);
+        if (env->ExceptionCheck() != JNI_FALSE) {
+            env->ExceptionClear();
+            return static_cast<jint>(i);
+        }
+    }
+    env->SetLongArrayRegion(agesOut, 0, static_cast<jsize>(n), ages);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return 0;
+    }
+    return static_cast<jint>(n);
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_deviceLatencyJson(
-    JNIEnv* env, jobject, jint deviceId) {
-    return env->NewStringUTF(hotpath::deviceLatencyJson(static_cast<int32_t>(deviceId)).c_str());
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_readDeviceLatency(
+    JNIEnv* env, jobject, jint deviceId, jdoubleArray out14) {
+    if (out14 == nullptr || env->GetArrayLength(out14) < 14) return JNI_FALSE;
+    const hotpath::DeviceLatencySnapshot snap =
+        hotpath::readDeviceLatency(static_cast<int32_t>(deviceId));
+    jdouble values[14];
+    hotpath::packPercentile(snap.stage1, values);
+    hotpath::packPercentile(snap.urbGap, values + hotpath::kPercentileFields);
+    env->SetDoubleArrayRegion(out14, 0, 14, values);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
 }
 
 } // extern "C"

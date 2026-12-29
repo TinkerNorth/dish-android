@@ -505,21 +505,20 @@ int32_t getPadBattery(const int32_t deviceId) {
     });
 }
 
-std::string deviceInfoJson(const int32_t deviceId) {
+bool readDeviceInfo(const int32_t deviceId, dish_usb::DeviceInfoSummary& out) {
     const std::shared_ptr<DeviceCtx> ctx = findDevice(deviceId);
-    if (!ctx) return "";
-    dish_usb::DeviceInfoSummary info;
-    info.modelName = ctx->modelName;
-    info.parserName = ctx->parserName;
-    info.init = ctx->init;
-    info.epInMaxPacket = ctx->epInMaxPacket;
-    info.epOut = ctx->epOut;
-    info.lastUrbStatus =
+    if (!ctx) return false;
+    out.modelName = ctx->modelName;
+    out.parserName = ctx->parserName;
+    out.init = ctx->init;
+    out.epInMaxPacket = ctx->epInMaxPacket;
+    out.epOut = ctx->epOut;
+    out.lastUrbStatus =
         g_usbDevices.read<int32_t>(deviceId, 0, [](const dish_usb::UsbDeviceStats& s) {
             return s.lastUrbStatus.load(std::memory_order_relaxed);
         });
-    info.firmware = ctx->firmware;
-    return dish_usb::formatDeviceInfoJson(info);
+    out.firmware = ctx->firmware;
+    return true;
 }
 
 LastWrite lastWrite(const int32_t deviceId) {
@@ -532,10 +531,10 @@ LastWrite lastWrite(const int32_t deviceId) {
 
 bool armReportCapture(const int32_t deviceId) { return g_usbDevices.armCapture(deviceId); }
 
-std::string capturedReportsJson(const int32_t deviceId) {
-    dish_usb::CapturedReport reports[dish_usb::CAPTURE_REPORTS];
-    const size_t n = g_usbDevices.capturedReports(deviceId, reports, dish_usb::CAPTURE_REPORTS);
-    return dish_usb::formatCapturedReportsJson(reports, n, dish_usb::outputClockMs());
+size_t readCapturedReports(const int32_t deviceId, dish_usb::CapturedReport* const out,
+                           const size_t maxCount, int64_t& nowMsOut) {
+    nowMsOut = dish_usb::outputClockMs();
+    return g_usbDevices.capturedReports(deviceId, out, maxCount);
 }
 
 void sendRumble(const int32_t syntheticDeviceId, const uint16_t strong, const uint16_t weak,

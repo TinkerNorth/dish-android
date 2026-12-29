@@ -12,12 +12,6 @@ import com.tinkernorth.dish.di.MainDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,7 +25,6 @@ class ControllerCapturer
     constructor(
         private val usb: UsbGamepadManager,
         private val native: PhysicalInputNative,
-        private val json: Json,
         @param:MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     ) {
         // Null when the pad is not a Direct claim any more.
@@ -106,9 +99,13 @@ class ControllerCapturer
         }
 
         private suspend fun awaitReports(syntheticId: Int): List<BundleCapturedReport> {
+            val reportsOut = arrayOfNulls<ByteArray>(REPORTS_WANTED)
+            val agesOut = LongArray(REPORTS_WANTED)
             var reports = emptyList<BundleCapturedReport>()
             repeat(POLLS) {
-                reports = parseCapturedReports(json, native.capturedReportsJson(syntheticId), System.currentTimeMillis())
+                reportsOut.fill(null)
+                val count = native.readCapturedReports(syntheticId, reportsOut, agesOut)
+                reports = capturedReportsFromNative(reportsOut, agesOut, count, System.currentTimeMillis())
                 if (reports.size >= REPORTS_WANTED) return reports
                 delay(POLL_MS)
             }
@@ -186,22 +183,18 @@ internal fun bcdDeviceOf(raw: ByteArray?): String? {
 
 private fun ByteArray.indexAt(offset: Int): Int? = getOrNull(offset)?.toInt()?.and(HEX_BYTE_MASK)?.takeIf { it > 0 }
 
-// [{"ageMs","hex"}] from native, each age turned into a time on the wall clock at nowMs.
-internal fun parseCapturedReports(
-    json: Json,
-    raw: String,
+// Raw report byte arrays + ages (ms) from native, turned into wall-clock times at nowMs.
+internal fun capturedReportsFromNative(
+    reports: Array<ByteArray?>,
+    agesMs: LongArray,
+    count: Int,
     nowMs: Long,
-): List<BundleCapturedReport> =
-    try {
-        json.parseToJsonElement(raw).jsonArray.map { element ->
-            val report = element.jsonObject
-            BundleCapturedReport(
-                atMs = nowMs - (report["ageMs"]?.jsonPrimitive?.long ?: 0L),
-                hex = report["hex"]?.jsonPrimitive?.content.orEmpty(),
-            )
+): List<BundleCapturedReport> {
+    val limit = minOf(count.coerceAtLeast(0), reports.size, agesMs.size)
+    return buildList(limit) {
+        for (i in 0 until limit) {
+            val bytes = reports[i] ?: continue
+            add(BundleCapturedReport(atMs = nowMs - agesMs[i], hex = hexOf(bytes)))
         }
-    } catch (e: SerializationException) {
-        emptyList()
-    } catch (e: IllegalArgumentException) {
-        emptyList()
     }
+}

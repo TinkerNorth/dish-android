@@ -52,12 +52,13 @@ TEST(MessageTally, AHeartbeatAckAndAnUnknownTypeCountUnderNoKind) {
     EXPECT_EQ(dish_tally::receivedKindOf(0x7FFF), dish_tally::NO_KIND);
 }
 
-TEST(MessageTally, TheCountsAreOneObjectPerDirectionKeyedByTheBundlesNames) {
-    const uint32_t sent[SENT_KINDS] = {12345, 1, 3, 0, 7};
-    const uint32_t received[RECEIVED_KINDS] = {12, 2, 0, 1, 0, 40, 41, 1, 3};
-    EXPECT_EQ(dish_tally::messageCountsJson(sent, received),
-              std::string("{\"sent\":{\"input\":12345,\"motion\":1,\"battery\":3,\"pointer\":0,"
-                          "\"mic\":7},\"received\":{\"rumble\":12,\"lightbar\":2,"
-                          "\"triggerEffects\":0,\"playerLeds\":1,\"micLed\":0,\"speaker\":40,"
-                          "\"haptic\":41,\"sessionClose\":1,\"pointerRefused\":3}}"));
+TEST(MessageTally, DirectionCountsAndBundleNamesStayAligned) {
+    EXPECT_EQ(SENT_KINDS, 5u);
+    EXPECT_EQ(RECEIVED_KINDS, 9u);
+    EXPECT_EQ(dish_tally::TOTAL_KINDS, 14u);
+    EXPECT_STREQ(dish_tally::SENT_NAMES[dish_tally::SENT_INPUT], "input");
+    EXPECT_STREQ(dish_tally::SENT_NAMES[dish_tally::SENT_MIC], "mic");
+    EXPECT_STREQ(dish_tally::RECEIVED_NAMES[dish_tally::RECEIVED_RUMBLE], "rumble");
+    EXPECT_STREQ(dish_tally::RECEIVED_NAMES[dish_tally::RECEIVED_POINTER_REFUSED],
+                 "pointerRefused");
 }

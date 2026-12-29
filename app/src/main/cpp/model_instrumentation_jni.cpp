@@ -6,6 +6,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <vector>
@@ -174,9 +175,34 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_InstrumentationNative_
     hotpath::setEnabled(on == JNI_TRUE);
 }
 
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_InstrumentationNative_hotPathBenchJson(
-    JNIEnv* env, jobject, jboolean reset) {
-    return env->NewStringUTF(hotpath::statsJson(reset == JNI_TRUE).c_str());
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_InstrumentationNative_readHotPathBench(
+    JNIEnv* env, jobject, jboolean reset, jdoubleArray summaryOut22, jdoubleArray recentOut32) {
+    if (summaryOut22 == nullptr || env->GetArrayLength(summaryOut22) < 22) return -1;
+    const hotpath::BenchStatsSnapshot snap = hotpath::readBenchStats(reset == JNI_TRUE);
+    jdouble summary[22];
+    summary[0] = snap.enabled ? 1.0 : 0.0;
+    hotpath::packPercentile(snap.stage1, summary + 1);
+    hotpath::packPercentile(snap.urbGap, summary + 1 + hotpath::kPercentileFields);
+    hotpath::packPercentile(snap.rtt, summary + 1 + 2 * hotpath::kPercentileFields);
+    env->SetDoubleArrayRegion(summaryOut22, 0, 22, summary);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return -1;
+    }
+    if (recentOut32 != nullptr && snap.recentCount > 0) {
+        const jsize cap = env->GetArrayLength(recentOut32);
+        const auto copyCount =
+            static_cast<jsize>(std::min(snap.recentCount, static_cast<size_t>(std::max(cap, 0))));
+        if (copyCount > 0) {
+            env->SetDoubleArrayRegion(recentOut32, 0, copyCount, snap.recentUs.data());
+            if (env->ExceptionCheck() != JNI_FALSE) {
+                env->ExceptionClear();
+                return -1;
+            }
+        }
+        return copyCount;
+    }
+    return static_cast<jint>(snap.recentCount);
 }
 
 // Densify heartbeat pings for RTT measurement while the diagnostics latency panel is open. The RTT

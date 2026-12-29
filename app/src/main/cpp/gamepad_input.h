@@ -309,10 +309,9 @@ bool consumePublishIfChanged(DeviceState& s);
 
 void resetPublishLatch(DeviceState& s);
 
-constexpr size_t kDeviceStateJsonCap = 512;
+constexpr size_t kDeviceStateFields = 27;
 
-// Serializes the wire-facing view of a DeviceState for the diagnostics inspector. Pure and
-// bounded (host-testable); returns bytes written excluding the NUL, or 0 if cap is too small.
-size_t formatDeviceStateJson(const DeviceState& s, char* buf, size_t cap);
+// Packs the wire-facing view of a DeviceState into 27 int32 fields for the diagnostics inspector.
+void packDeviceState(const DeviceState& s, int32_t out[kDeviceStateFields]) noexcept;
 
 } // namespace gamepad

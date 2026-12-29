@@ -145,7 +145,6 @@ add_library(satellite SHARED
     session_jni.cpp
     physical_usb_jni.cpp
     model_instrumentation_jni.cpp
-    discovery_beacon.cpp
     session_table.cpp
     slot_table.cpp
     send_path.cpp

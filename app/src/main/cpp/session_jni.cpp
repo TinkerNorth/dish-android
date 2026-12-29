@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-// SessionNative and SlotReportNative JNI exports: encrypted UDP session lifecycle, discovery
-// beacons, heartbeat/receive threads, and outbound input/audio/desktop datagrams.
+// SessionNative and SlotReportNative JNI exports: encrypted UDP session lifecycle,
+// heartbeat/receive threads, and outbound input/audio/desktop datagrams.
 
 #include <jni.h>
 #include <sodium.h>
 
-#include <atomic>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 
 #include "audio_codec.h"
 #include "bits.h"
-#include "discovery_beacon.h"
 #include "gamepad_input.h"
 #include "hotpath_latency.h"
 #include "jni_helpers.h"
@@ -32,8 +31,6 @@ namespace {
 
 constexpr size_t SESSION_TOKEN_BYTES = 4;
 constexpr size_t SESSION_KEY_BYTES = 32;
-
-std::atomic<bool> g_discoveryCancelled{false};
 
 // The session's receive thread: pure native, never attaches to the JVM, draining the socket at
 // input priority until closeSocket stops it and handing feedback/audio/notices onto lock-free
@@ -474,47 +471,58 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_startRec
     s->receiver.start([s] { receiveThread(s); });
 }
 
-JNIEXPORT void JNICALL
-Java_com_tinkernorth_dish_core_jni_SessionNative_resetDiscoveryCancel(JNIEnv*, jobject) {
-    g_discoveryCancelled.store(false, std::memory_order_release);
-}
-
-JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_cancelDiscovery(JNIEnv*,
-                                                                                        jobject) {
-    g_discoveryCancelled.store(true, std::memory_order_release);
-}
-
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_discoverServers(
-    JNIEnv* env, jobject, jint discPort, jint timeoutMs) {
-    const std::string result = dish_discovery::discoverServers(
-        static_cast<int32_t>(discPort), static_cast<int32_t>(timeoutMs), g_discoveryCancelled);
-    return env->NewStringUTF(result.c_str());
-}
-
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_sessionStatsJson(
-    JNIEnv* env, jobject, jint handle) {
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_readSessionStats(
+    JNIEnv* env, jobject, jint handle, jdoubleArray summaryOut10, jdoubleArray recentOut32) {
+    if (summaryOut10 == nullptr || env->GetArrayLength(summaryOut10) < 10) return -1;
     const dish_session::SessionRef s = dish_jni::sessionTable().find(handle);
-    if (!s) return env->NewStringUTF("");
-    return env->NewStringUTF(
-        hotpath::sessionStatsJson(s->rtt, s->missedAcks.load(std::memory_order_relaxed)).c_str());
+    if (!s) return -1;
+    const hotpath::SessionStatsSnapshot snap =
+        hotpath::readSessionStats(s->rtt, s->missedAcks.load(std::memory_order_relaxed));
+    jdouble summary[10];
+    hotpath::packPercentile(snap.rtt, summary);
+    summary[7] = static_cast<jdouble>(snap.pings);
+    summary[8] = static_cast<jdouble>(snap.acks);
+    summary[9] = static_cast<jdouble>(snap.missed);
+    env->SetDoubleArrayRegion(summaryOut10, 0, 10, summary);
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return -1;
+    }
+    if (recentOut32 != nullptr && snap.recentCount > 0) {
+        const jsize cap = env->GetArrayLength(recentOut32);
+        const auto copyCount =
+            static_cast<jsize>(std::min(snap.recentCount, static_cast<size_t>(std::max(cap, 0))));
+        if (copyCount > 0) {
+            env->SetDoubleArrayRegion(recentOut32, 0, copyCount, snap.recentUs.data());
+            if (env->ExceptionCheck() != JNI_FALSE) {
+                env->ExceptionClear();
+                return -1;
+            }
+        }
+        return copyCount;
+    }
+    return static_cast<jint>(snap.recentCount);
 }
 
-// The session's sent and received counts by message kind (message_tally.h); "" once closed.
-JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_sessionMessageCountsJson(
+// The session's sent[0..4] and received[5..13] counts by message kind; null once closed.
+JNIEXPORT jlongArray JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_sessionMessageCounts(
     JNIEnv* env, jobject, jint handle) {
     dish_session::SessionTable& sessions = dish_jni::sessionTable();
     const dish_session::SessionRef s = sessions.find(handle);
-    if (!s) return env->NewStringUTF("");
-    uint32_t sent[dish_tally::SENT_KINDS] = {};
-    uint32_t received[dish_tally::RECEIVED_KINDS] = {};
+    if (!s) return nullptr;
+    jlong counts[dish_tally::TOTAL_KINDS] = {};
     for (size_t i = 0; i < dish_tally::SENT_KINDS; i++) {
-        sent[i] = s->sentByKind[i].load(std::memory_order_relaxed);
+        counts[i] = static_cast<jlong>(s->sentByKind[i].load(std::memory_order_relaxed));
     }
     for (size_t i = 0; i < dish_tally::RECEIVED_KINDS; i++) {
-        received[i] = s->receivedByKind[i].load(std::memory_order_relaxed);
+        counts[dish_tally::SENT_KINDS + i] =
+            static_cast<jlong>(s->receivedByKind[i].load(std::memory_order_relaxed));
     }
-    if (!sessions.stillOpen(s)) return env->NewStringUTF("");
-    return env->NewStringUTF(dish_tally::messageCountsJson(sent, received).c_str());
+    if (!sessions.stillOpen(s)) return nullptr;
+    constexpr auto total = static_cast<jsize>(dish_tally::TOTAL_KINDS);
+    jlongArray const out = env->NewLongArray(total);
+    if (out != nullptr) env->SetLongArrayRegion(out, 0, total, counts);
+    return out;
 }
 
 JNIEXPORT jlong JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_getSlotSendCount(

@@ -2,7 +2,6 @@
 
 package com.tinkernorth.dish.core.net
 
-import com.tinkernorth.dish.core.model.DiscoveredServer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -51,14 +50,3 @@ fun bytesToHex(bytes: ByteArray): String {
     }
     return String(out)
 }
-
-fun parseServers(jsonString: String): List<DiscoveredServer> =
-    try {
-        json
-            .decodeFromString<List<DiscoveredServer>>(jsonString)
-            .filter { it.name.isNotEmpty() && it.ip.isNotEmpty() }
-    } catch (e: SerializationException) {
-        emptyList()
-    } catch (e: IllegalArgumentException) {
-        emptyList()
-    }

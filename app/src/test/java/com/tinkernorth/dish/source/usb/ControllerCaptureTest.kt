@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.source.usb
 
 import com.tinkernorth.dish.composer.BundleCapturedReport
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,14 +28,20 @@ class ControllerCaptureTest {
 
     @Test
     fun `captured reports take their ages back to wall-clock times`() {
-        val reports = parseCapturedReports(Json, "[{\"ageMs\":40,\"hex\":\"0180\"},{\"ageMs\":10,\"hex\":\"0181\"}]", 1000)
+        val reports =
+            capturedReportsFromNative(
+                reports = arrayOf(byteArrayOf(0x01, 0x80.toByte()), byteArrayOf(0x01, 0x81.toByte())),
+                agesMs = longArrayOf(40L, 10L),
+                count = 2,
+                nowMs = 1000L,
+            )
         assertEquals(listOf(BundleCapturedReport(960, "0180"), BundleCapturedReport(990, "0181")), reports)
     }
 
     @Test
-    fun `an unreadable capture is no reports`() {
-        assertTrue(parseCapturedReports(Json, "", 1000).isEmpty())
-        assertTrue(parseCapturedReports(Json, "{}", 1000).isEmpty())
+    fun `an empty capture is no reports`() {
+        assertTrue(capturedReportsFromNative(emptyArray(), LongArray(0), 0, 1000L).isEmpty())
+        assertTrue(capturedReportsFromNative(arrayOfNulls(2), LongArray(2), -1, 1000L).isEmpty())
     }
 
     private fun stringDescriptor(text: String): ByteArray {

@@ -90,8 +90,13 @@ object UsbDirectNative {
     // Direct-mode MSG_MOTION sends for a synthetic device (post 125 Hz throttle).
     external fun getDeviceMotionCount(deviceId: Int): Long
 
-    // {"model","parser","init","reportBytes","endpointOut","lastUrbStatus"}; empty for an unknown device.
-    external fun deviceInfoJson(deviceId: Int): String
+    // Fills intsOut4 = [reportBytes, endpointOut(0/1), lastUrbStatus, firmwareVersion(-1 if absent)]
+    // and stringsOut3 = [model, parser, init]; false for an unknown device.
+    external fun readDeviceInfo(
+        deviceId: Int,
+        intsOut4: IntArray,
+        stringsOut3: Array<String?>,
+    ): Boolean
 
     // {recorded, route, endpoint, reportId, ok, err, ageMs} of the pad's last output write
     // (usb_parsers.h WriteVerdict); recorded is 0 before the first write and for a pad that is gone.
@@ -101,9 +106,17 @@ object UsbDirectNative {
     // that is gone or already capturing. A person's command, never the report path's.
     external fun armReportCapture(deviceId: Int): Boolean
 
-    // [{"ageMs","hex"}] of the reports the capture kept so far, oldest first.
-    external fun capturedReportsJson(deviceId: Int): String
+    // Copies up to reportsOut.size captured reports into caller-owned arrays (zero FindClass in C++),
+    // oldest first, writing each report's age in ms into agesOut. Returns count written.
+    external fun readCapturedReports(
+        deviceId: Int,
+        reportsOut: Array<ByteArray?>,
+        agesOut: LongArray,
+    ): Int
 
-    // Per-device stage-1 / URB-gap percentiles; n=0 blocks while the bench is off.
-    external fun deviceLatencyJson(deviceId: Int): String
+    // Per-device stage-1 [0..6] and URB-gap [7..13] percentiles (us); n=0 while the bench is off.
+    external fun readDeviceLatency(
+        deviceId: Int,
+        out14: DoubleArray,
+    ): Boolean
 }

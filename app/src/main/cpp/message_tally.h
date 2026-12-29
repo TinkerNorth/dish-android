@@ -5,9 +5,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <string>
-#include "text_format.h"
 
 #include "wire_encoders.h"
 
@@ -35,6 +32,7 @@ inline constexpr int RECEIVED_HAPTIC = 6;
 inline constexpr int RECEIVED_SESSION_CLOSE = 7;
 inline constexpr int RECEIVED_POINTER_REFUSED = 8;
 inline constexpr size_t RECEIVED_KINDS = 9;
+inline constexpr size_t TOTAL_KINDS = SENT_KINDS + RECEIVED_KINDS;
 
 inline constexpr const char* SENT_NAMES[SENT_KINDS] = {"input", "motion", "battery", "pointer",
                                                        "mic"};
@@ -83,33 +81,6 @@ inline constexpr int receivedKindOf(const uint16_t msgType) {
     default:
         return NO_KIND;
     }
-}
-
-namespace detail {
-
-inline constexpr size_t kCountScratch = 48;
-
-inline void appendCounts(std::string& out, const char* const* names, const uint32_t* counts,
-                         const size_t kinds) {
-    out += '{';
-    for (size_t i = 0; i < kinds; i++) {
-        dish_text::appendFormatted<kCountScratch>(out, "%s\"%s\":%u", i == 0 ? "" : ",", names[i],
-                                                  static_cast<unsigned>(counts[i]));
-    }
-    out += '}';
-}
-
-} // namespace detail
-
-// {"sent":{...},"received":{...}}, read off the cold path by the diagnostics bundle.
-inline std::string messageCountsJson(const uint32_t (&sent)[SENT_KINDS],
-                                     const uint32_t (&received)[RECEIVED_KINDS]) {
-    std::string out = "{\"sent\":";
-    detail::appendCounts(out, SENT_NAMES, sent, SENT_KINDS);
-    out += ",\"received\":";
-    detail::appendCounts(out, RECEIVED_NAMES, received, RECEIVED_KINDS);
-    out += '}';
-    return out;
 }
 
 } // namespace dish_tally

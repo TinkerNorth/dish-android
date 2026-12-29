@@ -40,7 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -120,7 +119,7 @@ class DiagnosticsSourcesTest {
                     every { getPackedHeartbeatAck(7) } returns 0L
                     every { getSessionCloseReason(7) } returns -1
                 }
-            val snapshots = SatelliteSnapshotSources(satellite, controllerRepo, Json { ignoreUnknownKeys = true })
+            val snapshots = SatelliteSnapshotSources(satellite, controllerRepo)
             val snapshotFlow = snapshots.flow(flowOf(Unit))
 
             val preAck = snapshotFlow.first().getValue("sat:1").telemetry

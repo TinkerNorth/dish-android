@@ -12,7 +12,7 @@
 //   stage 2  network one-way     : shouldArmPing()/addRttSample() time the heartbeat
 //            round trip on the device clock (per-session clock); one-way ~= RTT/2.
 //
-// statsJson() returns microsecond percentiles for the JNI/debug readout.
+// Typed snapshots return microsecond percentiles for JNI/debug readout without C++ JSON building.
 
 #pragma once
 
@@ -21,9 +21,36 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
-#include <string>
 
 namespace hotpath {
+
+inline constexpr size_t kRecentSamples = 32;
+inline constexpr size_t kPercentileFields = 7;
+
+struct PercentileSummary {
+    uint32_t n = 0;
+    double min = 0.0;
+    double p50 = 0.0;
+    double p90 = 0.0;
+    double p99 = 0.0;
+    double max = 0.0;
+    double mean = 0.0;
+};
+
+struct DeviceLatencySnapshot {
+    PercentileSummary stage1;
+    PercentileSummary urbGap;
+};
+
+inline void packPercentile(const PercentileSummary& s, double* const dst) noexcept {
+    dst[0] = static_cast<double>(s.n);
+    dst[1] = s.min;
+    dst[2] = s.p50;
+    dst[3] = s.p90;
+    dst[4] = s.p99;
+    dst[5] = s.max;
+    dst[6] = s.mean;
+}
 
 void setEnabled(bool on);
 bool enabled();
@@ -39,7 +66,7 @@ bool takePendingStage1(int32_t& deviceId, int64_t& reapNs);
 void recordStage1(int32_t deviceId, int64_t reapNs, int64_t sentNs);
 
 // Per-device stage-1 / inter-arrival rings, populated alongside the pooled ones.
-std::string deviceLatencyJson(int32_t deviceId);
+DeviceLatencySnapshot readDeviceLatency(int32_t deviceId);
 void forgetDevice(int32_t deviceId);
 
 // One session's own round-trip window and ping/ack tally, embedded in the native Session so two
@@ -67,6 +94,24 @@ struct RttStats {
     }
 };
 
+struct SessionStatsSnapshot {
+    PercentileSummary rtt;
+    uint32_t pings = 0;
+    uint32_t acks = 0;
+    int32_t missed = 0;
+    size_t recentCount = 0;
+    std::array<double, kRecentSamples> recentUs{};
+};
+
+struct BenchStatsSnapshot {
+    bool enabled = false;
+    PercentileSummary stage1;
+    PercentileSummary urbGap;
+    PercentileSummary rtt;
+    size_t recentCount = 0;
+    std::array<double, kRecentSamples> recentUs{};
+};
+
 // stage 2 (heartbeat thread / receive thread). The ping clock lives on the Session so
 // concurrent sessions can never pair one session's ping with another's ack; these keep
 // the policy (in-flight guard, loss reclaim, sample validity) in one place.
@@ -74,12 +119,12 @@ int64_t nowMonotonicNs();
 bool shouldArmPing(int64_t outstandingNs, int64_t atNs);
 void addRttSample(RttStats* session, int64_t sentNs, int64_t atNs);
 void clearRtt(RttStats& session);
-std::string sessionStatsJson(RttStats& session, int missedAcks);
+SessionStatsSnapshot readSessionStats(RttStats& session, int missedAcks);
 
 // Drops accumulated RTT samples so a probe-mode window starts fresh.
 void resetRttWindow();
 
-// JSON snapshot of the current window (microseconds). reset=true clears samples.
-std::string statsJson(bool reset);
+// Snapshot of the current window (microseconds). reset=true clears samples.
+BenchStatsSnapshot readBenchStats(bool reset);
 
 } // namespace hotpath

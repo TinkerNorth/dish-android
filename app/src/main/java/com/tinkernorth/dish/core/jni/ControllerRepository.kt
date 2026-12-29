@@ -64,9 +64,13 @@ class ControllerRepository
 
         fun getSendCounter(handle: Int): Long = SessionNative.getSendCounter(handle)
 
-        fun sessionStatsJson(handle: Int): String = SessionNative.sessionStatsJson(handle)
+        fun readSessionStats(
+            handle: Int,
+            summaryOut10: DoubleArray,
+            recentOut32: DoubleArray? = null,
+        ): Int = SessionNative.readSessionStats(handle, summaryOut10, recentOut32)
 
-        fun sessionMessageCountsJson(handle: Int): String = SessionNative.sessionMessageCountsJson(handle)
+        fun sessionMessageCounts(handle: Int): LongArray? = SessionNative.sessionMessageCounts(handle)
 
         fun getSlotSendCount(
             handle: Int,

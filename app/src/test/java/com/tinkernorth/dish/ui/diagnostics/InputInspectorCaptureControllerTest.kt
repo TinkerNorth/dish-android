@@ -6,7 +6,6 @@ package com.tinkernorth.dish.ui.diagnostics
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -15,23 +14,27 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class InputInspectorCaptureControllerTest {
-    private val json = Json { ignoreUnknownKeys = true }
-
-    private fun sampleJson(
+    private fun sampleFields(
         lx: Int = 0,
         ly: Int = 0,
-    ): String = """{"lx":$lx,"ly":$ly,"rx":0,"ry":0,"lt":0,"rt":0,"buttons":0,"dpad":0}"""
+    ): IntArray =
+        IntArray(INPUT_SNAPSHOT_FIELDS).also {
+            it[3] = lx
+            it[4] = ly
+        }
 
     @Test
-    fun `pollOnce deduplicates identical raw JSON and completes drift capture when deadline passes`() =
+    fun `pollOnce deduplicates identical state arrays and completes drift capture when deadline passes`() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             var now = 1_000L
-            var raw = sampleJson(lx = 1000, ly = -500)
+            var fields = sampleFields(lx = 1000, ly = -500)
             val controller =
                 InputInspectorCaptureController(
-                    readDeviceStateJson = { raw },
-                    json = json,
+                    readDeviceState = { _, out ->
+                        fields.copyInto(out)
+                        true
+                    },
                     computeDispatcher = dispatcher,
                     elapsedMs = { now },
                 )
@@ -50,7 +53,7 @@ class InputInspectorCaptureControllerTest {
             assertTrue(counting.captureOutput is InspectorCaptureOutput.Counting)
 
             now = 3_100L
-            raw = sampleJson(lx = 1200, ly = -500)
+            fields = sampleFields(lx = 1200, ly = -500)
             val done = controller.pollOnce(deviceId = 7)
             assertNotNull(done.updatedSnapshot)
             assertTrue(done.captureOutput is InspectorCaptureOutput.DriftDone)

@@ -2,26 +2,40 @@
 
 package com.tinkernorth.dish.ui.diagnostics
 
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LatencyPanelTest {
-    private val json = Json { ignoreUnknownKeys = true }
-
     @Test
-    fun `a full snapshot parses every field and halves the rtt`() {
-        val panel =
-            parseLatencyPanel(
-                """{"enabled":true,
-                    "stage1_hotpath_us":{"n":10,"p50":150.0,"p99":900.0},
-                    "urb_gap_us":{"n":10,"p50":4000.0,"p99":8000.0},
-                    "rtt_recent_us":[7000,3000],
-                    "rtt_us":{"n":32,"p50":6000.0,"p99":9000.0}}""",
-                json,
-            )!!
+    fun `a full snapshot decodes every field and halves the rtt`() {
+        val summary =
+            doubleArrayOf(
+                1.0,
+                10.0,
+                100.0,
+                150.0,
+                500.0,
+                900.0,
+                1000.0,
+                200.0,
+                10.0,
+                3000.0,
+                4000.0,
+                6000.0,
+                8000.0,
+                9000.0,
+                4500.0,
+                32.0,
+                3000.0,
+                6000.0,
+                8000.0,
+                9000.0,
+                10000.0,
+                6100.0,
+            )
+        val panel = latencyPanelFromNative(summary, doubleArrayOf(7000.0, 3000.0), recentCount = 2)!!
         assertEquals(0.15, panel.phonePathP50Ms!!, 1e-6)
         assertEquals(0.9, panel.phonePathP99Ms!!, 1e-6)
         assertEquals(4.0, panel.pollingJitterP50Ms!!, 1e-6)
@@ -31,21 +45,23 @@ class LatencyPanelTest {
     }
 
     @Test
-    fun `an empty metric group parses to nulls, not zeros`() {
-        val panel = parseLatencyPanel("""{"enabled":true,"rtt_us":{"n":0}}""", json)!!
+    fun `an empty metric group decodes to nulls, not zeros`() {
+        val summary = DoubleArray(BENCH_SUMMARY_FIELDS).also { it[0] = 1.0 }
+        val panel = latencyPanelFromNative(summary, DoubleArray(0), recentCount = 0)!!
         assertNull(panel.networkOneWayP50Ms)
         assertNull(panel.phonePathP50Ms)
         assertEquals(0, panel.rttSamples)
     }
 
     @Test
-    fun `garbage json parses to null`() {
-        assertNull(parseLatencyPanel("not json", json))
+    fun `negative recent count or short array decodes to null`() {
+        assertNull(latencyPanelFromNative(DoubleArray(BENCH_SUMMARY_FIELDS), DoubleArray(0), recentCount = -1))
+        assertNull(latencyPanelFromNative(DoubleArray(4), DoubleArray(0), recentCount = 0))
     }
 
     @Test
     fun `a single rtt sample hides the sparkline history`() {
-        val panel = parseLatencyPanel("""{"rtt_recent_us":[5000]}""", json)!!
+        val panel = latencyPanelFromNative(DoubleArray(BENCH_SUMMARY_FIELDS), doubleArrayOf(5000.0), recentCount = 1)!!
         assertTrue(panel.rttHistoryMs.isEmpty())
     }
 }

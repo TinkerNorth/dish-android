@@ -38,15 +38,12 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
 @AndroidEntryPoint
 class InputInspectorActivity : BaseGamepadHostActivity() {
     @Inject lateinit var physicalInputNative: PhysicalInputNative
-
-    @Inject lateinit var json: Json
 
     @Inject
     @DefaultDispatcher
@@ -57,8 +54,7 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
     private val nav by lazy { DishNavigator(this) }
     private val captureController by lazy {
         InputInspectorCaptureController(
-            readDeviceStateJson = physicalInputNative::deviceStateJson,
-            json = json,
+            readDeviceState = physicalInputNative::readDeviceState,
             computeDispatcher = defaultDispatcher,
             elapsedMs = SystemClock::elapsedRealtime,
         )
