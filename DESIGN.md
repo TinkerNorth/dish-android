@@ -129,7 +129,7 @@ the first time a layout actually needs to toggle `isEnabled` on a text view
 
 **Primitives** (value-encoded dp/sp):
 
-- dp scale: `size_1, _2, _3, _4, _6, _7, _8, _9, _10, _11, _12, _14, _15,
+- dp scale: `size_1, _2, _3, _4, _6, _8, _9, _10, _11, _12, _14, _15,
   _16, _18, _20, _22, _24, _28, _32, _36, _40, _48, _52, _80, _96, _140,
   _160, _280, _600` (literal dp value in name). `0dp` is intentionally NOT here: it is
   reserved as the idiomatic Android "weight-distributed child" sentinel.

@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.core.model.mergeStreamDomainOverrides
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
@@ -27,6 +28,7 @@ import com.tinkernorth.dish.ui.main.PlayQuickSettingsOverlay
 import com.tinkernorth.dish.ui.main.PlaySurfaceViewModel
 import com.tinkernorth.dish.ui.main.buildAudioHealthSnapshot
 import com.tinkernorth.dish.ui.main.buildAudioStreamUi
+import com.tinkernorth.dish.ui.main.castTargetsFlow
 import com.tinkernorth.dish.ui.screens.PcDetailShowOnChoice
 import com.tinkernorth.dish.ui.screens.PlayDestinationCastUi
 import com.tinkernorth.dish.ui.screens.PlayDestinationSheet
@@ -130,7 +132,7 @@ private fun PlayVideoStreamPanelLeaf(
     val perGame by viewModel.deps.streamSettings.perGameOverrides
         .collectAsStateWithLifecycle()
     val appId = viewModel.liveSettings.currentAppId()
-    val noticeText = ls.videoNoticeRes?.let { context.getString(it) }
+    val noticeText = ls.videoNoticeRes?.let { stringResource(it) }
     val editorUi =
         remember(context, uiSnap.connectionId, appId, panel, global, perPc, perGame, ls.liveVideo, ls.liveAudio, noticeText) {
             buildVideoEditorUi(context, viewModel, uiSnap.connectionId, appId, panel, ls.liveVideo, ls.liveAudio, noticeText)
@@ -178,7 +180,7 @@ private fun PlayAudioStreamPanelLeaf(
         remember(uiSnap.connectionId, panel, global, perPc, perGame, combined, appId) {
             viewModel.deps.streamSettings.resolve(uiSnap.connectionId, appId, combined, panel)
         }
-    val noticeText = ls.audioNoticeRes?.let { context.getString(it) }
+    val noticeText = ls.audioNoticeRes?.let { stringResource(it) }
     val audioUi =
         buildAudioStreamUi(
             context = context,
@@ -258,7 +260,7 @@ private fun PlayMoveScreenPanelLeaf(
     var targetsState by remember(connectionId) { mutableStateOf(CastTargetsPollState(searching = true)) }
     LaunchedEffect(connectionId) {
         targetsState = CastTargetsPollState(searching = true)
-        viewModel.deps.screenController.castTargets(connectionId).collect { answer ->
+        viewModel.castTargetsFlow(connectionId).collect { answer ->
             targetsState = reduceCastTargetsPoll(targetsState, answer)
         }
     }

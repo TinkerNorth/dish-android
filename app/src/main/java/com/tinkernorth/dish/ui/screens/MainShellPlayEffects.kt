@@ -8,13 +8,17 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.activeLocalEndingFor
 import com.tinkernorth.dish.composer.shouldShowPlayCardFor
 import com.tinkernorth.dish.core.model.CastTarget
+import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.RememberedScreenApp
 import com.tinkernorth.dish.core.model.RememberedScreenApps
+import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.model.toScreenApp
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.repository.RememberedScreenGrant
+import com.tinkernorth.dish.source.screen.castTargets
+import com.tinkernorth.dish.source.screen.viewerStatus
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.SatelliteRow
@@ -26,6 +30,7 @@ import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.holdsPairing
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
 internal suspend fun reconcilePendingPlaysStream(
@@ -72,6 +77,16 @@ internal suspend fun collectCastTargets(
         onResult((answer as? ScreenAnswer.Ok)?.value?.targets)
     }
 }
+
+internal fun viewerStatusFor(
+    sources: MainShellComposeSources,
+    connectionId: String,
+): ViewerStatus? = sources.screenServices?.screenController?.viewerStatus(connectionId)
+
+internal fun castTargetsFlowFor(
+    sources: MainShellComposeSources,
+    connectionId: String,
+): Flow<ScreenAnswer<CastTargets>>? = sources.screenServices?.screenController?.castTargets(connectionId)
 
 internal fun homeScreenUiFor(
     playCards: DishList<DishPlayCardUi>,

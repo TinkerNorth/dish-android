@@ -101,11 +101,10 @@
                     android:visibility="gone"
                     tools:visibility="visible" />
 
-                <LinearLayout
+                <androidx.compose.ui.platform.ComposeView
                     android:id="@+id/moonlightList"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
                     android:layout_marginTop="@dimen/spacing_md" />
 
                 <LinearLayout
@@ -151,11 +150,10 @@
                     android:visibility="gone"
                     tools:visibility="visible" />
 
-                <LinearLayout
+                <androidx.compose.ui.platform.ComposeView
                     android:id="@+id/hostList"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
                     android:layout_marginTop="@dimen/spacing_md" />
 
                 <!-- "Don't see your PC?" help. Shown while the list is empty

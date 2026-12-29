@@ -23,6 +23,7 @@ import com.tinkernorth.dish.runtime.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
+import com.tinkernorth.dish.source.screen.viewerStatus
 import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.main.MainActivity

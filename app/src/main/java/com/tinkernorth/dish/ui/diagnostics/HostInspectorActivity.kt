@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.map
 @AndroidEntryPoint
 class HostInspectorActivity : BaseGamepadHostActivity() {
     private val viewModel: HostInspectorViewModel by viewModels()
-    private lateinit var binding: ActivityHostInspectorBinding
+    private var binding: ActivityHostInspectorBinding? = null
     private val nav by lazy { DishNavigator(this) }
 
     private var sparklineView: SparklineView? = null
@@ -30,17 +30,24 @@ class HostInspectorActivity : BaseGamepadHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = setScaffoldContent(ActivityHostInspectorBinding::inflate)
-        setupDishToolbar(binding.toolbar)
-        intent.getStringExtra(HostInspectorViewModel.EXTRA_LABEL)?.let { binding.toolbar.subtitle = it }
+        val views = setScaffoldContent(ActivityHostInspectorBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
+        intent.getStringExtra(HostInspectorViewModel.EXTRA_LABEL)?.let { views.toolbar.subtitle = it }
 
-        binding.sectionLink.labelSection.setText(R.string.diagnostics_section_link)
-        binding.sectionHostInfo.labelSection.setText(R.string.diagnostics_section_host_info)
-        binding.sectionNetwork.labelSection.setText(R.string.diagnostics_section_network)
-        binding.sectionBindings.labelSection.setText(R.string.diagnostics_section_bindings)
+        views.sectionLink.labelSection.setText(R.string.diagnostics_section_link)
+        views.sectionHostInfo.labelSection.setText(R.string.diagnostics_section_host_info)
+        views.sectionNetwork.labelSection.setText(R.string.diagnostics_section_network)
+        views.sectionBindings.labelSection.setText(R.string.diagnostics_section_bindings)
 
         observeWhileStarted(viewModel.ui, ::render)
         observeWhileStarted(viewModel.ui.map(::rttHistoryOf).distinctUntilChanged(), ::onRttHistoryChanged)
+    }
+
+    override fun onDestroy() {
+        sparklineView = null
+        binding = null
+        super.onDestroy()
     }
 
     private fun rttHistoryOf(state: HostInspectorUiState): List<Float> =
@@ -56,24 +63,26 @@ class HostInspectorActivity : BaseGamepadHostActivity() {
     }
 
     private fun render(state: HostInspectorUiState) {
+        val views = binding ?: return
         val host = state.host
         if (host == null) {
             sparklineView = null
-            binding.containerLink.renderLines(emptyList(), getString(R.string.diagnostics_host_gone))
-            binding.containerHost.renderLines(emptyList())
-            binding.containerNetwork.renderLines(emptyList())
-            binding.containerBindings.renderLines(emptyList())
+            views.containerLink.renderLines(emptyList(), getString(R.string.diagnostics_host_gone))
+            views.containerHost.renderLines(emptyList())
+            views.containerNetwork.renderLines(emptyList())
+            views.containerBindings.renderLines(emptyList())
             return
         }
-        binding.toolbar.subtitle = host.label
+        views.toolbar.subtitle = host.label
         val sections = hostSections(host, state.nowMs)
-        binding.containerLink.renderLines(sections.link)
-        binding.containerHost.renderLines(sections.host, getString(R.string.diagnostics_unknown))
-        renderNetwork(host, sections.network)
-        renderBindings(host)
+        views.containerLink.renderLines(sections.link)
+        views.containerHost.renderLines(sections.host, getString(R.string.diagnostics_unknown))
+        renderNetwork(views, host, sections.network)
+        renderBindings(views, host)
     }
 
     private fun renderNetwork(
+        views: ActivityHostInspectorBinding,
         host: HostDiag,
         lines: List<String>,
     ) {
@@ -84,7 +93,7 @@ class HostInspectorActivity : BaseGamepadHostActivity() {
                 .orEmpty()
         val hasSparkline = history.isNotEmpty()
         if (!hasSparkline) sparklineView = null
-        binding.containerNetwork.renderLinesWithSparkline(
+        views.containerNetwork.renderLinesWithSparkline(
             lines = lines,
             hasSparkline = hasSparkline,
             createSparkline = { parent -> inflateSparkline(parent, history) },
@@ -107,7 +116,10 @@ class HostInspectorActivity : BaseGamepadHostActivity() {
         sparklineView = view as? SparklineView
     }
 
-    private fun renderBindings(host: HostDiag) {
+    private fun renderBindings(
+        views: ActivityHostInspectorBinding,
+        host: HostDiag,
+    ) {
         val specs =
             host.slots.map { slot ->
                 DiagCardSpec(
@@ -117,7 +129,7 @@ class HostInspectorActivity : BaseGamepadHostActivity() {
                     hasActions = true,
                 )
             }
-        binding.containerBindings.renderKeyedCards(
+        views.containerBindings.renderKeyedCards(
             specs = specs,
             emptyText = getString(R.string.diagnostics_no_bindings),
         ) { actions, slotKey ->

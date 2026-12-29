@@ -27,6 +27,8 @@ import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
+import com.tinkernorth.dish.source.screen.refresh
+import com.tinkernorth.dish.source.screen.viewerStatus
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.main.MainActivity

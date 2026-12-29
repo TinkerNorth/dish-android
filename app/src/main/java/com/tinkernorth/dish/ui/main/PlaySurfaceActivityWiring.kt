@@ -28,6 +28,7 @@ import com.tinkernorth.dish.hotpath.overlay.ViewportCoordinateMapper
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.inputrate.InputRateStore
+import com.tinkernorth.dish.source.screen.isUserLocalSoundMuted
 import com.tinkernorth.dish.ui.common.FoldAwareSession
 import com.tinkernorth.dish.ui.main.overlay.PlaySurfaceAudioPanelCallbacks
 import com.tinkernorth.dish.ui.main.overlay.PlaySurfaceMultiStreamPanelCallbacks

@@ -26,6 +26,11 @@ import com.tinkernorth.dish.core.model.toVideoOverride
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
+import com.tinkernorth.dish.source.screen.applyLiveQuickSettings
+import com.tinkernorth.dish.source.screen.isUserLocalSoundMuted
+import com.tinkernorth.dish.source.screen.setLocalPicturePacing
+import com.tinkernorth.dish.source.screen.setStreamAudioRoute
+import com.tinkernorth.dish.source.screen.setUserLocalSoundMuted
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.StreamSettingsRepository

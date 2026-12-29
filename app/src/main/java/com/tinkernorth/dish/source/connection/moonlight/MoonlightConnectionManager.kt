@@ -4,15 +4,12 @@
 package com.tinkernorth.dish.source.connection.moonlight
 
 import android.content.Context
-import android.util.Log
-import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.net.moonlight.MoonlightApp
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
-import com.tinkernorth.dish.core.net.moonlight.ServerInfo
 import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.repository.MoonlightBindingRepository
 import com.tinkernorth.dish.repository.RememberedBinding
@@ -30,10 +27,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -41,11 +36,6 @@ import javax.inject.Singleton
 /**
  * Orchestrates the Moonlight host path: discovery, PIN pairing, app launch, the
  * RTSP stream setup, and the live control session.
- *
- * ONE SESSION PER HOST, OWNED BY THE BINDINGS. [applyDesired] is the whole
- * lifecycle: the first pad on a host launches (or resumes) and streams, later
- * pads only announce themselves on the live stream, and the last pad leaving is
- * what sends /cancel. Nothing else starts or stops a session.
  */
 @Singleton
 class MoonlightDiscoveryBundle
@@ -141,7 +131,31 @@ class MoonlightConnectionManager
         private val epochs = MoonlightHostEpochs()
         private val convergeLock = Mutex()
 
-        @Volatile private var desired: Map<String, List<MoonlightPadRequest>> = emptyMap()
+        private val converger =
+            MoonlightSessionConverger(
+                deps =
+                    MoonlightConvergerDeps(
+                        scope = scope,
+                        ioDispatcher = ioDispatcher,
+                        gateway = gateway,
+                        store = store,
+                        bindings = bindings,
+                        hostFacts = hostFacts,
+                        discoveryController = discoveryController,
+                        epochs = epochs,
+                        convergeLock = convergeLock,
+                    ),
+                flows =
+                    MoonlightSessionStateFlows(
+                        connections = _connections,
+                        verifiedHostIds = _verifiedHostIds,
+                        sessionHostIds = _sessionHostIds,
+                        activeVideoPlaying = _activeVideoPlaying,
+                        takenOverHostIds = _takenOverHostIds,
+                        events = _events,
+                    ),
+                launcherProvider = { sessionLauncher },
+            )
 
         private val pairingCoordinator =
             MoonlightPairingCoordinator(
@@ -153,10 +167,15 @@ class MoonlightConnectionManager
                 hostFacts = hostFacts,
                 epochs = epochs,
                 events = _events,
-                callbacks = PairingCallbacksImpl(),
+                callbacks =
+                    MoonlightPairingCallbacksAdapter(
+                        addressMigrator = { addressMigrator },
+                        libraryClient = { libraryClient },
+                        verifiedHostIds = _verifiedHostIds,
+                    ),
             )
 
-        private val sessionLauncher =
+        private val sessionLauncher: MoonlightSessionLauncher =
             MoonlightSessionLauncher(
                 scope = scope,
                 gateway = gateway,
@@ -164,10 +183,14 @@ class MoonlightConnectionManager
                 store = store,
                 pairing = pairingCoordinator,
                 events = _events,
-                callbacks = SessionCallbacksImpl(),
+                callbacks =
+                    MoonlightSessionCallbacksAdapter(
+                        onPublishSessionHosts = converger::publishSessionHosts,
+                        libraryClient = { libraryClient },
+                    ),
             )
 
-        private val libraryClient =
+        private val libraryClient: MoonlightLibraryClient =
             MoonlightLibraryClient(
                 ioDispatcher = ioDispatcher,
                 gateway = gateway,
@@ -176,10 +199,10 @@ class MoonlightConnectionManager
                 hostFacts = hostFacts,
                 pairingCoordinator = pairingCoordinator,
                 sessionLauncher = sessionLauncher,
-                host = LibraryHostImpl(),
+                host = MoonlightLibraryHostAdapter(converger::hostFor, _connections, converger::findOrCreate),
             )
 
-        private val addressMigrator =
+        private val addressMigrator: MoonlightAddressMigrator =
             MoonlightAddressMigrator(
                 deps =
                     MoonlightAddressMigrationDeps(
@@ -192,21 +215,23 @@ class MoonlightConnectionManager
                         epochs = epochs,
                         convergeLock = convergeLock,
                     ),
-                host = AddressMigrationHostImpl(),
+                host =
+                    MoonlightAddressMigrationHostAdapter(
+                        pairingCoordinator = pairingCoordinator,
+                        libraryClient = libraryClient,
+                        discoveryController = discoveryController,
+                        connections = _connections,
+                        verifiedHostIds = _verifiedHostIds,
+                        takenOverHostIds = _takenOverHostIds,
+                        hostLookup = converger::hostFor,
+                        releaseSession = converger::releaseSessionFor,
+                        publishSessions = converger::publishSessionHosts,
+                    ),
             )
 
         init {
-            scope.launch { _events.collect(::trackTakeoverEvent) }
+            scope.launch { _events.collect(converger::trackTakeoverEvent) }
             addressMigrator.fileHostsUnderTheirAddresses()
-        }
-
-        private fun trackTakeoverEvent(event: MoonlightConnectionEvent) {
-            when (event) {
-                is MoonlightConnectionEvent.EndedByHost -> _takenOverHostIds.value += event.host.id
-                is MoonlightConnectionEvent.AppAlreadyRunning ->
-                    if (!event.resumable) _takenOverHostIds.value += event.host.id
-                else -> Unit
-            }
         }
 
         fun get(id: String): MoonlightConnection? = _connections.value[id]
@@ -241,102 +266,13 @@ class MoonlightConnectionManager
             }
         }
 
-        private fun findOrCreate(host: MoonlightHost): MoonlightConnection {
-            val id = host.id
-            val updated =
-                _connections.updateAndGet { map ->
-                    if (map.containsKey(id)) {
-                        map
-                    } else {
-                        map + (id to MoonlightConnection(id, host, scope, ioDispatcher, ::refreshActiveVideoPlaying))
-                    }
-                }
-            return updated.getValue(id)
-        }
-
-        private fun refreshActiveVideoPlaying() {
-            _activeVideoPlaying.value = _connections.value.values.any { it.activeVideo != null }
-        }
-
         suspend fun probe(host: MoonlightHost): MoonlightProbe = pairingCoordinator.probe(host)
 
         suspend fun pairHost(host: MoonlightHost): Boolean = pairingCoordinator.pairHost(host)
 
-        fun applyDesired(desired: Map<String, List<MoonlightPadRequest>>) {
-            this.desired = desired
-            Log.i(TAG, "desired pads: ${desired.entries.joinToString { "${it.key}=${it.value.size}" }.ifEmpty { "none" }}")
-            converge()
-        }
+        fun applyDesired(desired: Map<String, List<MoonlightPadRequest>>) = converger.applyDesired(desired)
 
-        fun retrySessions() = converge()
-
-        private fun converge() {
-            val desired = this.desired
-            scope.launch(ioDispatcher) {
-                convergeLock.withLock {
-                    for ((hostId, pads) in desired) {
-                        if (pads.isEmpty()) continue
-                        runCatching { convergeHost(hostId, pads) }
-                            .onFailure { Log.w(TAG, "converge failed for $hostId: ${it.message}", it) }
-                    }
-                    for (hostId in _connections.value.keys - desired.filterValues { it.isNotEmpty() }.keys) {
-                        runCatching { releaseHost(hostId) }
-                            .onFailure { Log.w(TAG, "release failed for $hostId: ${it.message}", it) }
-                    }
-                    publishSessionHosts()
-                }
-            }
-        }
-
-        private suspend fun convergeHost(
-            hostId: String,
-            pads: List<MoonlightPadRequest>,
-        ) {
-            val host = hostFor(hostId)
-            if (host == null) {
-                Log.w(TAG, "no host for $hostId; ${pads.size} pad(s) cannot be placed")
-                return
-            }
-            val conn = findOrCreate(host)
-            conn.updateHost(host)
-            val wanted = pads.associateBy { it.slotId }
-            for (slotId in conn.pads.value.keys - wanted.keys) conn.releasePad(slotId)
-            when (moonlightConverge(conn.state.value, wanted.size)) {
-                MoonlightConverge.WAIT -> Unit
-                MoonlightConverge.OPEN -> {
-                    placeMoonlightPads(conn, wanted.values)
-                    sessionLauncher.openStream(conn, host)
-                }
-                MoonlightConverge.ANNOUNCE -> {
-                    for (pad in placeMoonlightPads(conn, wanted.values)) _events.emit(MoonlightConnectionEvent.HostFull(host))
-                }
-                MoonlightConverge.RELEASE, MoonlightConverge.CANCEL -> releaseHost(hostId)
-            }
-        }
-
-        private fun releaseHost(hostId: String) {
-            val conn = _connections.value[hostId] ?: return
-            conn.pads.value.keys
-                .toList()
-                .forEach(conn::releasePad)
-            val cancels = moonlightConverge(conn.state.value, wantedPads = 0) == MoonlightConverge.CANCEL
-            conn.markDisconnected()
-            if (cancels) bestEffort { sessionLauncher.cancelHostApp(conn.host.value) }
-        }
-
-        private fun publishSessionHosts() {
-            val active =
-                _connections.value
-                    .filterValues { it.pads.value.isNotEmpty() && it.state.value != MoonlightSessionState.Idle }
-                    .keys
-            _sessionHostIds.value = active
-            if (active.isNotEmpty()) _takenOverHostIds.value -= active
-        }
-
-        private fun hostFor(hostId: String): MoonlightHost? =
-            _connections.value[hostId]?.host?.value
-                ?: store.get(hostId)?.toHost()
-                ?: discoveryController.findById(hostId)
+        fun retrySessions() = converger.converge()
 
         fun quitHostApp(host: MoonlightHost) {
             scope.launch(ioDispatcher) {
@@ -347,15 +283,15 @@ class MoonlightConnectionManager
                     conn.markDisconnected()
                 }
                 sessionLauncher.cancelHostApp(host)
-                publishSessionHosts()
+                converger.publishSessionHosts()
                 _events.emit(MoonlightConnectionEvent.AppCloseRequested(host))
             }
         }
 
         fun disconnect(id: String) {
             _connections.value[id]?.markDisconnected()
-            refreshActiveVideoPlaying()
-            publishSessionHosts()
+            converger.refreshActiveVideoPlaying()
+            converger.publishSessionHosts()
         }
 
         fun disconnectAll() {
@@ -364,47 +300,11 @@ class MoonlightConnectionManager
                 conn.stopMediaViewer()
                 conn.markDisconnected()
             }
-            refreshActiveVideoPlaying()
-            publishSessionHosts()
+            converger.refreshActiveVideoPlaying()
+            converger.publishSessionHosts()
         }
 
-        fun forget(id: String) {
-            scope.launch(ioDispatcher) {
-                convergeLock.withLock {
-                    epochs.bump(id)
-                    val host = hostFor(id)
-                    Log.i(TAG, "forgetting ${host?.address ?: id}")
-                    releaseSessionFor(id, host)
-                    epochs.alone { erase(id) }
-                    publishSessionHosts()
-                }
-            }
-        }
-
-        private fun erase(id: String) {
-            store.remove(id)
-            bindings.forHost(id).forEach { bindings.remove(it.descriptor) }
-            gateway.forgetPin(id)
-            hostFacts.forget(id)
-            _connections.updateAndGet { it - id }
-            discoveryController.removeHost(id)
-            _verifiedHostIds.value = _verifiedHostIds.value - id
-            _takenOverHostIds.value = _takenOverHostIds.value - id
-            epochs.bump(id)
-        }
-
-        private fun releaseSessionFor(
-            id: String,
-            host: MoonlightHost?,
-        ) {
-            val conn = _connections.value[id] ?: return
-            val live = conn.state.value == MoonlightSessionState.Live
-            conn.pads.value.keys
-                .toList()
-                .forEach(conn::releasePad)
-            conn.markDisconnected()
-            if (live && host != null) bestEffort { sessionLauncher.cancelHostApp(host) }
-        }
+        fun forget(id: String) = converger.forget(id)
 
         fun rememberApp(
             hostId: String,
@@ -432,7 +332,7 @@ class MoonlightConnectionManager
 
         val rememberedBindings: List<RememberedBinding> get() = bindings.all()
 
-        fun rememberedHost(hostId: String): MoonlightHost? = hostFor(hostId)
+        fun rememberedHost(hostId: String): MoonlightHost? = converger.hostFor(hostId)
 
         suspend fun fetchAppList(hostId: String): List<MoonlightApp> = libraryClient.fetchAppList(hostId)
 
@@ -459,91 +359,6 @@ class MoonlightConnectionManager
             resolved: ResolvedStreamSettings,
             device: ViewerDeviceSource,
         ): Boolean = libraryClient.reconfigureLiveStream(hostId, resolved, device)
-
-        private inner class PairingCallbacksImpl : MoonlightPairingCallbacks {
-            override fun keepFirstUniqueId(
-                hostId: String,
-                info: ServerInfo,
-            ) = addressMigrator.keepFirstUniqueId(hostId, info)
-
-            override fun markVerified(hostId: String) {
-                _verifiedHostIds.value = _verifiedHostIds.value + hostId
-            }
-
-            override fun rememberPaired(
-                host: MoonlightHost,
-                paired: Boolean,
-                answeredUniqueId: String,
-            ) = libraryClient.rememberPaired(host, paired = paired, answeredUniqueId = answeredUniqueId)
-        }
-
-        private inner class SessionCallbacksImpl : MoonlightSessionCallbacks {
-            override fun publishSessionHosts() = this@MoonlightConnectionManager.publishSessionHosts()
-
-            override fun rememberLiveSession(
-                host: MoonlightHost,
-                appId: String,
-                appName: String,
-            ) = libraryClient.rememberPaired(host, appId = appId, appName = appName, paired = true)
-        }
-
-        private inner class LibraryHostImpl : MoonlightLibraryHost {
-            override fun hostFor(hostId: String): MoonlightHost? = this@MoonlightConnectionManager.hostFor(hostId)
-
-            override fun connectionFor(hostId: String): MoonlightConnection? = _connections.value[hostId]
-
-            override fun findOrCreateConnection(host: MoonlightHost): MoonlightConnection = findOrCreate(host)
-        }
-
-        private inner class AddressMigrationHostImpl : MoonlightAddressMigrationHost {
-            override suspend fun probeServerInfo(
-                address: String,
-                httpPort: Int,
-            ): ServerInfo? = pairingCoordinator.probeServerInfo(address, httpPort)
-
-            override fun hostFor(hostId: String): MoonlightHost? = this@MoonlightConnectionManager.hostFor(hostId)
-
-            override fun rememberInterest(host: MoonlightHost) = libraryClient.rememberInterest(host)
-
-            override fun releaseSessionFor(
-                hostId: String,
-                host: MoonlightHost?,
-            ) = this@MoonlightConnectionManager.releaseSessionFor(hostId, host)
-
-            override fun removeConnection(hostId: String) {
-                _connections.updateAndGet { it - hostId }
-            }
-
-            override fun clearHostFlags(hostId: String) {
-                _verifiedHostIds.value = _verifiedHostIds.value - hostId
-                _takenOverHostIds.value = _takenOverHostIds.value - hostId
-            }
-
-            override fun mergeDiscoveredHost(host: MoonlightHost) = discoveryController.mergeHost(host)
-
-            override fun removeDiscoveredHost(hostId: String) = discoveryController.removeHost(hostId)
-
-            override fun publishSessionHosts() = this@MoonlightConnectionManager.publishSessionHosts()
-        }
     }
 
-private const val TAG = "MoonlightConnectionMgr"
 private const val EVENT_BUFFER = 8
-
-private fun placeMoonlightPads(
-    conn: MoonlightConnection,
-    pads: Collection<MoonlightPadRequest>,
-): List<MoonlightPadRequest> {
-    val unplaced = mutableListOf<MoonlightPadRequest>()
-    for (pad in pads) {
-        when (padPlacement(conn.padFor(pad.slotId), pad)) {
-            PadPlacement.ACQUIRE -> {
-                val acquired = conn.acquirePad(pad.slotId, pad.emulatedType, pad.capabilities, pad.supportedButtons)
-                if (acquired == null) unplaced += pad
-            }
-            PadPlacement.REANNOUNCE -> conn.reannouncePad(pad.slotId, pad.emulatedType, pad.capabilities, pad.supportedButtons)
-            PadPlacement.KEEP -> Unit
-        }
-    }
-    return unplaced
-}

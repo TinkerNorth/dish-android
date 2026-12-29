@@ -188,7 +188,7 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
                     connectionId = selectedPcDetail.id,
                     activeHere = pictureHere && screenController != null,
                     streamVideo = pictureVideo,
-                    viewerStatusProvider = { screenController?.viewerStatus(selectedPcDetail.id) },
+                    viewerStatusProvider = { viewerStatusFor(sources, selectedPcDetail.id) },
                 )
             },
         )

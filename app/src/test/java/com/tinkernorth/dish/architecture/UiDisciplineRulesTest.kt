@@ -544,7 +544,6 @@ private val ACTIVITY_PARAM_ALLOWLIST =
         "app/src/main/java/com/tinkernorth/dish/ui/connections/BluetoothHostPairingFlow.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/connections/ConnectionsRowListeners.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/connections/SatellitePairingHost.kt",
-        "app/src/main/java/com/tinkernorth/dish/ui/main/ConfigureBindingsDialogs.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/setup/SetupErrorDialog.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/system/DishStreamTileService.kt",
         "app/src/play/java/com/tinkernorth/dish/ui/donate/DonateViewModel.kt",

@@ -40,6 +40,7 @@ import com.tinkernorth.dish.ui.main.RatesDisplay
 import com.tinkernorth.dish.ui.main.SlotInputType
 import com.tinkernorth.dish.ui.main.bindingRatesDisplayFor
 import com.tinkernorth.dish.ui.main.controllerRatesDisplayFor
+import com.tinkernorth.dish.ui.main.directPollRateFor
 import com.tinkernorth.dish.ui.main.isBindingStreaming
 import com.tinkernorth.dish.ui.main.isPathUnreadable
 import com.tinkernorth.dish.ui.main.isSlotStreaming

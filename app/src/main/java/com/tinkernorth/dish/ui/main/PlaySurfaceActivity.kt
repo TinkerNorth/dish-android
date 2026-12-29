@@ -3,14 +3,11 @@
 
 package com.tinkernorth.dish.ui.main
 
-import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.inputmethod.InputMethodManager
 import androidx.activity.addCallback
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatDelegate
@@ -22,18 +19,10 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.tinkernorth.dish.composer.PlayControlsChromeEffect
-import com.tinkernorth.dish.composer.PlayControlsChromeEvent
-import com.tinkernorth.dish.composer.PlayOverlayEffect
-import com.tinkernorth.dish.composer.PlayOverlayEvent
-import com.tinkernorth.dish.composer.PlayOverlayFrame
-import com.tinkernorth.dish.composer.PlayOverlayStackState
 import com.tinkernorth.dish.core.jni.PlaySurfaceNativeGateway
 import com.tinkernorth.dish.core.model.PlayControlMode
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
-import com.tinkernorth.dish.hotpath.overlay.CaptureTransition
 import com.tinkernorth.dish.hotpath.overlay.PointerCaptureArbiter
-import com.tinkernorth.dish.hotpath.overlay.ROUTER_MOUSE_BTN_LEFT
 import com.tinkernorth.dish.hotpath.overlay.ViewportCoordinateMapper
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.screen.ScreenController
@@ -48,7 +37,6 @@ import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.ui.common.FoldAwareSession
-import com.tinkernorth.dish.ui.common.Posture
 import com.tinkernorth.dish.ui.common.installImmersiveFrame
 import com.tinkernorth.dish.ui.main.overlay.PlaySurfaceOverlayHost
 import com.tinkernorth.dish.ui.main.overlay.PlaySurfaceOverlayPanel
@@ -84,7 +72,8 @@ class PlaySurfaceActivityDeps
 /**
  * Thin full-screen Play surface Activity (D-91, D-96, ERR-R4-18) delegating all overlay, settings,
  * telemetry, and chrome state to [PlaySurfaceViewModel], passive XML HUD/command-bar rendering to
- * [PlaySurfaceCommandBarBinder], and modal Compose panels to the single `playSurfaceOverlayHost`.
+ * [PlaySurfaceCommandBarBinder], input/chrome effects to [PlaySurfaceControlSession], and modal
+ * Compose panels to the single `playSurfaceOverlayHost`.
  */
 @AndroidEntryPoint
 class PlaySurfaceActivity : BaseInputOverlayActivity() {
@@ -92,15 +81,11 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private val viewModel: PlaySurfaceViewModel by viewModels()
     private var runtime: PlaySurfaceRuntime? = null
+    private var controls: PlaySurfaceControlSession? = null
 
     private val viewportMapper = ViewportCoordinateMapper()
     private val captureArbiter = PointerCaptureArbiter()
     private val lifecycleTracker = PlaySurfaceLifecycleTracker()
-    private val surfaceClipRect = Rect()
-    private val surfaceClipInts = IntArray(4)
-    private var windowFocused: Boolean = false
-    private var dockPulseBit: Int = 0
-    private val releaseDockPulseRunnable = Runnable(::releaseDockPulse)
     private val pictureLayoutListener = PlayPictureLayoutListener(::fitSurfaceToContainer)
     private val pipChangeListener = Consumer<PictureInPictureModeChangedInfo> { info -> handlePipChange(info.isInPictureInPictureMode) }
     private val isMoonlightSession: Boolean get() = connectionId.startsWith(MoonlightConnection.ID_PREFIX)
@@ -137,7 +122,8 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 extraLayerKey = EXTRA_PLAY_LAYER,
                 storedMode = playDeps.controlModeStore.modeFor(connectionId, currentActiveAppId()),
             )
-        val hooks = createHostHooks(binding)
+        val session = createControlSession()
+        val hooks = session.createHostHooks()
         val rt =
             buildPlaySurfaceRuntime(
                 PlaySurfaceRuntimeRequest(
@@ -162,6 +148,8 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 ),
             )
         runtime = rt
+        controls = session
+        session.runtime = rt
         viewModel.attachSession(
             connectionId = connectionId,
             initialMode = initialMode,
@@ -170,8 +158,8 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             condensed = isPhonePortraitSurface(this, playDeps.tvFormFactor.isTelevision),
         )
         installBaseScaffolding()
-        setPointerCaptureArbiter(::reconcilePointerCapture)
-        bindRuntime(rt, initialMode, hooks)
+        setPointerCaptureArbiter(session::reconcilePointerCapture)
+        bindRuntime(rt, session, initialMode, hooks)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -190,7 +178,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         if (shouldRestore) rt.media.restoreAfterTransientStop(rt.binding.pictureSurfaceView.holder.surface)
         rt.inputBridge.setSurfaceActive(active = true, overlayOpen = rt.commandBar.isOverlayOpen)
         rt.layers.onStart()
-        reconcilePointerCapture()
+        controls?.reconcilePointerCapture()
     }
 
     override fun onResume() {
@@ -216,7 +204,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         rt?.media?.applyWindowColorMode(hdr10 = false)
         rt?.inputBridge?.reset()
         when (stopAction) {
-            PlaySurfaceStopAction.STOP_VIEWER_AND_CLOSE -> closePlaySurface(stopViewer = true)
+            PlaySurfaceStopAction.STOP_VIEWER_AND_CLOSE -> controls?.closePlaySurface(stopViewer = true)
             PlaySurfaceStopAction.DETACH_SURFACE_TRANSIENT -> rt?.media?.detachSurface()
             PlaySurfaceStopAction.KEEP_ALIVE_CONFIG_CHANGE -> Unit
         }
@@ -227,10 +215,13 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         removeOnPictureInPictureModeChangedListener(pipChangeListener)
         applyPlayDisplayLowLatency(window, false)
         val rt = runtime
+        val session = controls
         runtime = null
+        controls = null
+        session?.runtime = null
         if (rt != null) {
             val binding = rt.binding
-            binding.root.removeCallbacks(releaseDockPulseRunnable)
+            session?.clearCallbacks(binding.root)
             binding.pictureSurfaceView.holder.removeCallback(rt.media)
             binding.pictureFrame.removeOnLayoutChangeListener(pictureLayoutListener)
             rt.media.detachSurface()
@@ -241,16 +232,18 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        windowFocused = hasFocus
+        val session = controls ?: return
+        session.windowFocused = hasFocus
         val rt = runtime ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             captureArbiter.syncCaptureHeld(rt.binding.root.hasPointerCapture())
         }
-        reconcilePointerCapture()
+        session.reconcilePointerCapture()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val rt = runtime ?: return super.dispatchKeyEvent(event)
+        val session = controls ?: return super.dispatchKeyEvent(event)
         val childSheetOpen = viewModel.activePanel.value != PlaySurfaceOverlayPanel.None
         return routePlaySurfaceKeyEvent(
             event = event,
@@ -258,16 +251,17 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             childSheetOpen = childSheetOpen,
             commandBar = rt.commandBar,
             inputBridge = rt.inputBridge,
-            onSummonOverlay = ::summonCommandOverlay,
-            onDismissOverlay = ::dismissCommandOverlay,
-            onLeave = ::leaveAndStopPicture,
+            onSummonOverlay = session::summonCommandOverlay,
+            onDismissOverlay = session::dismissCommandOverlay,
+            onLeave = session::leaveAndStopPicture,
             superDispatch = { super.dispatchKeyEvent(event) },
         )
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         val rt = runtime ?: return super.dispatchGenericMotionEvent(event)
-        if (!isAnyBlockingChromeOpen() && rt.inputBridge.tryHandleHardwareMouseMotion(event, isCaptured = false)) {
+        val session = controls ?: return super.dispatchGenericMotionEvent(event)
+        if (!session.isAnyBlockingChromeOpen() && rt.inputBridge.tryHandleHardwareMouseMotion(event, isCaptured = false)) {
             return true
         }
         return super.dispatchGenericMotionEvent(event)
@@ -277,76 +271,34 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         runtime?.layers?.resendIfReady(::resendDue)
     }
 
-    private fun summonCommandOverlay() = viewModel.dispatchOverlay(PlayOverlayEvent.OpenRoot(PlayOverlayFrame.CommandOverlay()))
-
-    private fun dismissCommandOverlay() = viewModel.dispatchOverlay(PlayOverlayEvent.DismissAll)
-
-    private fun leaveAndStopPicture() = closePlaySurface(stopViewer = true)
-
-    private fun onVideoDimensionsUpdated(
-        width: Int,
-        height: Int,
-    ) {
-        runtime?.inputBridge?.updateVideoDimensions(width, height)
-    }
-
-    private fun fitPictureVideo(video: com.tinkernorth.dish.core.model.StreamVideo) {
-        val rt = runtime ?: return
-        fitPlayPictureSurface(rt.binding, video, viewportMapper, surfaceClipRect, surfaceClipInts)
-    }
-
-    private fun applyHdrColorMode(hdr10: Boolean) = applyPlayWindowHdrColorMode(window, hdr10)
-
-    private fun pollFastSurfaceState() {
-        val rt = runtime ?: return
-        if (!rt.media.surfaceClosed) rt.inputBridge.pollFastState(isAnyBlockingChromeOpen())
-    }
-
-    private fun onHardwareMouseChanged(connected: Boolean) {
-        if (connected) Unit
-        handlePeripheralChanged()
-        reconcilePointerCapture()
-    }
-
-    private fun onChromeInsetsChanged(
-        topPx: Int,
-        imeVisible: Boolean,
-        imeBottomPx: Int,
-    ) {
-        viewModel.dispatchChrome(PlayControlsChromeEvent.InsetsChanged(topPx, imeVisible, imeBottomPx))
-    }
-
-    private fun createHostHooks(binding: ActivityPlaySurfaceBinding): PlaySurfaceHostHooks {
-        if (binding.root.id != 0) Unit
-        return PlaySurfaceHostHooks(
-            mediaHost =
-                PlaySurfaceWindowMediaHost(
+    private fun createControlSession(): PlaySurfaceControlSession =
+        PlaySurfaceControlSession(
+            deps =
+                PlaySurfaceControlDeps(
+                    context = this,
+                    window = window,
+                    connectionId = connectionId,
+                    viewModel = viewModel,
+                    playDeps = playDeps,
+                    gamepadRegistry = gamepadRegistry,
+                    viewportMapper = viewportMapper,
+                    captureArbiter = captureArbiter,
+                ),
+            windowActions =
+                PlaySurfaceWindowActions(
                     onSetPictureStill = ::setPictureStill,
                     onSetPictureTargetMode = ::setPictureTargetMode,
                     onClearPictureTargetMode = ::clearPictureTargetMode,
-                    onVideoDims = ::onVideoDimensionsUpdated,
-                    onFit = ::fitPictureVideo,
-                    onSurfaceRate = ::applyPlaySurfaceFrameRate,
-                    onHdrColorMode = ::applyHdrColorMode,
-                    onClose = ::closePlaySurface,
+                    onSetUiAdpfFrameLoopEnabled = ::setUiAdpfFrameLoopEnabled,
+                    padTouchpadNeedsCapture = ::padTouchpadNeedsCapture,
+                    onFinish = ::finishIfNotFinishing,
                 ),
-            mouseCanvasCallback =
-                PlaySurfaceMouseCallback(
-                    onToggleKeyboard = ::toggleSoftKeyboard,
-                    onSummonOverlay = ::summonCommandOverlay,
-                    onViewportChanged = ::applyCurrentViewportZoom,
-                ),
-            onLeaveStream = ::leaveAndStopPicture,
-            onToggleSoftKeyboard = ::toggleSoftKeyboard,
-            onToggleArranging = ::toggleArranging,
-            onResetZoom = ::resetZoom,
-            onPulseMouseDock = ::pulseMouseDockButton,
-            onScrollMouseDock = ::scrollMouseDock,
+            currentActiveAppId = ::currentActiveAppId,
         )
-    }
 
     private fun bindRuntime(
         rt: PlaySurfaceRuntime,
+        session: PlaySurfaceControlSession,
         initialMode: PlayControlMode,
         hooks: PlaySurfaceHostHooks,
     ) {
@@ -357,16 +309,16 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val callbacks = createPlayOverlayHostCallbacks(viewModel, playDeps, rt, hooks)
         binding.playSurfaceOverlayHost.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         binding.playSurfaceOverlayHost.setContent { PlaySurfaceOverlayHost(viewModel = viewModel, callbacks = callbacks) }
-        syncUiAdpfFrameLoop()
+        session.syncUiAdpfFrameLoop()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             binding.root.setOnCapturedPointerListener(PlayCapturedPointerListener(rt.inputBridge))
         }
         binding.pictureSurfaceView.holder.addCallback(rt.media)
         binding.pictureFrame.addOnLayoutChangeListener(pictureLayoutListener)
-        binding.pictureFrame.setOnClickListener { toggleCommandOverlayFromSurface() }
+        binding.pictureFrame.setOnClickListener { session.toggleCommandOverlayFromSurface() }
         addOnPictureInPictureModeChangedListener(pipChangeListener)
-        onBackPressedDispatcher.addCallback(this) { onPlaySurfaceBackPressed() }
-        observeViewModel(rt)
+        onBackPressedDispatcher.addCallback(this) { session.onBackPressed() }
+        observeViewModel(rt, session)
         startPlayMediaObservers(
             owner = this,
             isMoonlightSession = isMoonlightSession,
@@ -376,7 +328,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             media = rt.media,
             viewerPollMs = VIEWER_POLL_MS,
             fastPollMs = FAST_POLL_MS,
-            onFastPoll = ::pollFastSurfaceState,
+            onFastPoll = session::pollFastSurfaceState,
         )
         if (!isTv) {
             startPlayControlSurfaceObservers(
@@ -384,15 +336,18 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 controlModeStore = playDeps.controlModeStore,
                 foldAwareSession = rt.foldAwareSession,
                 gamepadRegistry = gamepadRegistry,
-                onPreferencesChanged = ::applyGestureExclusions,
-                onPosture = ::applyFoldablePosture,
-                onPeripheralChanged = ::handlePeripheralChanged,
-                onHardwareMouseChanged = ::onHardwareMouseChanged,
+                onPreferencesChanged = session::applyGestureExclusions,
+                onPosture = session::applyFoldablePosture,
+                onPeripheralChanged = session::handlePeripheralChanged,
+                onHardwareMouseChanged = session::onHardwareMouseChanged,
             )
         }
     }
 
-    private fun observeViewModel(rt: PlaySurfaceRuntime) {
+    private fun observeViewModel(
+        rt: PlaySurfaceRuntime,
+        session: PlaySurfaceControlSession,
+    ) {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.overlayHostVisible.collect { visible -> rt.binding.playSurfaceOverlayHost.isVisible = visible }
@@ -402,92 +357,10 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.ui.collect(rt.commandBar::render) }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.overlayNav.collect { syncCommandOverlayFromStack(rt, it) } }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.overlayNav.collect(session::syncCommandOverlayFromStack) }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect { handleVmEvent(rt, it) } }
-        }
-    }
-
-    private fun syncCommandOverlayFromStack(
-        rt: PlaySurfaceRuntime,
-        stack: PlayOverlayStackState,
-    ) {
-        val top = stack.top
-        if (top is PlayOverlayFrame.CommandOverlay) {
-            rt.commandBar.setCommandOverlayVisible(true, restoreFocus = top.focusedAction)
-        } else {
-            rt.commandBar.setCommandOverlayVisible(false)
-        }
-        syncUiAdpfFrameLoop()
-    }
-
-    private fun handleVmEvent(
-        rt: PlaySurfaceRuntime,
-        event: PlaySurfaceVmEvent,
-    ) {
-        when (event) {
-            PlaySurfaceVmEvent.MovedToCast -> closePlaySurface(stopViewer = false)
-            is PlaySurfaceVmEvent.LiveFormatReconfigure -> rt.media.onLiveFormatReconfigureStarted(event.resolved)
-            is PlaySurfaceVmEvent.OverlayEffects -> applyOverlayEffects(rt, event.effects)
-            is PlaySurfaceVmEvent.ChromeEffects -> applyChromeEffects(rt, event.effects)
-        }
-    }
-
-    private fun applyOverlayEffects(
-        rt: PlaySurfaceRuntime,
-        effects: List<PlayOverlayEffect>,
-    ) {
-        for (effect in effects) {
-            when (effect) {
-                PlayOverlayEffect.CancelAutoHideTimer -> rt.commandBar.cancelAutoHide()
-                PlayOverlayEffect.ResetAutoHideTimer -> rt.commandBar.resetAutoHide()
-                PlayOverlayEffect.ReconcilePointerCaptureAndIntercept -> reconcilePointerCapture()
-                is PlayOverlayEffect.RestoreCommandFocus -> rt.commandBar.setCommandOverlayVisible(true, effect.action)
-            }
-        }
-    }
-
-    private fun applyChromeEffects(
-        rt: PlaySurfaceRuntime,
-        effects: List<PlayControlsChromeEffect>,
-    ) {
-        for (effect in effects) {
-            when (effect) {
-                is PlayControlsChromeEffect.PersistMode -> applyControlMode(effect.mode, persist = true)
-                is PlayControlsChromeEffect.AnimateAutoHideForPeripheral ->
-                    animateAutoHideTouchControlsForPeripheral(
-                        context = this,
-                        binding = rt.binding,
-                        gamepadRegistry = gamepadRegistry,
-                        hasPad = effect.hasPhysicalGamepad,
-                        fadeMs = PAD_AUTO_HIDE_FADE_MS,
-                    ) {
-                        viewModel.dispatchChrome(PlayControlsChromeEvent.ApplyModeTransient(PlayControlMode.NONE))
-                        applyControlMode(PlayControlMode.NONE, persist = false)
-                    }
-                is PlayControlsChromeEffect.RestoreAutoHiddenMode -> {
-                    val padLayer = rt.binding.playGamepadLayer
-                    padLayer.animate().cancel()
-                    padLayer.alpha = 1f
-                    applyControlMode(effect.mode, persist = false)
-                }
-                PlayControlsChromeEffect.ReleaseAllStickyModifiers -> rt.inputBridge.releaseAllStickyModifiers()
-                PlayControlsChromeEffect.HideSoftKeyboard -> hideSoftKeyboard(rt)
-                PlayControlsChromeEffect.ReconcilePointerCapture -> reconcilePointerCapture()
-                is PlayControlsChromeEffect.SyncDragLock ->
-                    rt.mouseEngine.setDragLocked(effect.locked, SystemClock.elapsedRealtimeNanos() / NS_PER_US)
-            }
-        }
-    }
-
-    private fun onPlaySurfaceBackPressed() {
-        val rt = runtime ?: return
-        when {
-            rt.commandBar.isDialogOpen -> Unit
-            viewModel.overlayNav.value.isAnyOpen -> viewModel.dispatchOverlay(PlayOverlayEvent.BackPressed)
-            viewModel.dispatchChrome(PlayControlsChromeEvent.CloseTransientChrome) -> Unit
-            else -> viewModel.dispatchOverlay(PlayOverlayEvent.BackPressed)
+            repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect(session::handleVmEvent) }
         }
     }
 
@@ -498,171 +371,29 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         applyPlaySurfaceWindowInsets(
             isTelevision = playDeps.tvFormFactor.isTelevision,
             commandBar = runtime?.commandBar,
-            onChromeInsets = ::onChromeInsetsChanged,
+            onChromeInsets = ::forwardChromeInsets,
             view = view,
             insets = insets,
         )
 
-    private fun applyFoldablePosture(posture: Posture) {
-        val rt = runtime ?: return
-        applyPlayFoldablePosture(rt.binding, posture)
-        fitSurfaceToContainer()
-    }
-
-    private fun handlePeripheralChanged() {
-        if (playDeps.tvFormFactor.isTelevision) return
-        viewModel.dispatchChrome(
-            PlayControlsChromeEvent.PeripheralPresenceChanged(
-                hasPhysicalGamepad = gamepadRegistry.hasRealPhysicalGamepadNow(),
-                hasHardwareMouse = gamepadRegistry.hasHardwareMouse.value,
-            ),
-        )
-    }
-
-    private fun applyControlMode(
-        mode: PlayControlMode,
-        persist: Boolean,
+    private fun forwardChromeInsets(
+        topPx: Int,
+        imeVisible: Boolean,
+        imeBottomPx: Int,
     ) {
-        val rt = runtime ?: return
-        rt.layers.setMode(mode)
-        rt.commandBar.onLayerChanged(rt.layers.activeLayer)
-        applyGestureExclusions()
-        syncUiAdpfFrameLoop()
-        if (persist) playDeps.controlModeStore.setModeFor(connectionId, currentActiveAppId(), mode)
-    }
-
-    private fun toggleArranging(enabled: Boolean) {
-        runtime?.layers?.setArranging(enabled)
-        viewModel.dispatchChrome(PlayControlsChromeEvent.SetArranging(enabled))
-    }
-
-    private fun resetZoom() {
-        viewportMapper.resetZoom()
-        viewModel.dispatchChrome(PlayControlsChromeEvent.SetZoomed(false))
-        applyCurrentViewportZoom()
-    }
-
-    private fun toggleSoftKeyboard() {
-        val rt = runtime ?: return
-        if (viewModel.controlsChrome.value.imeVisible) {
-            hideSoftKeyboard(rt)
-        } else {
-            val proxy = rt.binding.playImeProxy
-            proxy.requestFocus()
-            val shown = getSystemService(InputMethodManager::class.java)?.showSoftInput(proxy, 0) ?: false
-            if (shown) Unit
-        }
-    }
-
-    private fun hideSoftKeyboard(rt: PlaySurfaceRuntime) {
-        rt.inputBridge.releaseAllStickyModifiers()
-        val imm = getSystemService(InputMethodManager::class.java)
-        val hidden = imm?.hideSoftInputFromWindow(rt.binding.playImeProxy.windowToken, 0) ?: false
-        if (hidden) Unit
-        reconcilePointerCapture()
-    }
-
-    private fun pulseMouseDockButton(buttonBit: Int) {
-        val rt = runtime ?: return
-        dockPulseBit = buttonBit
-        rt.mouseEngine.setDockButtons(buttonBit, SystemClock.elapsedRealtimeNanos() / NS_PER_US)
-        rt.binding.root.removeCallbacks(releaseDockPulseRunnable)
-        rt.binding.root.postDelayed(releaseDockPulseRunnable, DOCK_PULSE_MS)
-    }
-
-    private fun releaseDockPulse() {
-        if (dockPulseBit == 0) return
-        dockPulseBit = 0
-        runtime?.mouseEngine?.setDockButtons(0, SystemClock.elapsedRealtimeNanos() / NS_PER_US)
-    }
-
-    private fun scrollMouseDock(delta120: Int) {
-        val buttons = if (viewModel.controlsChrome.value.dragLocked) ROUTER_MOUSE_BTN_LEFT else 0
-        val sent =
-            runtime?.inputBridge?.router?.sendPointerRel(
-                dx = 0,
-                dy = 0,
-                buttons = buttons,
-                wheelV = delta120,
-                wheelH = 0,
-                rawGame = false,
-                eventTimeUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US,
-            ) == true
-        if (sent) Unit
-    }
-
-    private fun toggleCommandOverlayFromSurface() {
-        val event =
-            if (viewModel.overlayNav.value.isAnyOpen) {
-                PlayOverlayEvent.DismissAll
-            } else {
-                PlayOverlayEvent.OpenRoot(PlayOverlayFrame.CommandOverlay())
-            }
-        viewModel.dispatchOverlay(event)
-    }
-
-    private fun isAnyBlockingChromeOpen(): Boolean {
-        val rt = runtime ?: return viewModel.overlayNav.value.isAnyOpen
-        val chrome = viewModel.controlsChrome.value
-        return viewModel.overlayNav.value.isAnyOpen ||
-            rt.commandBar.isOverlayOpen ||
-            rt.commandBar.isDialogOpen ||
-            chrome.arranging ||
-            chrome.imeVisible
-    }
-
-    private fun reconcilePointerCapture() {
-        val rt = runtime ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val transition =
-            captureArbiter.reconcile(
-                windowHasFocus = windowFocused,
-                padTouchpadNeedsCapture = padTouchpadNeedsCapture(),
-                hardwareMouseConnected = gamepadRegistry.hasHardwareMouse.value,
-                chromeOrImeBlocking = isAnyBlockingChromeOpen(),
-            )
-        when (transition) {
-            CaptureTransition.REQUEST -> rt.binding.root.requestPointerCapture()
-            CaptureTransition.RELEASE -> rt.binding.root.releasePointerCapture()
-            CaptureTransition.NONE -> Unit
-        }
-        syncUiAdpfFrameLoop()
-    }
-
-    private fun syncUiAdpfFrameLoop() {
-        val rt = runtime
-        setUiAdpfFrameLoopEnabled((rt != null && rt.layers.activeMode != PlayControlMode.NONE) || isAnyBlockingChromeOpen())
+        controls?.onChromeInsetsChanged(topPx, imeVisible, imeBottomPx)
     }
 
     private fun fitSurfaceToContainer() {
-        val rt = runtime ?: return
-        viewModel.updateCondensedHud(isPhonePortraitSurface(this, playDeps.tvFormFactor.isTelevision))
-        rt.media.fitSurfaceToContainer()
-        applyGestureExclusions()
+        controls?.fitSurfaceToContainer()
     }
 
-    private fun applyCurrentViewportZoom() {
-        val rt = runtime ?: return
-        applyPlayViewportZoom(
-            binding = rt.binding,
-            mapper = viewportMapper,
-            surfaceW = rt.binding.pictureSurfaceView.width,
-            surfaceH = rt.binding.pictureSurfaceView.height,
-            clipScratch = surfaceClipRect,
-            clipIntScratch = surfaceClipInts,
-        )
-        viewModel.dispatchChrome(PlayControlsChromeEvent.SetZoomed(viewportMapper.isZoomed))
-        applyGestureExclusions()
+    private fun handlePipChange(inPictureInPicture: Boolean) {
+        controls?.handlePipChange(inPictureInPicture)
     }
 
-    private fun applyGestureExclusions() {
-        val rt = runtime ?: return
-        val chrome = viewModel.controlsChrome.value
-        rt.exclusions?.apply(
-            mode = chrome.activeMode,
-            mouseDockVisible = playDeps.controlModeStore.state.value.mouseDockVisible,
-            isZoomed = chrome.isZoomed,
-        )
+    private fun finishIfNotFinishing() {
+        if (!isFinishing) finish()
     }
 
     private fun currentActiveAppId(): String? =
@@ -676,42 +407,6 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 ?.id
         }
 
-    private fun handlePipChange(inPictureInPicture: Boolean) {
-        val rt = runtime ?: return
-        when (playSurfacePipActionFor(inPictureInPicture, rt.media.surfaceClosed)) {
-            PlaySurfacePipAction.STOP_PICTURE_KEEP_TILE -> stopPictureForPipTile(rt)
-            PlaySurfacePipAction.FINISH_AFTER_PIP -> if (!isFinishing) finish()
-            PlaySurfacePipAction.NONE -> Unit
-        }
-    }
-
-    private fun stopPictureForPipTile(rt: PlaySurfaceRuntime) {
-        if (rt.media.surfaceClosed) return
-        teardownPlayDisplayAndColor(rt)
-        rt.commandBar.dismissPopups()
-        viewModel.clearOverlayStackOnStop()
-        rt.layers.onStop()
-        hidePlayChromeForPipTile(rt.binding)
-        rt.media.stopActiveStreamViewer()
-    }
-
-    private fun closePlaySurface(stopViewer: Boolean) {
-        val rt = runtime ?: return
-        if (rt.media.surfaceClosed) return
-        teardownPlayDisplayAndColor(rt)
-        rt.binding.pictureSurfaceView.visibility = View.INVISIBLE
-        if (stopViewer) rt.media.stopActiveStreamViewer()
-        if (!isFinishing) finish()
-    }
-
-    private fun teardownPlayDisplayAndColor(rt: PlaySurfaceRuntime) {
-        rt.media.surfaceClosed = true
-        applyPlayDisplayLowLatency(window, false)
-        clearPictureTargetMode()
-        rt.media.applyWindowColorMode(hdr10 = false)
-        rt.media.detachSurface()
-    }
-
     companion object {
         const val EXTRA_CONNECTION_ID = BaseInputOverlayActivity.EXTRA_CONNECTION_ID
         const val EXTRA_PLAY_LAYER = "extra_play_layer"
@@ -720,8 +415,5 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         private const val STATE_PLAY_MODE = "state_play_mode"
         private const val VIEWER_POLL_MS = 500L
         private const val FAST_POLL_MS = 16L
-        private const val PAD_AUTO_HIDE_FADE_MS = 200L
-        private const val DOCK_PULSE_MS = 45L
-        private const val NS_PER_US = 1_000L
     }
 }

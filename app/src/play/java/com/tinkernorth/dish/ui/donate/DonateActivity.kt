@@ -26,14 +26,15 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class DonateActivity : BaseGamepadHostActivity() {
     private val viewModel: DonateViewModel by viewModels()
-    private lateinit var binding: ActivityDonateBinding
+    private var binding: ActivityDonateBinding? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = setScaffoldContent(ActivityDonateBinding::inflate)
-        setupDishToolbar(binding.toolbar)
-        bindWhy()
-        binding.supporterCard.manageSubscription.setOnClickListener {
+        val views = setScaffoldContent(ActivityDonateBinding::inflate)
+        binding = views
+        setupDishToolbar(views.toolbar)
+        bindWhy(views)
+        views.supporterCard.manageSubscription.setOnClickListener {
             openExternalUrl(getString(R.string.url_play_subscriptions, SUBSCRIPTION_PRODUCT_ID, packageName))
         }
         lifecycleScope.launch {
@@ -43,16 +44,22 @@ class DonateActivity : BaseGamepadHostActivity() {
         }
     }
 
+    override fun onDestroy() {
+        binding = null
+        super.onDestroy()
+    }
+
     private fun render(ui: DonateUiState) {
-        binding.donateStatus.isVisible = ui.availability != BillingAvailability.READY
-        binding.donateStatus.setText(
+        val views = binding ?: return
+        views.donateStatus.isVisible = ui.availability != BillingAvailability.READY
+        views.donateStatus.setText(
             if (ui.availability == BillingAvailability.UNAVAILABLE) R.string.donate_unavailable else R.string.donate_loading,
         )
-        renderTiers(binding.tipTiers, ui.tips, null, Tier::formattedPrice)
-        renderTiers(binding.planTiers, ui.plans, ui.supporterPlan?.basePlanId, ::monthly)
-        binding.monthlyBody.setText(if (ui.supporterActive) R.string.donate_monthly_switch else R.string.donate_monthly_body)
-        binding.supporterCard.root.isVisible = ui.supporterActive
-        binding.supporterCard.supporterPlan.text =
+        renderTiers(views.tipTiers, ui.tips, null, Tier::formattedPrice)
+        renderTiers(views.planTiers, ui.plans, ui.supporterPlan?.basePlanId, ::monthly)
+        views.monthlyBody.setText(if (ui.supporterActive) R.string.donate_monthly_switch else R.string.donate_monthly_body)
+        views.supporterCard.root.isVisible = ui.supporterActive
+        views.supporterCard.supporterPlan.text =
             ui.supporterPlan?.let { getString(R.string.donate_supporter_plan, monthly(it)) }
                 ?: getString(R.string.donate_supporter_plan_unknown)
         ui.notice?.let(::showNotice)
@@ -69,17 +76,34 @@ class DonateActivity : BaseGamepadHostActivity() {
         val key = tiers to currentPlanId
         if (group.tag == key) return
         group.tag = key
-        group.removeAllViews()
-        tiers.forEach { tier ->
-            if (currentPlanId != null && tier.basePlanId == currentPlanId) {
-                val button = DonateTierButtonCurrentBinding.inflate(layoutInflater, group, false).root
+        while (group.childCount > tiers.size) {
+            group.removeViewAt(group.childCount - 1)
+        }
+        tiers.forEachIndexed { index, tier ->
+            val isCurrent = currentPlanId != null && tier.basePlanId == currentPlanId
+            val desiredKind = if (isCurrent) TIER_KIND_CURRENT else TIER_KIND_ACTION
+            val existing = if (index < group.childCount) group.getChildAt(index) else null
+            val button =
+                if (existing != null && existing.tag == desiredKind) {
+                    existing as com.google.android.material.button.MaterialButton
+                } else {
+                    val inflated =
+                        if (isCurrent) {
+                            DonateTierButtonCurrentBinding.inflate(layoutInflater, group, false).root
+                        } else {
+                            DonateTierButtonBinding.inflate(layoutInflater, group, false).root
+                        }
+                    inflated.tag = desiredKind
+                    if (existing != null) group.removeViewAt(index)
+                    group.addView(inflated, index)
+                    inflated
+                }
+            if (isCurrent) {
                 button.text = getString(R.string.donate_plan_current, label(tier))
-                group.addView(button)
+                button.setOnClickListener(null)
             } else {
-                val button = DonateTierButtonBinding.inflate(layoutInflater, group, false).root
                 button.text = label(tier)
                 button.setOnClickListener { buy(tier) }
-                group.addView(button)
             }
         }
     }
@@ -99,10 +123,15 @@ class DonateActivity : BaseGamepadHostActivity() {
         viewModel.noticeShown()
     }
 
-    private fun bindWhy() {
-        binding.whyHosting.donateWhyText.setText(R.string.donate_why_hosting)
-        binding.whySigning.donateWhyText.setText(R.string.donate_why_signing)
-        binding.whyPlay.donateWhyText.setText(R.string.donate_why_play)
-        binding.whyTime.donateWhyText.setText(R.string.donate_why_time)
+    private fun bindWhy(views: ActivityDonateBinding) {
+        views.whyHosting.donateWhyText.setText(R.string.donate_why_hosting)
+        views.whySigning.donateWhyText.setText(R.string.donate_why_signing)
+        views.whyPlay.donateWhyText.setText(R.string.donate_why_play)
+        views.whyTime.donateWhyText.setText(R.string.donate_why_time)
+    }
+
+    private companion object {
+        const val TIER_KIND_CURRENT = "current"
+        const val TIER_KIND_ACTION = "action"
     }
 }

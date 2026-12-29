@@ -274,25 +274,35 @@ com.tinkernorth.dish/
                             (`BenchFixtureSeeder`; 1-line `NoOpBenchFixtureSeeder` in `release`)
   composer/                 pure derivations from one or more sources (including
                             `HostTelemetryStore` and `diagnosticsBundle(...)` in
-                            `DiagnosticsBundle.kt`)
-  core/                     input mapping, JNI bindings, models, net helpers,
+                            `DiagnosticsBundle.kt`), zero `android.*` / `androidx.*`
+                            imports (enforced by Rule N2)
+  core/                     pure input mapping, JNI bindings, models, net helpers,
                             the controller database (controllerdb/) and the
-                            write verdict (diagnostics/)
+                            write verdict (diagnostics/), zero upward imports into
+                            `source/`, `composer/`, `runtime/`, or `ui/` (Rule N1)
   di/                       Hilt modules
   hotpath/                  per-event code that must not allocate or block
   repository/               SharedPreferences-backed CRUD
+  runtime/                  Android platform actuators, `StreamingService`,
+                            `StreamingLifecycle`, system `BroadcastReceiver`s
+                            (`StreamingActions`), audio focus/media session, and
+                            foreground/discovery/idle-stop runtime controllers
   source/                   stateful wrappers (sensors, sockets, BT, stores, `PollRateStore`)
   ui/                       UI layers:
                               kit/          pure stateless Compose Foundation design kit
                               screens/      retained-tab 4-place Compose shell, leaf-isolated
-                                            screens, sheets, and adaptive chrome
+                                            screens, ViewModels (`MainShellNavigationViewModel`,
+                                            `SatellitePairingViewModel`, `AppLibraryViewModel`,
+                                            `PlaySheetsViewModel`), `ShellCommandDispatcher`,
+                                            sheets, and adaptive chrome
                               theme/        generated Compose tokens (`DishTheme.kt`)
                               common/       shared Activity plumbing (`BaseGamepadHostActivity`,
                                             `DishNavigator`, `LowPowerDim`, `StreamTileController`)
                               diagnostics/  controller/path inspector screens and shared-ticker
                                             diagnostics sources
                               main/, connections/, setup/, settings/, donate/, help/
-                                            Activity hosts, ViewModels, mappers, and play overlays
+                                            thin Activity hosts, `PlaySurfaceViewModel` +
+                                            `PlaySurfaceOverlayHost`, mappers, and play overlays
 ```
 
 `source/controllerdb/` fetches and stores the controller database;
@@ -366,11 +376,14 @@ besides `sendReport`.
 
 ## Watching a PC
 
-`ScreenController` (`source/screen/`) is what the interface calls. It keeps one
-`PcScreenSession` for each PC that grants its screen: every read and write of
-that PC's state in order, and the one viewer whose life follows the stream the
-state offers. `ScreenViewer` is the seam to native code, and `ScreenNative` its
-JNI holder: a viewer is a number there, safe to use after it is closed.
+`ScreenController` (`source/screen/`) is what the interface calls. It delegates
+session ownership to `ScreenSessionRegistry` and keeps one `PcScreenSession` for each
+PC that grants its screen (backed by `ScreenProtocolClient`, `ScreenEndLedger`,
+`ScreenOfferBuilder`, `ScreenGrantPoller`, and `ScreenViewerSupervisor`): every read
+and write of that PC's state runs in order under its turn mutex, and the one viewer's
+life follows the stream the state offers. `ScreenViewer` is the seam to native code,
+and `ScreenNative` its JNI holder: a viewer is a number there, safe to use after it is
+closed.
 
 A viewer and the surface it draws on change from different threads, so `ViewerStage`
 owns both: every change to either goes through its one lock, in order. A surface that
@@ -1385,12 +1398,12 @@ to compile the hot paths to `status=speed-profile`.
 
 ### Deterministic enforcement gates
 
-Four permanent automated gates prevent Compose performance regressions
-without relying on flaky wall-clock thresholds:
+Permanent automated gates prevent architectural drift and Compose performance
+regressions without relying on flaky wall-clock thresholds:
 
 1. **`ComposePerformanceRulesTest`** (`app/src/test/.../architecture/`,
    included in `:app:checkArchitecture`): static token scanner over all
-   production Kotlin enforcing 8 rules — (1) no raw `collectAsState(`
+   production Kotlin enforcing 9 rules — (1) no raw `collectAsState(`
    (use `collectAsStateWithLifecycle`), (2) no `BoxWithConstraints` in
    `ui/kit/`, `ui/screens/`, or any `Lazy*`/`item`/`items`/`itemsIndexed`/
    `stickyHeader` block in `ui/`, (3) no unguarded `DropdownMenu(` in
@@ -1406,8 +1419,30 @@ without relying on flaky wall-clock thresholds:
    `useSustainedPerformance = true` (expression or block getter) /
    `setSustainedPerformance(true)` outside play overlays (and
    `BaseGamepadHostActivity` defaults `useSustainedPerformance` to
-   `false`), and (8) no `removeAllViews()` in `ui/diagnostics/`.
-2. **`BaselineProfileFreshnessTest`** (`app/src/test/.../architecture/`,
+   `false`), (8) Rule `N11`: no `removeAllViews()` anywhere in `ui/`,
+   and (9) Rule `N8`: no hidden-overlay `StateFlow` collections before an
+   early visibility `return`.
+2. **Layer purification, shape, and seam gates** (`app/src/test/.../architecture/`,
+   included in `:app:checkArchitecture`):
+   - `LayerPurificationRulesTest` (`N1`, `N2`, `N9`, `N10`): zero upward
+     imports or `android.*` / `R` leakage in `core/`, zero `android.*` /
+     `androidx.*` / `R` imports in `composer/` (Android actuators live in
+     `runtime/`), zero `source.*` / `repository.*` imports in `@Composable`
+     files, and zero hardcoded `Dispatchers.IO` / `Dispatchers.Default` /
+     `Dispatchers.Main` in production sources outside DI / tests.
+   - `PackageBoundaryRulesTest` (`N3`), `UiDisciplineRulesTest` (`N4`),
+     `SingletonRulesTest` (`N5`): prevent ViewModels/coordinators from
+     holding `Activity` references, forbid multiple modal `ComposeView`
+     roots per Activity, and keep `@Singleton` ownership scoped cleanly.
+   - `CodeShapeRulesTest` (`N6`, `N7`): zero non-`@Inject` `lateinit var`
+     across production sources, `<= 450` code-line cap outside the
+     shrinking legacy ratchet, and `<= 3` files per non-framework
+     extension-function receiver type.
+   - `UnitTestSeamRulesTest` (`N12`): forbids new or refactored unit tests
+     from constructing `mockk<ScreenController|ConnectionCoordinator|
+     SatelliteConnectionManager|MoonlightConnectionManager>(relaxed = true)`
+     outside the shrinking pre-Round-4 allowlist.
+3. **`BaselineProfileFreshnessTest`** (`app/src/test/.../architecture/`,
    included in `:app:checkArchitecture`): reflects over compiled bytecode
    to verify BOTH `app/src/main/generated/baselineProfiles/baseline-prof.txt`
    and `startup-prof.txt` — valid HRF `[HSP]+L` prefixes on every method
@@ -1419,7 +1454,7 @@ without relying on flaky wall-clock thresholds:
    `baselineProfile { filter { exclude("com.tinkernorth.dish.bench.**") } }`
    in `app/build.gradle.kts`), and zero `SetupInputActivity` cold-startup
    leaks.
-3. **`:app:verifyComposeMetrics`** (`VerifyComposeMetricsTask` in
+4. **`:app:verifyComposeMetrics`** (`VerifyComposeMetricsTask` in
    `app/build.gradle.kts`, run in CI and `scripts/ci-local.sh` with
    `-Pdish.composeMetrics=true -Pkotlin.incremental=false`): parses
    Compose compiler reports (`app-composables.csv`, `app-composables.txt`,
@@ -1430,7 +1465,7 @@ without relying on flaky wall-clock thresholds:
    non-stable parameters or Compose UI classes (`ui.kit`/`ui.screens`/
    `ui.theme`, `>= 80` class floor) outside the explicit DI/framework
    allowlist, and **literal 0** applier-inference diagnostics.
-4. **`ComposePerformanceBudgetTest`** (`app/src/androidTest/.../ui/`, run
+5. **`ComposePerformanceBudgetTest`** (`app/src/androidTest/.../ui/`, run
    in CI's `instrumented` job): deterministic integer recomposition-count
    and unmerged semantics-node assertions using `Composer.setTracer`
    proving 10-controller + 10-PC telemetry-tick isolation (`0`
@@ -1455,9 +1490,9 @@ without relying on flaky wall-clock thresholds:
   `.flowOn(computeDispatcher)` (`Dispatchers.Default`), avoiding
   `5 + N + M` independent timer coroutines and main-thread snapshot
   churn.
-- **Zero view-inflation storms**: `ui/diagnostics/` updates rows in place
-  with zero `removeAllViews()` calls (enforced by
-  `ComposePerformanceRulesTest` rule 8).
+- **Zero view-inflation storms**: `ui/` updates rows in place or renders
+  dynamic lists in Compose with zero `removeAllViews()` calls anywhere in
+  `ui/` (enforced by `ComposePerformanceRulesTest` rule 8 / `N11`).
 - **Boost-clock preservation**: `window.setSustainedPerformanceMode(true)`
   is allowed only on full-screen play overlays (`BaseInputOverlayActivity`,
   `GamepadOverlayActivity`, `TouchpadOverlayActivity`,
@@ -1501,21 +1536,29 @@ setup through `BaseInputOverlayActivity`.
   `PlayAutoBind.kt`, `PlayPillState.kt`): map `PcScreen` + `HostFeatureSet`
   + connection state to Home Play cards (`DishPlayCard` / `DishPlayTile` in
   `ui/kit/`), PC detail `Screen and sound` (`PcDetailScreenAndSoundSection`),
-  auto-binding with `Undo` (`PlaySessionCoordinator`), and Play pill states.
+  and Play pill states. Launch, multi-stream join, Wake-on-LAN, local
+  ending state, and modal sheets are split across `PlayLaunchCoordinator`,
+  `MultiStreamJoinCoordinator`, `WakeOnLanCoordinator`, `LocalEndingStore`,
+  and `PlaySheetsViewModel`.
 - **Play surface** (`ui/main/PlaySurfaceActivity.kt`,
-  `PlaySurfaceInputLayers.kt`, `PlaySurfacePillController.kt`): renders the
+  `PlaySurfaceViewModel.kt`, `PlaySurfaceOverlayHost.kt`,
+  `PlaySurfaceInputBridge.kt`, `PlaySurfaceCommandBarBinder.kt`): renders the
   PC's video on an aspect-fitted `SurfaceView` over `#000000`
-  (`dish_picture_ground`), requests the picture's frame rate when the
-  display matches it (else highest refresh rate), disables OLED dim over
-  picture while lapsing display-sleep hold after 10 minutes of a still
-  picture, switches zero-latency touch layers live without restarting video,
-  and stops the picture and its attached sound on Back or leaving Dish.
-- **Background PC sound** (`composer/SoundAloneCoordinator.kt`,
-  `SoundMediaSession.kt`, `SoundNotification.kt`, `ScreenSoundFocus.kt`,
-  `StreamingService.kt`): runs in `StreamingService` under
-  `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK` with its own channel
-  (`dish.sound`), separate notification (`SOUND_NOTIFICATION_ID`, never
-  altering the controllers' notification), platform `MediaSession`
+  (`dish_picture_ground`), keeps the three passive XML views
+  (`playTelemetryHud`, `playSummonHandle`, `playStatusBanner`) outside the
+  single modal `PlaySurfaceOverlayHost` (`ComposeView`) so gameplay stays at
+  0 Compose nodes and 0 overlay touch interception even when the Telemetry
+  HUD is visible, requests the picture's frame rate when the display matches
+  it (else highest refresh rate), disables OLED dim over picture while
+  lapsing display-sleep hold after 10 minutes of a still picture, switches
+  zero-latency touch layers live without restarting video, and stops the
+  picture and its attached sound on Back or leaving Dish.
+- **Background PC sound** (`runtime/SoundAloneCoordinator.kt`,
+  `runtime/SoundMediaSession.kt`, `runtime/SoundNotification.kt`,
+  `runtime/ScreenSoundFocus.kt`, `runtime/StreamingService.kt`): runs in
+  `StreamingService` under `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK` with its
+  own channel (`dish.sound`), separate notification (`SOUND_NOTIFICATION_ID`,
+  never altering the controllers' notification), platform `MediaSession`
   (`PC sound` / `Dish`), audio focus handling (transient local mute,
   permanent/noisy stop with `audio: "none"`), and `Leaving Dish`
   independence.

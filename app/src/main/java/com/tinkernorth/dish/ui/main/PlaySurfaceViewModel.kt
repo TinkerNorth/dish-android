@@ -40,6 +40,8 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
+import com.tinkernorth.dish.source.screen.isUserLocalSoundMuted
+import com.tinkernorth.dish.source.screen.viewerStatus
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import com.tinkernorth.dish.source.store.PlayControlModeStore
 import com.tinkernorth.dish.source.store.PlayTelemetryPreferenceStore

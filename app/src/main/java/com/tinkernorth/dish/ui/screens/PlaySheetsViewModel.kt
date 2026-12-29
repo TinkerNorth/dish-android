@@ -17,9 +17,9 @@ import com.tinkernorth.dish.composer.PlayDomainEvent
 import com.tinkernorth.dish.composer.PlayLaunchCoordinator
 import com.tinkernorth.dish.composer.PlayLaunchState
 import com.tinkernorth.dish.composer.TvTakeoverPrompt
+import com.tinkernorth.dish.composer.refreshRoster
 import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.PcScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +64,7 @@ class PlaySheetsViewModel
     ) : ViewModel() {
         private val selections = MutableStateFlow(PlaySheetSelections())
 
+        internal val launch: PlayLaunchCoordinator get() = launchCoordinator
         val events: Flow<PlayDomainEvent> get() = launchCoordinator.events
 
         val state: StateFlow<PlaySessionUiState> =
@@ -175,24 +176,6 @@ class PlaySheetsViewModel
             mode: CastOverlayMode,
         ) = launchCoordinator.setCastTvOverlay(connectionId, mode)
 
-        fun setStreamInputPolicy(
-            connectionId: String,
-            streamId: Long,
-            mode: InputControlMode,
-        ) = launchCoordinator.setStreamInputPolicy(connectionId, streamId, mode)
-
-        fun removeViewerStream(
-            connectionId: String,
-            streamId: Long,
-        ) = launchCoordinator.removeViewerStream(connectionId, streamId)
-
-        fun setRosterPanicMute(
-            connectionId: String,
-            muted: Boolean,
-        ) = launchCoordinator.setRosterPanicMute(connectionId, muted)
-
-        fun sleepPc(connectionId: String) = launchCoordinator.sleepPc(connectionId)
-
         fun wakePc(
             connectionId: String,
             macAddress: String,
@@ -212,23 +195,6 @@ class PlaySheetsViewModel
             refreshHz: Int = 60,
             hdr10: Boolean = false,
         ) = launchCoordinator.onStartNewScreen(connectionId, bindContext, width, height, refreshHz, hdr10)
-
-        fun joinWatchTogether() = launchCoordinator.joinWatchTogether()
-
-        fun joinCreateVirtualScreen(
-            width: Int,
-            height: Int,
-            refreshHz: Int,
-            hdr10: Boolean,
-        ) = launchCoordinator.joinCreateVirtualScreen(width, height, refreshHz, hdr10)
-
-        fun joinTakeOver() = launchCoordinator.joinTakeOver()
-
-        fun dismissMultiStreamJoin() = launchCoordinator.dismissMultiStreamJoin()
-
-        fun confirmTvTakeover() = launchCoordinator.confirmTvTakeover()
-
-        fun dismissTvTakeover() = launchCoordinator.dismissTvTakeover()
 
         fun undoAutoBind(token: PlayAutoBindUndoToken) = launchCoordinator.undoAutoBind(token)
 

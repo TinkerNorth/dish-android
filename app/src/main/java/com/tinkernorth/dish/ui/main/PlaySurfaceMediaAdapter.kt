@@ -23,6 +23,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.viewerStatus
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 
 /** Narrow window/surface host seam decoupling [PlaySurfaceMediaAdapter] from `PlaySurfaceActivity`. */

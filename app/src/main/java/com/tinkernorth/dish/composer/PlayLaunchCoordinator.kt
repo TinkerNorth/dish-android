@@ -6,7 +6,6 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.core.model.CastOverlayMode
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenResult
@@ -55,6 +54,10 @@ class PlayLaunchCoordinator internal constructor(
 
     private val _state = MutableStateFlow(PlayLaunchState())
     val state: StateFlow<PlayLaunchState> = _state.asStateFlow()
+
+    internal val multiStream: MultiStreamJoinCoordinator get() = multiStreamJoin
+    internal val screenControlPort: ScreenControlPort get() = screenControl
+    internal val coordinatorScope: CoroutineScope get() = scope
 
     val localEndingsFlow: StateFlow<Map<String, LocalPictureEnding>> get() = localEndings.localEndings
     val pendingMultiStreamJoin: StateFlow<MultiStreamJoinPrompt?> get() = multiStreamJoin.pendingJoin
@@ -145,33 +148,20 @@ class PlayLaunchCoordinator internal constructor(
         val pending = _state.value.pendingPlays
         if (pending.isEmpty()) return
         for ((connectionId, press) in pending) {
-            reconcileOnePendingPlay(
-                press = press,
-                linkState = linkStates[connectionId] ?: PlayCardLinkState.OFFLINE,
-                screen = screens[connectionId],
-                features = hostFeatures[connectionId],
-                bindContextFor = bindContextFor,
-            )
-        }
-    }
-
-    private fun reconcileOnePendingPlay(
-        press: PendingTilePlay,
-        linkState: PlayCardLinkState,
-        screen: PcScreen?,
-        features: HostFeatureSet?,
-        bindContextFor: (String) -> PlayAutoBindContext?,
-    ) {
-        val refused =
-            (screen?.grant?.asked == true && !screen.grant.granted) ||
-                (features != null && features.protocolVersion > 0 && !features.screen)
-        val failedConnection = linkState !in PENDING_WAIT_LINK_STATES
-        when {
-            failedConnection || refused -> clearPendingPlay(press.connectionId)
-            linkState == PlayCardLinkState.ONLINE && screen?.grant?.granted == true && screen.state != null -> {
-                clearPendingPlay(press.connectionId)
-                val ctx = bindContextFor(press.connectionId) ?: PlayAutoBindContext(press.pcName, emptyList(), 0, 0)
-                scope.launch { executePlay(press.connectionId, press.appId, ctx) }
+            when (
+                evaluatePendingPlayAction(
+                    linkState = linkStates[connectionId] ?: PlayCardLinkState.OFFLINE,
+                    screen = screens[connectionId],
+                    features = hostFeatures[connectionId],
+                )
+            ) {
+                PendingPlayResolution.CLEAR -> clearPendingPlay(press.connectionId)
+                PendingPlayResolution.LAUNCH -> {
+                    clearPendingPlay(press.connectionId)
+                    val ctx = bindContextFor(press.connectionId) ?: PlayAutoBindContext(press.pcName, emptyList(), 0, 0)
+                    scope.launch { executePlay(press.connectionId, press.appId, ctx) }
+                }
+                PendingPlayResolution.KEEP_WAITING -> Unit
             }
         }
     }
@@ -237,21 +227,6 @@ class PlayLaunchCoordinator internal constructor(
         val prompt = multiStreamJoin.consumeTakeoverPrompt() ?: return
         scope.launch { executePlay(prompt.connectionId, prompt.appId, prompt.bindContext, confirmedTakeover = true) }
     }
-
-    fun dismissTvTakeover() = multiStreamJoin.dismissTakeover()
-
-    fun joinWatchTogether() = multiStreamJoin.joinWatchTogether()
-
-    fun joinCreateVirtualScreen(
-        width: Int,
-        height: Int,
-        refreshHz: Int,
-        hdr10: Boolean,
-    ) = multiStreamJoin.joinCreateVirtualScreen(width, height, refreshHz, hdr10)
-
-    fun joinTakeOver() = multiStreamJoin.joinTakeOver()
-
-    fun dismissMultiStreamJoin() = multiStreamJoin.dismissJoin()
 
     fun onShowOnCast(
         connectionId: String,
@@ -336,36 +311,6 @@ class PlayLaunchCoordinator internal constructor(
         scope.launch { screenControl.setCastOverlay(connectionId, mode) }
     }
 
-    fun refreshRoster(connectionId: String) {
-        scope.launch { screenControl.refreshRoster(connectionId) }
-    }
-
-    fun setStreamInputPolicy(
-        connectionId: String,
-        streamId: Long,
-        mode: InputControlMode,
-    ) {
-        scope.launch { screenControl.setStreamInputPolicy(connectionId, streamId, mode) }
-    }
-
-    fun removeViewerStream(
-        connectionId: String,
-        streamId: Long,
-    ) {
-        scope.launch { screenControl.removeViewerStream(connectionId, streamId) }
-    }
-
-    fun setRosterPanicMute(
-        connectionId: String,
-        muted: Boolean,
-    ) {
-        scope.launch { screenControl.setRosterPanicMute(connectionId, muted) }
-    }
-
-    fun sleepPc(connectionId: String) {
-        scope.launch { screenControl.putHostToSleep(connectionId) }
-    }
-
     fun wakePc(
         connectionId: String,
         macAddress: String,
@@ -403,7 +348,18 @@ class PlayLaunchCoordinator internal constructor(
         confirmedTakeover: Boolean = false,
     ) {
         val before = screenControl.screenOf(connectionId)
-        if (maybePromptMultiStreamOrTakeover(connectionId, appId, bindContext, before, confirmedTakeover)) return
+        if (promptMultiStreamOrTakeoverIfNeeded(
+                multiStreamJoin = multiStreamJoin,
+                isTelevision = isTelevision,
+                connectionId = connectionId,
+                appId = appId,
+                bindContext = bindContext,
+                before = before,
+                confirmedTakeover = confirmedTakeover,
+            )
+        ) {
+            return
+        }
         val willLandHere =
             isTelevision ||
                 willPlayLandOnThisDevice(video = before?.state?.video, viewingPictureHere = before?.viewing?.picture != null)
@@ -421,31 +377,6 @@ class PlayLaunchCoordinator internal constructor(
             ScreenResult.NO_VIEWER,
             -> if (willLandHere) recordLocalEnding(connectionId, EndReason.VIEWER_FAILED, app = appId)
             else -> Unit
-        }
-    }
-
-    private fun maybePromptMultiStreamOrTakeover(
-        connectionId: String,
-        appId: String,
-        bindContext: PlayAutoBindContext,
-        before: PcScreen?,
-        confirmedTakeover: Boolean,
-    ): Boolean {
-        val stateBefore = before?.state
-        val notViewingHere = before?.viewing?.picture == null
-        if (confirmedTakeover || stateBefore == null || !notViewingHere) return false
-        val multi = stateBefore.multiStream
-        val live = resolvePcLiveSession(stateBefore, viewingHere = false)
-        return when {
-            multi?.supported == true && live.effectiveStreamCount > 0 -> {
-                multiStreamJoin.showJoinPrompt(connectionId, appId, bindContext, stateBefore, multi, live.effectiveStreamCount)
-                true
-            }
-            isTelevision && (stateBefore.video == ScreenPlace.AnotherDevice || stateBefore.video is ScreenPlace.Cast) -> {
-                multiStreamJoin.showTakeoverPrompt(connectionId, appId, bindContext, stateBefore.video)
-                true
-            }
-            else -> false
         }
     }
 
@@ -483,8 +414,59 @@ class PlayLaunchCoordinator internal constructor(
 
     private companion object {
         const val EVENT_BUFFER = 8
-        val PENDING_WAIT_LINK_STATES =
-            setOf(PlayCardLinkState.ONLINE, PlayCardLinkState.NOT_CONNECTED, PlayCardLinkState.CONNECTING)
+    }
+}
+
+private enum class PendingPlayResolution {
+    CLEAR,
+    LAUNCH,
+    KEEP_WAITING,
+}
+
+private val PENDING_WAIT_LINK_STATES =
+    setOf(PlayCardLinkState.ONLINE, PlayCardLinkState.NOT_CONNECTED, PlayCardLinkState.CONNECTING)
+
+private fun evaluatePendingPlayAction(
+    linkState: PlayCardLinkState,
+    screen: PcScreen?,
+    features: HostFeatureSet?,
+): PendingPlayResolution {
+    val refused =
+        (screen?.grant?.asked == true && !screen.grant.granted) ||
+            (features != null && features.protocolVersion > 0 && !features.screen)
+    val failedConnection = linkState !in PENDING_WAIT_LINK_STATES
+    return when {
+        failedConnection || refused -> PendingPlayResolution.CLEAR
+        linkState == PlayCardLinkState.ONLINE && screen?.grant?.granted == true && screen.state != null ->
+            PendingPlayResolution.LAUNCH
+        else -> PendingPlayResolution.KEEP_WAITING
+    }
+}
+
+private fun promptMultiStreamOrTakeoverIfNeeded(
+    multiStreamJoin: MultiStreamJoinCoordinator,
+    isTelevision: Boolean,
+    connectionId: String,
+    appId: String,
+    bindContext: PlayAutoBindContext,
+    before: PcScreen?,
+    confirmedTakeover: Boolean,
+): Boolean {
+    val stateBefore = before?.state
+    val notViewingHere = before?.viewing?.picture == null
+    if (confirmedTakeover || stateBefore == null || !notViewingHere) return false
+    val multi = stateBefore.multiStream
+    val live = resolvePcLiveSession(stateBefore, viewingHere = false)
+    return when {
+        multi?.supported == true && live.effectiveStreamCount > 0 -> {
+            multiStreamJoin.showJoinPrompt(connectionId, appId, bindContext, stateBefore, multi, live.effectiveStreamCount)
+            true
+        }
+        isTelevision && (stateBefore.video == ScreenPlace.AnotherDevice || stateBefore.video is ScreenPlace.Cast) -> {
+            multiStreamJoin.showTakeoverPrompt(connectionId, appId, bindContext, stateBefore.video)
+            true
+        }
+        else -> false
     }
 }
 

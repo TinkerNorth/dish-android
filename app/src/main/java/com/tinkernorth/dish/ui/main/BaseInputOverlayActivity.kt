@@ -3,7 +3,6 @@
 package com.tinkernorth.dish.ui.main
 
 import android.content.pm.ActivityInfo
-import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -35,7 +34,6 @@ import com.tinkernorth.dish.ui.common.installFoldAwareContent
 import com.tinkernorth.dish.ui.common.installImmersiveFrame
 import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -47,7 +45,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.Locale
 import javax.inject.Inject
 
 abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
@@ -160,17 +157,25 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         }
     }
 
-    private var guardCloseJob: Job? = null
-    private var linkGuard: OverlayLinkGuardBinding? = null
-
     private fun installLinkGuard() {
         val guardRoot = rootView().findViewById<View>(R.id.linkGuard) ?: return
-        linkGuard = OverlayLinkGuardBinding.bind(guardRoot)
+        val binder =
+            OverlayLinkGuardBinder(
+                context = this,
+                scope = lifecycleScope,
+                binding = OverlayLinkGuardBinding.bind(guardRoot),
+                reconnectAction = ::reconnectGuardedConnection,
+                closeAction = ::finish,
+            )
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                linkGuardUi().collectLatest(::renderGuardAfterGrace)
+                linkGuardUi().collectLatest(binder::renderAfterGrace)
             }
         }
+    }
+
+    private fun reconnectGuardedConnection() {
+        hub.reconnectForThePerson(connectionId)
     }
 
     private fun linkGuardUi(): Flow<OverlayGuardUi> =
@@ -182,87 +187,6 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         ) { summary, bound, device, network ->
             overlayGuardFor(summary, bound, connectionId, device, network, requiresBoundSlot = requiresBoundSlot)
         }.distinctUntilChanged()
-
-    private suspend fun renderGuardAfterGrace(ui: OverlayGuardUi) {
-        val guard = linkGuard ?: return
-        if (guardWaitsOutBlip(ui.kind)) delay(LINK_GUARD_GRACE_MS)
-        renderLinkGuard(guard, ui)
-    }
-
-    private fun renderLinkGuard(
-        g: OverlayLinkGuardBinding,
-        ui: OverlayGuardUi,
-    ) {
-        if (!ui.autoClose) {
-            guardCloseJob?.cancel()
-            guardCloseJob = null
-        }
-        g.root.visibility = if (ui.kind == GuardKind.NONE) View.GONE else View.VISIBLE
-        if (ui.kind == GuardKind.NONE) return
-        paintGuardHeader(g, ui)
-        paintGuardActions(g, ui)
-        g.pbGuardSpinner.visibility = if (ui.kind == GuardKind.RECONNECTING) View.VISIBLE else View.GONE
-        val graceSec = ui.countdownSec
-        if (graceSec != null) {
-            g.guardCountdownRow.visibility = View.VISIBLE
-            g.tvGuardCountdown.text = String.format(Locale.getDefault(), "%d", graceSec)
-        } else if (!ui.autoClose) {
-            g.guardCountdownRow.visibility = View.GONE
-        }
-        if (ui.autoClose && guardCloseJob == null) {
-            guardCloseJob = lifecycleScope.launch { countDownAndClose(g) }
-        }
-    }
-
-    // Terminal states close the overlay themselves, after a countdown the user can read.
-    private suspend fun countDownAndClose(g: OverlayLinkGuardBinding) {
-        var left = GUARD_AUTO_CLOSE_SEC
-        g.guardCountdownRow.visibility = View.VISIBLE
-        while (left > 0) {
-            g.tvGuardCountdown.text = String.format(Locale.getDefault(), "%d", left)
-            delay(GUARD_TICK_MS)
-            left--
-        }
-        finish()
-    }
-
-    private fun paintGuardHeader(
-        g: OverlayLinkGuardBinding,
-        ui: OverlayGuardUi,
-    ) {
-        val copy = guardCopy(ui)
-        g.ivGuardIcon.setImageResource(copy.iconRes)
-        g.ivGuardIcon.imageTintList = ColorStateList.valueOf(getColor(copy.colorRes))
-        g.tvGuardTitle.setText(copy.titleRes)
-        g.tvGuardDetail.text = guardDetailText(copy)
-    }
-
-    private fun guardDetailText(copy: GuardCopy): String {
-        val arg = copy.detailArg ?: return getString(copy.detailRes)
-        return getString(copy.detailRes, arg)
-    }
-
-    private fun paintGuardActions(
-        g: OverlayLinkGuardBinding,
-        ui: OverlayGuardUi,
-    ) {
-        if (ui.showReconnect) {
-            g.btnGuardPrimary.visibility = View.VISIBLE
-            g.btnGuardPrimary.setIconResource(R.drawable.ic_refresh)
-            g.btnGuardPrimary.setText(R.string.binding_edge_action_reconnect)
-            g.btnGuardPrimary.setOnClickListener { hub.reconnectForThePerson(connectionId) }
-        } else if (ui.autoClose) {
-            g.btnGuardPrimary.visibility = View.VISIBLE
-            g.btnGuardPrimary.setIconResource(R.drawable.ic_link_off)
-            g.btnGuardPrimary.setText(R.string.action_close)
-            g.btnGuardPrimary.setOnClickListener { finish() }
-        } else {
-            g.btnGuardPrimary.visibility = View.GONE
-        }
-        g.btnGuardSecondary.visibility = if (ui.autoClose) View.GONE else View.VISIBLE
-        g.btnGuardSecondary.setText(R.string.action_close)
-        g.btnGuardSecondary.setOnClickListener { finish() }
-    }
 
     private suspend fun runResendLoop() {
         var nextTickNs = System.nanoTime() + resendIntervalNs
@@ -324,28 +248,10 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
                         hasMotion = motionOn != null,
                         motionOn = on,
                     )
-                }.distinctUntilChanged().map(::formatRateReadout).collect { apply(it) }
+                }.distinctUntilChanged().map { formatOverlayRateReadout(this@BaseInputOverlayActivity, it) }.collect { apply(it) }
             }
         }
     }
-
-    private fun formatRateReadout(readout: RateReadout): String {
-        val touchPart = getString(R.string.overlay_rate_touch, rateValueText(readout.touch))
-        val motion = readout.motion ?: return touchPart
-        return getString(
-            R.string.binding_func_value,
-            touchPart,
-            getString(R.string.overlay_rate_motion, rateValueText(motion)),
-        )
-    }
-
-    private fun rateValueText(reading: RateReading): String =
-        when (reading) {
-            RateReading.Off -> getString(R.string.binding_state_off)
-            RateReading.Pending -> getString(R.string.binding_rate_pending)
-            is RateReading.LiveHz -> getString(R.string.binding_rate_hz, reading.hz)
-            is RateReading.PeakHz -> getString(R.string.binding_rate_hz_peak, reading.hz)
-        }
 
     protected fun currentRotation(): Int = ContextCompat.getDisplayOrDefault(this).rotation
 
@@ -394,7 +300,6 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         const val LINK_GUARD_GRACE_MS = 1500L
         const val DOUBLE_BACK_WINDOW_MS = 1500L
         const val GUARD_AUTO_CLOSE_SEC = 8
-        private const val GUARD_TICK_MS = 1000L
     }
 }
 

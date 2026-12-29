@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.main
 
+import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayControlsChromeEvent
 import com.tinkernorth.dish.composer.PlayHudLabels
 import com.tinkernorth.dish.composer.PlayOverlayAction
@@ -16,7 +17,10 @@ import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerPhase
 import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.repository.mapBackedPrefs
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.PcScreenStore
+import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.ScreenSessionRegistry
 import com.tinkernorth.dish.source.store.GlobalStreamSettingsStore
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import com.tinkernorth.dish.source.store.PerGameStreamSettingsStore
@@ -74,16 +78,29 @@ class PlaySurfaceViewModelTest {
                 deviceSource = deviceSource,
             )
         val screenStore = PcScreenStore()
+        val registry =
+            mockk<ScreenSessionRegistry> {
+                every { sessionOf(any()) } returns null
+            }
         val screenController =
-            mockk<com.tinkernorth.dish.source.screen.ScreenController>(relaxed = true) {
+            mockk<ScreenController>(relaxUnitFun = true) {
                 every { screens } returns screenStore
-                every { isUserLocalSoundMuted(any()) } returns false
+                every { this@mockk.registry } returns registry
+            }
+        val moonlight =
+            mockk<MoonlightConnectionManager>(relaxUnitFun = true) {
+                every { this@mockk.get(any()) } returns null
+                every { rememberedHost(any()) } returns null
+            }
+        val hub =
+            mockk<ConnectionCoordinator>(relaxUnitFun = true) {
+                every { bindings } returns MutableStateFlow(emptyMap())
             }
         val deps =
             PlaySurfaceViewModelDeps(
                 screenController = screenController,
-                moonlight = mockk(relaxed = true),
-                hub = mockk(relaxed = true),
+                moonlight = moonlight,
+                hub = hub,
                 streamSettings = streamSettings,
                 deviceSource = deviceSource,
                 hostFeaturesStore = SatelliteHostFeaturesStore(),

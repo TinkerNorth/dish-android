@@ -32,7 +32,7 @@ import java.util.Locale
 class PadArrangeActivity : BaseGamepadHostActivity() {
     private val viewModel: PadArrangeViewModel by viewModels()
 
-    private lateinit var binding: ActivityPadArrangeBinding
+    private var binding: ActivityPadArrangeBinding? = null
     private var cachedPercentLocale: Locale? = null
     private var cachedPercentFormat: NumberFormat? = null
     private var activeDialog: AlertDialog? = null
@@ -46,15 +46,16 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
         super.onCreate(savedInstanceState)
         // D-73: arranger follows the same upright + landscape orientation support as play surfaces.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-        binding = ActivityPadArrangeBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        val views = ActivityPadArrangeBinding.inflate(layoutInflater)
+        binding = views
+        setContentView(views.root)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        installGamepadHost(binding.root)
-        installImmersiveFrame(binding.root)
-        installFoldAwareContent(binding.root)
-        setupDishToolbar(binding.arrangeToolbar)
-        binding.arrangeToolbar.setTitle(R.string.pad_arrange_title)
-        bindPad(binding.gamepadTouchView)
+        installGamepadHost(views.root)
+        installImmersiveFrame(views.root)
+        installFoldAwareContent(views.root)
+        setupDishToolbar(views.arrangeToolbar)
+        views.arrangeToolbar.setTitle(R.string.pad_arrange_title)
+        bindPad(views.gamepadTouchView)
         observeWhileStarted(viewModel.uiState, ::render)
         observeWhileStarted(viewModel.uiState.map { it.actions }.distinctUntilChanged()) { invalidateOptionsMenu() }
     }
@@ -69,11 +70,12 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
     }
 
     private fun render(state: PadArrangeUiState) {
-        val pad = binding.gamepadTouchView
+        val views = binding ?: return
+        val pad = views.gamepadTouchView
         pad.skin = state.skin
         pad.arrangement = state.arrangement
         pad.selected = state.selection?.control
-        binding.arrangeToolbar.subtitle = subtitleText(state.subtitle)
+        views.arrangeToolbar.subtitle = subtitleText(state.subtitle)
     }
 
     private fun subtitleText(subtitle: PadArrangeSubtitle): String =
@@ -151,6 +153,7 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
     override fun onDestroy() {
         activeDialog?.dismiss()
         activeDialog = null
+        binding = null
         super.onDestroy()
     }
 

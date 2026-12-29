@@ -218,7 +218,8 @@ internal class ActivityPipWindowHost(
                 .Builder()
                 .setAspectRatio(Rational(TILE_WIDTH, TILE_HEIGHT))
                 .setActions(shown.actions.map(::remoteActionFor))
-        theScreenInFront()?.let(builder::setSourceRectHint)
+        val screen = theScreenInFront()
+        if (screen != null) builder.setSourceRectHint(screen)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(shown.floatsOnLeave)
             builder.setSeamlessResizeEnabled(false)

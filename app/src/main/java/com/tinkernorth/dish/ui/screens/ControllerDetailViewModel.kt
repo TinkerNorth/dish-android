@@ -27,12 +27,8 @@ import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.store.ButtonRemapStore
 import com.tinkernorth.dish.source.store.ControllerDeadzoneStore
 import com.tinkernorth.dish.source.store.LastPadSkinStore
-import com.tinkernorth.dish.source.store.LightBarEnabledStore
-import com.tinkernorth.dish.source.store.MicEnabledStore
-import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.PadSkinPreferenceStore
 import com.tinkernorth.dish.source.store.PadTitleBarStore
-import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.store.SpeakerEnabledStore
 import com.tinkernorth.dish.source.system.MicPermissionGate
@@ -124,51 +120,6 @@ class ControllerDetailViewModel
             get() = onScreenPad?.titleBar?.state ?: fallbackTitleBarState
         val micPermissionGranted: StateFlow<Boolean> get() = micPermission.state
         val devices: StateFlow<Map<Int, PhysicalGamepadRegistry.Device>> get() = pads.registry.devices
-
-        /** Current motion toggle value for [slotId] (with store default). */
-        fun currentMotionFor(slotId: String): Boolean = toggles.motion.state.value[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED
-
-        /** Current rumble toggle value for [slotId] (with store default). */
-        fun currentRumbleFor(slotId: String): Boolean = toggles.rumble.state.value[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED
-
-        /** Current light-bar toggle value for [slotId] (with store default). */
-        fun currentLightBarFor(slotId: String): Boolean = toggles.lightBar.state.value[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED
-
-        /** Current mic toggle value for [slotId] (with store default). */
-        fun currentMicFor(slotId: String): Boolean = toggles.mic.state.value[slotId] ?: MicEnabledStore.DEFAULT_ENABLED
-
-        /** Current speaker toggle value for [slotId] (with store default). */
-        fun currentSpeakerFor(slotId: String): Boolean = toggles.speaker.state.value[slotId] ?: SpeakerEnabledStore.DEFAULT_ENABLED
-
-        /** Slot-scoped deadzone projection so detail leaves ignore edits to other slots. */
-        fun deadzoneFor(slotId: String): Flow<StickDeadzones> =
-            deadzones.state
-                .map { it[slotId] ?: StickDeadzones() }
-                .distinctUntilChanged()
-
-        /** Slot-scoped motion toggle projection. */
-        fun motionFor(slotId: String): Flow<Boolean> =
-            toggles.motion.state
-                .map { it[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
-
-        /** Slot-scoped rumble toggle projection. */
-        fun rumbleFor(slotId: String): Flow<Boolean> =
-            toggles.rumble.state
-                .map { it[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
-
-        /** Slot-scoped per-controller light bar follow-game projection. */
-        fun lightBarFor(slotId: String): Flow<Boolean> =
-            toggles.lightBar.state
-                .map { it[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
-
-        /** Slot-scoped microphone toggle projection. */
-        fun micFor(slotId: String): Flow<Boolean> =
-            toggles.mic.state
-                .map { it[slotId] ?: MicEnabledStore.DEFAULT_ENABLED }
-                .distinctUntilChanged()
 
         /** Slot-scoped speaker toggle projection. */
         fun speakerFor(slotId: String): Flow<Boolean> =

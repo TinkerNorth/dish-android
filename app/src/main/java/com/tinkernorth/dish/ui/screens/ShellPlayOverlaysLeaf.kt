@@ -183,7 +183,7 @@ private fun HomePlayDestinationSheetLeaf(
     var pollState by remember(connectionId) { mutableStateOf(HomeCastPollState(searching = true)) }
     LaunchedEffect(connectionId, screenController) {
         pollState = HomeCastPollState(searching = true)
-        screenController.castTargets(connectionId).collect { answer -> pollState = reduceHomeCastPoll(pollState, answer) }
+        castTargetsFlowFor(sources, connectionId)?.collect { answer -> pollState = reduceHomeCastPoll(pollState, answer) }
     }
     val screen = screens[connectionId]
     val video = screen?.state?.video

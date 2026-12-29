@@ -16,44 +16,30 @@ import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.Menu
 import android.view.MotionEvent
-import android.view.View
-import android.view.ViewTreeObserver
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.ActivityCompat
-import androidx.core.graphics.Insets
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.google.androidgamesdk.GameActivity
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.PlayAutoBindUndoToken
-import com.tinkernorth.dish.composer.PlayLayer
-import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.ActivityMainBinding
-import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
-import com.tinkernorth.dish.source.connection.ConnectionError
+import com.tinkernorth.dish.source.screen.refreshAllConnected
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.requestPinPcShortcut
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.FoldAwareSession
-import com.tinkernorth.dish.ui.common.NotificationsAsk
-import com.tinkernorth.dish.ui.common.StreamTileController
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
 import com.tinkernorth.dish.ui.common.attachGamepadHost
 import com.tinkernorth.dish.ui.common.dropReplayedFloatRequest
 import com.tinkernorth.dish.ui.common.enableDishEdgeToEdge
-import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.shouldPreserveWindowFedPadsOnFocusLoss
 import com.tinkernorth.dish.ui.common.takeFloatRequest
@@ -61,33 +47,21 @@ import com.tinkernorth.dish.ui.connections.BluetoothHostPairingFlow
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.kit.ShellModalRegistry
-import com.tinkernorth.dish.ui.screens.AppLibraryEvent
 import com.tinkernorth.dish.ui.screens.AppLibraryViewModel
-import com.tinkernorth.dish.ui.screens.ContextShellPlatformBridge
 import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.MainShellActivityHooks
-import com.tinkernorth.dish.ui.screens.MainShellChromeDeps
-import com.tinkernorth.dish.ui.screens.MainShellComposeRoot
-import com.tinkernorth.dish.ui.screens.MainShellComposeSources
-import com.tinkernorth.dish.ui.screens.MainShellFeedDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellSessionViewModels
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
 import com.tinkernorth.dish.ui.screens.PlaySheetsViewModel
 import com.tinkernorth.dish.ui.screens.SatellitePairingViewModel
-import com.tinkernorth.dish.ui.screens.ShellCommandDispatcher
-import com.tinkernorth.dish.ui.screens.ShellHostServices
-import com.tinkernorth.dish.ui.screens.ShellIntent
-import com.tinkernorth.dish.ui.screens.ShellScreenServices
 import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
 import com.tinkernorth.dish.ui.screens.buildDishKeyboardShortcutGroups
 import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -240,7 +214,7 @@ class MainActivity :
             ShellSessionAction.ToggleMicMute -> eventDeps.micIndicator.toggleAll()
             ShellSessionAction.RequestAddQsTile -> requestAddDishQuickSettingsTile(this)
             is ShellSessionAction.PinPcShortcut -> requestPinPcShortcut(this, action.connectionId, action.label, action.kind)
-            is ShellSessionAction.ShowNotice -> showSnackbarMessage(getString(action.messageRes))
+            is ShellSessionAction.ShowNotice -> showMainSnackbarMessage(this, snackbarHostState, getString(action.messageRes))
             is ShellSessionAction.OpenExternalUrl -> openExternalLink(action.url, eventDeps.notifications, title = action.title)
         }
     }
@@ -323,19 +297,8 @@ class MainActivity :
     }
 
     private fun installDashboard(isRecreated: Boolean) {
-        val foldAwareSession = FoldAwareSession(this, this)
-        val notificationsAsk = chromeDeps.notificationsAsks.register(this)
-        val btPairingFlow =
-            BluetoothHostPairingFlow(
-                activity = this,
-                btPermissionState = chromeDeps.btPermissionState,
-                onPermissionUpdated = btPairingViewModel::onPermissionResult,
-                onDiscoverableUpdated = btPairingViewModel::onDiscoverableResult,
-            )
         val binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        // Override GameActivity.onSetUpWindow()'s 16-bit RGB_565 default with 32-bit opaque RGBX_8888
-        // (full 8-bit RGB fidelity while letting SurfaceFlinger skip wallpaper alpha-blending).
         window.setFormat(PixelFormat.RGBX_8888)
         val gp = chromeDeps.gamepad
         val gamepadHost =
@@ -358,196 +321,49 @@ class MainActivity :
         enableDishEdgeToEdge()
         ViewCompat.setOnApplyWindowInsetsListener(binding.lowPowerChipContainer, ::padMainCountdownOverlay)
         applyDishActivityTransitions()
-        val shellRuntime = createShellRuntime()
+        val request = buildAssemblyRequest()
+        val shellRuntime = createMainShellRuntime(request)
         val runtime =
             MainDashboardRuntime(
                 binding = binding,
                 gamepadHost = gamepadHost,
                 streamTile = streamTile,
-                notificationsAsk = notificationsAsk,
+                notificationsAsk = chromeDeps.notificationsAsks.register(this),
                 shell = shellRuntime,
-                btPairingFlow = btPairingFlow,
-                foldAwareSession = foldAwareSession,
+                btPairingFlow =
+                    BluetoothHostPairingFlow(
+                        activity = this,
+                        btPermissionState = chromeDeps.btPermissionState,
+                        onPermissionUpdated = btPairingViewModel::onPermissionResult,
+                        onDiscoverableUpdated = btPairingViewModel::onDiscoverableResult,
+                    ),
+                foldAwareSession = FoldAwareSession(this, this),
             )
         dashboard = runtime
-        installComposeShell(runtime)
-        observeActivityStreams(runtime)
+        wireMainDashboardShell(runtime, request)
         takeDishDeepLink(intent = intent, isRecreated = isRecreated)?.let(shellRuntime.dispatcher::queuePendingDeepLink)
         splashHandler.postDelayed(releaseSplashHold, SPLASH_HOLD_MAX_MS)
     }
 
-    private fun createShellRuntime(): MainShellRuntime {
-        val hostServices =
-            ShellHostServices(
-                satellite = eventDeps.satellite,
-                moonlight = eventDeps.moonlight,
-                btRegistry = eventDeps.btRegistry,
-                hub = eventDeps.hub,
-                notifications = eventDeps.notifications,
-                nav = nav,
-                isTelevision = startupDeps.tvFormFactor.isTelevision,
-                localNetworkNeedsPermission = startupDeps.foregroundDiscovery.localNetworkNeedsPermission,
-            )
-        val screenServices =
-            ShellScreenServices(
-                screenController = startupDeps.screenController,
-                streamSettings = chromeDeps.streamSources.streamSettings,
-                viewerDeviceSource = startupDeps.viewerDeviceSource,
-            )
-        val dispatcher =
-            ShellCommandDispatcher(
-                viewModels = shellViewModels,
-                sessionVms = sessionViewModels,
-                hostServices = hostServices,
-                hooks = this,
-                platform = ContextShellPlatformBridge(this),
-                screenServices = screenServices,
-            )
-        return MainShellRuntime(dispatcher, hostServices, screenServices, createEventRouter(dispatcher))
-    }
-
-    private fun createEventRouter(dispatcher: ShellCommandDispatcher): MainActivityEventRouter =
-        MainActivityEventRouter(
-            copy = ContextMainEventCopy(this),
-            notifications = eventDeps.notifications,
-            sink =
-                MainActivityFeedbackSink(
-                    showSnackbarFn = ::showSnackbarMessage,
-                    showUndoFn = ::showAutoBindUndoSnackbar,
-                    openSettingsFn = ::openAppSettings,
-                    nav = nav,
-                    pairing = pairingViewModel,
-                    dispatcher = dispatcher,
+    private fun buildAssemblyRequest(): MainShellAssemblyRequest =
+        MainShellAssemblyRequest(
+            context = this,
+            owner = this,
+            deps = MainActivityInjectedDeps(startup = startupDeps, chrome = chromeDeps, events = eventDeps),
+            shellViewModels = shellViewModels,
+            sessionViewModels = sessionViewModels,
+            nav = nav,
+            snackbarHostState = snackbarHostState,
+            shellModalRegistry = shellModalRegistry,
+            callbacks =
+                MainActivityShellCallbacks(
+                    hooks = this,
+                    openAppSettings = ::openAppSettings,
+                    onFirstComposeFrame = ::onFirstComposeFrame,
+                    isShellStarted = ::shellStarted,
+                    onRequestMicPermission = ::requestMicPermission,
                 ),
-            isTelevision = startupDeps.tvFormFactor.isTelevision,
-            currentBindings = eventDeps.hub.bindings::value,
-            acknowledgeBackgroundStop = eventDeps.backgroundPlayLedger::acknowledge,
-            acknowledgeAwayNumbers = eventDeps.awayMeter::acknowledge,
-            dismissBindingApplyResult = bindingViewModel::dismissApplyResult,
         )
-
-    private fun installComposeShell(runtime: MainDashboardRuntime) {
-        val sources =
-            MainShellComposeSources(
-                viewModels = shellViewModels,
-                sessionVms = sessionViewModels,
-                dispatcher = runtime.shell.dispatcher,
-                hostServices = runtime.shell.hostServices,
-                screenServices = runtime.shell.screenServices,
-                feeds =
-                    MainShellFeedDeps(
-                        play = chromeDeps.gamepad.play,
-                        micIndicator = eventDeps.micIndicator,
-                        foregroundDiscovery = startupDeps.foregroundDiscovery,
-                        blockerFeed = chromeDeps.blockerFeed,
-                        hostFeatures = chromeDeps.hostFeatures,
-                        updateNotices = eventDeps.updateNotices,
-                    ),
-                chrome =
-                    MainShellChromeDeps(
-                        snackbarHostState = snackbarHostState,
-                        gamepadHost = runtime.gamepadHost,
-                        modalRegistry = shellModalRegistry,
-                    ),
-            )
-        val streamDeps = chromeDeps.streamSources.toStreamDeps()
-        runtime.binding.composeMainShell.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        runtime.binding.composeMainShell.setContent {
-            MainShellComposeRoot(
-                sources = sources,
-                onFirstStateRendered = ::onFirstComposeFrame,
-                posture = runtime.foldAwareSession.posture,
-                streamDeps = streamDeps,
-            )
-        }
-    }
-
-    private fun observeActivityStreams(runtime: MainDashboardRuntime) {
-        val policy = startupDeps.tvFormFactor.policy
-        val router = runtime.shell.eventRouter
-        if (policy.supportsOledDim) {
-            observeWhileStarted(chromeDeps.gamepad.dimTimeoutStore.state, runtime.gamepadHost::setDimTimeout)
-        }
-        if (policy.startsBackgroundService) {
-            observeWhileStarted(eventDeps.backgroundPlayLedger.state, router::handleBackgroundStop)
-            observeWhileStarted(eventDeps.awayMeter.state, router::handleTimeAway)
-        }
-        observeWhileStarted(
-            shellNavViewModel.state.map { it.place == DishPlace.CONNECTIONS }.distinctUntilChanged(),
-            ::onConnectionsTabChanged,
-        )
-        if (policy.supportsBluetoothHosts) {
-            observeWhileStarted(eventDeps.btRegistry.errors, router::handleBtRegistryError)
-        }
-        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect(router::handleMainEvent) } }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { eventDeps.satellite.events.collect(router::handleSatelliteEvent) }
-        }
-        if (policy.supportsMoonlight) {
-            lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) { eventDeps.moonlight.events.collect(router::handleMoonlightEvent) }
-            }
-        }
-        if (policy.forwardsControllers) {
-            lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.applyState.collect(router::handleBindingApplyState) }
-            }
-            lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.micPermissionRequests.collect { requestMicPermission() } }
-            }
-        }
-        if (policy.supportsBluetoothHosts) {
-            lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(runtime.btPairingFlow::handleEvent) }
-            }
-        }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { playSheetsViewModel.events.collect(router::handlePlayDomainEvent) }
-        }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { appLibraryViewModel.events.collect(::handleAppLibraryEvent) }
-        }
-        if (policy.supportsSoundAlone) {
-            lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    startupDeps.screenController.screens.state
-                        .collect(playSheetsViewModel::flushSoundEndedMessagesWhileInView)
-                }
-            }
-        }
-    }
-
-    private fun handleAppLibraryEvent(event: AppLibraryEvent) {
-        if (event is AppLibraryEvent.OpenPlaySurface) {
-            nav.toPlaySurface(connectionId = event.connectionId, initialLayer = event.initialLayer)
-        }
-    }
-
-    internal fun showSnackbarMessage(message: String) {
-        lifecycleScope.launch {
-            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
-        }
-    }
-
-    internal fun showAutoBindUndoSnackbar(token: PlayAutoBindUndoToken) {
-        val count = token.boundSlots.size
-        if (count == 0) return
-        val message =
-            if (count == 1) {
-                getString(R.string.dish_s_bound_to_s, token.boundSlots.first().name, token.pcName)
-            } else {
-                resources.getQuantityString(R.plurals.dish_n_controllers_bound_to_s, count, count, token.pcName)
-            }
-        lifecycleScope.launch {
-            val result =
-                snackbarHostState.showSnackbar(
-                    message = message,
-                    actionLabel = getString(R.string.dish_undo),
-                    duration = SnackbarDuration.Short,
-                )
-            if (result == SnackbarResult.ActionPerformed) playSheetsViewModel.undoAutoBind(token)
-        }
-    }
 
     private fun onMicPermissionResult(granted: Boolean) {
         if (granted || !granted) {
@@ -564,10 +380,6 @@ class MainActivity :
             return
         }
         dashboard?.shell?.eventRouter?.handleLocalNetworkPermissionDenied()
-    }
-
-    private fun onConnectionsTabChanged(onConnectionsTab: Boolean) {
-        startupDeps.foregroundDiscovery.setMainActivityShellState(started = shellStarted, onConnectionsTab = onConnectionsTab)
     }
 
     private fun onFirstComposeFrame() {
@@ -593,94 +405,5 @@ class MainActivity :
     private companion object {
         const val TAG = "MainActivity"
         const val SPLASH_HOLD_MAX_MS = 1500L
-    }
-}
-
-private class MainActivityFeedbackSink(
-    private val showSnackbarFn: (String) -> Unit,
-    private val showUndoFn: (PlayAutoBindUndoToken) -> Unit,
-    private val openSettingsFn: () -> Unit,
-    private val nav: DishNavigator,
-    private val pairing: SatellitePairingViewModel,
-    private val dispatcher: ShellCommandDispatcher,
-) : MainUiFeedbackSink {
-    override fun showSnackbar(message: String) = showSnackbarFn(message)
-
-    override fun showAutoBindUndo(token: PlayAutoBindUndoToken) = showUndoFn(token)
-
-    override fun openPlaySurface(
-        connectionId: String,
-        initialLayer: PlayLayer,
-    ) = nav.toPlaySurface(connectionId = connectionId, initialLayer = initialLayer)
-
-    override fun openPairing(server: DiscoveredServer) = pairing.openPairing(server)
-
-    override fun openPairingById(connectionId: String) {
-        if (!pairing.openPairingById(connectionId)) {
-            dispatcher.handle(ShellIntent.SelectConnection(connectionId))
-        }
-    }
-
-    override fun onPairingError(
-        message: String,
-        error: ConnectionError?,
-    ) = pairing.onPairingError(message, error)
-
-    override fun selectPlace(place: DishPlace) = dispatcher.handle(ShellIntent.SelectPlace(place))
-
-    override fun openAppSettings() = openSettingsFn()
-}
-
-private fun padMainCountdownOverlay(
-    view: View,
-    insets: WindowInsetsCompat,
-): WindowInsetsCompat {
-    val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
-    val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-    val edges = Insets.max(bars, cutout)
-    view.updatePadding(left = edges.left, top = edges.top, right = edges.right, bottom = edges.bottom)
-    return insets
-}
-
-private class MainShellRuntime(
-    val dispatcher: ShellCommandDispatcher,
-    val hostServices: ShellHostServices,
-    val screenServices: ShellScreenServices,
-    val eventRouter: MainActivityEventRouter,
-)
-
-private class MainDashboardRuntime(
-    val binding: ActivityMainBinding,
-    val gamepadHost: GamepadActivityHost,
-    val streamTile: StreamTileController,
-    val notificationsAsk: NotificationsAsk,
-    val shell: MainShellRuntime,
-    val btPairingFlow: BluetoothHostPairingFlow,
-    val foldAwareSession: FoldAwareSession,
-)
-
-private class FirstDrawObserver(
-    private val decorView: View,
-    private val postDrawRunnable: Runnable,
-) : ViewTreeObserver.OnDrawListener {
-    private var scheduled = false
-
-    fun attach() {
-        decorView.viewTreeObserver.addOnDrawListener(this)
-        decorView.postInvalidateOnAnimation()
-    }
-
-    fun detach() {
-        decorView.removeCallbacks(postDrawRunnable)
-        val tree = decorView.viewTreeObserver
-        if (tree.isAlive) {
-            tree.removeOnDrawListener(this)
-        }
-    }
-
-    override fun onDraw() {
-        if (scheduled) return
-        scheduled = true
-        decorView.post(postDrawRunnable)
     }
 }

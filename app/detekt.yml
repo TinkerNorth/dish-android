@@ -34,12 +34,54 @@ complexity:
     threshold: 15
     ignoreSimpleWhenEntries: true
   LargeClass:
-    threshold: 600
-    excludes: *testSources
+    threshold: 400
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/commonTest/**'
+      - '**/jvmTest/**'
+      - '**/androidUnitTest/**'
+      - '**/androidInstrumentedTest/**'
+      - '**/jsTest/**'
+      - '**/iosTest/**'
+      - '**/src/test*/**'
+      - '**/src/androidTest*/**'
+      # Shrinking legacy ratchet for untouched protocol, zero-alloc hotpath, and custom Canvas files.
+      - '**/core/net/SatelliteHttpClient.kt'
+      - '**/core/net/moonlight/MoonlightControlSession.kt'
+      - '**/core/net/moonlight/enet/EnetClient.kt'
+      - '**/hotpath/input/PhysicalGamepadRegistry.kt'
+      - '**/hotpath/overlay/ScreenMouseTouchEngine.kt'
+      - '**/source/connection/SatelliteConnection.kt'
+      - '**/source/connection/moonlight/MoonlightConnection.kt'
+      - '**/ui/common/GamepadGestureRecognizer.kt'
+      - '**/ui/common/GamepadPadRenderer.kt'
+      - '**/ui/common/GamepadTouchView.kt'
   TooManyFunctions:
-    thresholdInClasses: 55
+    thresholdInClasses: 30
     thresholdInObjects: 20
-    excludes: *testSources
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/commonTest/**'
+      - '**/jvmTest/**'
+      - '**/androidUnitTest/**'
+      - '**/androidInstrumentedTest/**'
+      - '**/jsTest/**'
+      - '**/iosTest/**'
+      - '**/src/test*/**'
+      - '**/src/androidTest*/**'
+      # Shrinking legacy ratchet for untouched JNI gateway, protocol, zero-alloc hotpath, and Canvas files.
+      - '**/core/jni/PhysicalInputNative.kt'
+      - '**/core/net/moonlight/MoonlightControlSession.kt'
+      - '**/core/net/moonlight/enet/EnetClient.kt'
+      - '**/hotpath/input/FeedbackRouter.kt'
+      - '**/hotpath/input/PhysicalGamepadRegistry.kt'
+      - '**/hotpath/overlay/GamepadActivityHost.kt'
+      - '**/hotpath/overlay/ScreenMouseTouchEngine.kt'
+      - '**/source/connection/SatelliteConnection.kt'
+      - '**/source/connection/moonlight/MoonlightConnection.kt'
+      - '**/ui/common/GamepadTouchView.kt'
   # Zero-allocation hot-path primitive parameter lists (sendReport, sendMotion, dispatchReport)
   # and Hilt constructor injection legitimately need up to 9 parameters without boxing into DTOs.
   LongParameterList:
@@ -76,6 +118,8 @@ performance:
 
 potential-bugs:
   LateinitUsage:
+    active: true
+    ignoreAnnotated: ['Inject']
     excludes: *testSources
   UnsafeCallOnNullableType:
     active: true

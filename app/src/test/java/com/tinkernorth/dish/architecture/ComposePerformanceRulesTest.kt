@@ -24,7 +24,8 @@ import java.io.File
  * 7. No `setSustainedPerformanceMode` / `useSustainedPerformance = true` (expression or block getter)
  *    / `setSustainedPerformance(true)` outside play overlays, and `BaseGamepadHostActivity`
  *    defaults `useSustainedPerformance` to `false`.
- * 8. No `removeAllViews()` in `ui/diagnostics/`.
+ * 8. No `removeAllViews()` anywhere in `ui/` (Rule N11).
+ * 9. No hidden-overlay `StateFlow` collections before an early visibility `return` (Rule N8).
  */
 class ComposePerformanceRulesTest {
     private val layout = discoverRepoLayout()
@@ -452,16 +453,21 @@ class ComposePerformanceRulesTest {
     }
 
     @Test
-    fun `rule 8 catches removeAllViews in ui diagnostics while allowing other packages`() {
+    fun `rule 8 and N11 catch removeAllViews anywhere in ui while allowing non-ui packages`() {
         val source = "fun render(container: LinearLayout) { container.removeAllViews() }\n"
         assertEquals(
-            listOf(ComposePerfViolationKind.DIAGNOSTICS_REMOVE_ALL_VIEWS),
+            listOf(ComposePerfViolationKind.UI_REMOVE_ALL_VIEWS),
             scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/diagnostics/DiagRows.kt", source)
                 .map(ComposePerfFinding::kind),
         )
         assertEquals(
+            listOf(ComposePerfViolationKind.UI_REMOVE_ALL_VIEWS),
+            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/setup/SetupUsbActivity.kt", source)
+                .map(ComposePerfFinding::kind),
+        )
+        assertEquals(
             emptyList<ComposePerfFinding>(),
-            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/ui/setup/SetupUsbActivity.kt", source),
+            scanComposePerformance("app/src/main/java/com/tinkernorth/dish/source/system/Example.kt", source),
         )
     }
 
@@ -521,7 +527,7 @@ internal enum class ComposePerfViolationKind {
     COLLAPSING_TOP_BAR_IN_COLUMN,
     HEAVY_CARD_COMPONENT,
     SUSTAINED_PERFORMANCE_OUTSIDE_OVERLAY,
-    DIAGNOSTICS_REMOVE_ALL_VIEWS,
+    UI_REMOVE_ALL_VIEWS,
     COLLECT_BEFORE_VISIBILITY_RETURN,
 }
 
@@ -547,7 +553,7 @@ internal fun scanComposePerformance(
     scanCollapsingTopBars(relativePath, tokens, findings)
     scanHeavyCardComponents(relativePath, tokens, matchingClose, findings)
     scanSustainedPerformance(relativePath, tokens, matchingClose, findings)
-    scanDiagnosticsRemoveAllViews(relativePath, tokens, findings)
+    scanUiRemoveAllViews(relativePath, tokens, findings)
     scanVisibilityGuardedCollects(tokens, matchingClose, findings)
 
     return findings.sortedBy(ComposePerfFinding::line)
@@ -1191,16 +1197,16 @@ private fun isSingleTrueArgCall(
     return positionalTrue || namedTrue
 }
 
-private fun scanDiagnosticsRemoveAllViews(
+private fun scanUiRemoveAllViews(
     relativePath: String,
     tokens: List<Tok>,
     out: MutableList<ComposePerfFinding>,
 ) {
-    if (!relativePath.contains("/dish/ui/diagnostics/")) return
+    if (!relativePath.contains("/dish/ui/")) return
     for (i in tokens.indices) {
         val tok = tokens[i]
         if (tok.kind == TokKind.WORD && tok.text == "removeAllViews" && isCallSite(tokens, i)) {
-            out.add(ComposePerfFinding(tok.line, ComposePerfViolationKind.DIAGNOSTICS_REMOVE_ALL_VIEWS, "removeAllViews()"))
+            out.add(ComposePerfFinding(tok.line, ComposePerfViolationKind.UI_REMOVE_ALL_VIEWS, "removeAllViews()"))
         }
     }
 }

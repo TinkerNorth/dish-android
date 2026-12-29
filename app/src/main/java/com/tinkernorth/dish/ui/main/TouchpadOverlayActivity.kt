@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.map
 
 @AndroidEntryPoint
 class TouchpadOverlayActivity : BaseInputOverlayActivity() {
-    private lateinit var binding: ActivityTouchpadOverlayBinding
+    private var binding: ActivityTouchpadOverlayBinding? = null
 
     // Reusable latch for zero-allocation main-thread write / resend-thread read handoff.
     private val reportLatch = TouchpadReportLatch()
@@ -40,7 +40,7 @@ class TouchpadOverlayActivity : BaseInputOverlayActivity() {
     private var optionsMenu: Menu? = null
     private var currentSummary: ConnectionSummary? = null
 
-    override fun rootView(): View = binding.root
+    override fun rootView(): View = checkNotNull(binding).root
 
     override val resendIntervalNs: Long = BaseInputOverlayActivity.RESEND_INTERVAL_NS_DEFAULT
 
@@ -61,28 +61,34 @@ class TouchpadOverlayActivity : BaseInputOverlayActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityTouchpadOverlayBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        val views = ActivityTouchpadOverlayBinding.inflate(layoutInflater)
+        binding = views
+        setContentView(views.root)
         slotId = intent.getStringExtra(EXTRA_SLOT_ID) ?: VIRTUAL_SLOT_ID
         installBaseScaffolding()
 
-        setupDishToolbar(binding.overlayToolbar)
-        binding.overlayToolbar.setTitle(R.string.overlay_title_touchpad)
+        setupDishToolbar(views.overlayToolbar)
+        views.overlayToolbar.setTitle(R.string.overlay_title_touchpad)
         installRateReadout(
             slotId = slotId,
             motionOn = null,
-        ) { binding.overlayToolbar.subtitle = it }
+        ) { views.overlayToolbar.subtitle = it }
 
-        binding.btnPadClick.onHeldChanged = ::onPadClickHeld
-        binding.touchpadMovePad.clickWhenTouched = false
-        binding.touchpadMovePad.label = getString(R.string.touchpad_pad_move_label)
-        binding.touchpadMovePad.hint = getString(R.string.touchpad_pad_move_hint)
-        binding.touchpadMovePad.listener = MovePadListener()
+        views.btnPadClick.onHeldChanged = ::onPadClickHeld
+        views.touchpadMovePad.clickWhenTouched = false
+        views.touchpadMovePad.label = getString(R.string.touchpad_pad_move_label)
+        views.touchpadMovePad.hint = getString(R.string.touchpad_pad_move_hint)
+        views.touchpadMovePad.listener = MovePadListener()
         installAdaptiveOverlaySplit(
-            surfaceRoot = binding.touchpadSurfaceRoot,
+            surfaceRoot = views.touchpadSurfaceRoot,
             controlsId = R.id.btnPadClick,
             padId = R.id.touchpadMovePad,
         )
+    }
+
+    override fun onDestroy() {
+        binding = null
+        super.onDestroy()
     }
 
     private inner class MovePadListener : TouchpadSurfaceView.Listener {

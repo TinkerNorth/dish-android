@@ -13,7 +13,6 @@ import com.tinkernorth.dish.hotpath.input.RumbleRouter
 import com.tinkernorth.dish.hotpath.input.TRIGGER_EFFECTS_BYTES
 import com.tinkernorth.dish.hotpath.input.TRIGGER_EFFECT_BLOCK_BYTES
 import com.tinkernorth.dish.source.audio.MicLevelProbe
-import com.tinkernorth.dish.source.audio.MicProbeReading
 import com.tinkernorth.dish.source.audio.PlayoutLane
 import com.tinkernorth.dish.source.audio.SpeakerTestTone
 import com.tinkernorth.dish.source.store.BenchTest
@@ -27,7 +26,6 @@ import com.tinkernorth.dish.source.store.stickHistoryKeyFor
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,10 +41,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 private const val TRIGGER_MODE_RIGID = 0x01
 private const val TRIGGER_FORCE_MAX = 0xFF
@@ -214,6 +209,16 @@ class InputInspectorViewModel
         private val runs = HashMap<BenchLane, Job>()
         private var micJob: Job? = null
 
+        private val benchRunner =
+            InputInspectorBenchRunner(
+                slotId = slotId,
+                rumble = rumble,
+                feedback = feedback,
+                micProbe = micProbe,
+                testTone = testTone,
+                askCallback = ::ask,
+            )
+
         fun answer(worked: Boolean) {
             val asked = _question.value ?: return
             outcomes.note(slotId, asked.test, worked, asked.endedAtMs)
@@ -225,7 +230,7 @@ class InputInspectorViewModel
             weak: Int,
             asking: BenchTest,
         ) {
-            runOnce(BenchLane.RUMBLE) { buzzThenAsk(strong, weak, asking) }
+            runOnce(BenchLane.RUMBLE) { benchRunner.buzzThenAsk(strong, weak, asking) }
         }
 
         fun triggerRumble(
@@ -233,32 +238,32 @@ class InputInspectorViewModel
             right: Int,
             asking: BenchTest,
         ) {
-            runOnce(BenchLane.TRIGGER_RUMBLE) { triggerRumbleThenAsk(left, right, asking) }
+            runOnce(BenchLane.TRIGGER_RUMBLE) { benchRunner.triggerRumbleThenAsk(left, right, asking) }
         }
 
         fun cycleLightbar() {
-            runOnce(BenchLane.LIGHTBAR, ::lightbarCycle)
+            runOnce(BenchLane.LIGHTBAR, benchRunner::lightbarCycle)
         }
 
         fun cyclePlayerLeds() {
-            runOnce(BenchLane.PLAYER_LEDS, ::playerLedCycle)
+            runOnce(BenchLane.PLAYER_LEDS, benchRunner::playerLedCycle)
         }
 
         fun pulseTriggerEffects() {
-            runOnce(BenchLane.TRIGGER_EFFECTS, ::triggerPulse)
+            runOnce(BenchLane.TRIGGER_EFFECTS, benchRunner::triggerPulse)
         }
 
         fun micLed(state: Int) {
             val asking = lampTestFor(state) ?: return
-            runOnce(BenchLane.MIC_LAMP) { lampTest(state, asking) }
+            runOnce(BenchLane.MIC_LAMP) { benchRunner.lampTest(state, asking) }
         }
 
         fun playTestTone() {
-            runOnce(BenchLane.SPEAKER) { playTone(PlayoutLane.SPEAKER, _speakerTest, BenchTest.TONE) }
+            runOnce(BenchLane.SPEAKER) { benchRunner.playTone(PlayoutLane.SPEAKER, _speakerTest, BenchTest.TONE) }
         }
 
         fun playHapticsTone() {
-            runOnce(BenchLane.HAPTICS) { playTone(PlayoutLane.HAPTICS, _hapticsTest, BenchTest.HAPTICS) }
+            runOnce(BenchLane.HAPTICS) { benchRunner.playTone(PlayoutLane.HAPTICS, _hapticsTest, BenchTest.HAPTICS) }
         }
 
         fun toggleMicTest() {
@@ -271,7 +276,7 @@ class InputInspectorViewModel
                 return
             }
             micJob?.cancel()
-            micJob = viewModelScope.launch { listenThenAsk() }
+            micJob = viewModelScope.launch { benchRunner.listenThenAsk(_micTest) }
         }
 
         fun stopMicTest() {
@@ -348,145 +353,16 @@ class InputInspectorViewModel
             _question.value = null
         }
 
-        private suspend fun buzzThenAsk(
-            strong: Int,
-            weak: Int,
-            asking: BenchTest,
-        ) {
-            rumble.testBuzz(slotId, strong, weak, TEST_BUZZ_MS)
-            delay(TEST_BUZZ_MS.toLong())
-            ask(asking)
-        }
-
-        private suspend fun triggerRumbleThenAsk(
-            left: Int,
-            right: Int,
-            asking: BenchTest,
-        ) {
-            try {
-                feedback.testTriggerRumble(slotId, left, right)
-                delay(TEST_BUZZ_MS.toLong())
-            } finally {
-                feedback.testTriggerRumble(slotId, TRIGGERS_STOPPED, TRIGGERS_STOPPED)
-            }
-            ask(asking)
-        }
-
-        private suspend fun lightbarCycle() {
-            try {
-                for ((r, g, b) in LIGHTBAR_CYCLE) {
-                    feedback.testLightbar(slotId, r, g, b)
-                    delay(CYCLE_STEP_MS)
-                }
-            } finally {
-                feedback.endLightbarTest(slotId)
-            }
-            ask(BenchTest.LIGHTBAR_CYCLE)
-        }
-
-        private suspend fun playerLedCycle() {
-            try {
-                for (mask in PLAYER_LED_CYCLE) {
-                    feedback.testPlayerLeds(slotId, mask)
-                    delay(CYCLE_STEP_MS)
-                }
-            } finally {
-                feedback.endPlayerLedsTest(slotId)
-            }
-            ask(BenchTest.PLAYER_LEDS_CYCLE)
-        }
-
-        private suspend fun triggerPulse() {
-            try {
-                feedback.testTriggerEffects(slotId, rigidTriggerBlocks())
-                delay(STATE_HOLD_MS)
-            } finally {
-                feedback.endTriggerEffectsTest(slotId)
-            }
-            ask(BenchTest.TRIGGER_PULSE)
-        }
-
-        private suspend fun lampTest(
-            state: Int,
-            asking: BenchTest,
-        ) {
-            try {
-                feedback.testMicLed(slotId, state)
-                delay(STATE_HOLD_MS)
-            } finally {
-                feedback.endMicLedTest(slotId)
-            }
-            ask(asking)
-        }
-
-        private suspend fun playTone(
-            lane: PlayoutLane,
-            state: MutableStateFlow<ToneTestUi>,
-            asking: BenchTest,
-        ) {
-            state.value = ToneTestUi.Playing
-            val played = testTone.play(slotId, lane)
-            state.value = if (played) ToneTestUi.Idle else ToneTestUi.Unavailable
-            if (played) ask(asking)
-        }
-
-        private suspend fun listenThenAsk() {
-            _micTest.value = MicTestUi.Running(meterPercent = 0, peakPercent = 0)
-            val collector = MicReadingCollector()
-            withTimeoutOrNull(MIC_TEST_MS) {
-                micProbe.readings(slotId).collect(collector::onReading)
-            }
-            val listenedToTheEnd = _micTest.value is MicTestUi.Running
-            if (!listenedToTheEnd) return
-            _micTest.value = MicTestUi.Idle
-            ask(BenchTest.MIC)
-        }
-
-        private inner class MicReadingCollector {
-            private var meter = 0f
-            private var peak = 0f
-
-            fun onReading(reading: MicProbeReading) {
-                when (reading) {
-                    MicProbeReading.Unavailable -> _micTest.value = MicTestUi.Unavailable
-                    is MicProbeReading.Level -> {
-                        meter = max(reading.meter, meter - METER_DECAY)
-                        peak = max(peak, reading.peak)
-                        _micTest.value = MicTestUi.Running(percent(meter), percent(peak))
-                    }
-                }
-            }
-        }
-
         private fun historyKey(): String? {
             val controller = ui.value.controller ?: return null
             val facts = controller.facts ?: return null
             return stickHistoryKeyFor(facts.vendorId, facts.productId, controller.name)
         }
 
-        private fun percent(fraction: Float): Int = (fraction * PERCENT).roundToInt().coerceIn(0, PERCENT)
-
         companion object {
             const val EXTRA_SLOT_ID = "extra_slot_id"
             const val TEST_MAGNITUDE = 48000
 
-            private const val TEST_BUZZ_MS = 400
-            private const val TRIGGERS_STOPPED = 0
-            private const val CYCLE_STEP_MS = 400L
             private const val WORLD_STOP_TIMEOUT_MS = 5000L
-
-            // The trigger pulse and the mic lamp hold their surface this long before giving it back.
-            private const val STATE_HOLD_MS = 2000L
-            private const val MIC_TEST_MS = 8000L
-            private const val METER_DECAY = 0.04f
-            private const val PERCENT = 100
-
-            private val LIGHTBAR_CYCLE =
-                listOf(
-                    Triple(0xFF, 0x00, 0x00),
-                    Triple(0x00, 0xFF, 0x00),
-                    Triple(0x00, 0x00, 0xFF),
-                )
-            private val PLAYER_LED_CYCLE = listOf(0x01, 0x02, 0x04, 0x08, 0x10)
         }
     }

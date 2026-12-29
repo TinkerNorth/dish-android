@@ -12,6 +12,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.common.rewindSetupToStart
 
 // The single blocking sheet for any "your input or destination is gone" failure
 // across the flow: Retry re-runs the caller's recovery, Start over rewinds to

@@ -8,10 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
-import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.DishDispatchers
 import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.TrackpadPick
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -26,7 +24,6 @@ import com.tinkernorth.dish.source.usb.PollRateStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -35,7 +32,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -123,7 +119,7 @@ class ConfigureBindingsViewModel
                 ui = _ui,
                 slotLock = slotLock,
                 currentSlotId = ::loadedSlotIdSnapshot,
-                onRefreshMoonlight = ::refreshMoonlight,
+                onRefreshMoonlight = moonlightController::refresh,
             )
 
         private val twinFollower =
@@ -142,13 +138,14 @@ class ConfigureBindingsViewModel
                 host = TwinFollowerHostImpl(),
             )
 
-        private fun loadedSlotIdSnapshot(): String? = twinFollower.loadedSlotId
+        internal val appContext: Context get() = context
+        internal val coordinator: ConnectionCoordinator get() = hub
+        internal val capabilities: CapabilityComposer get() = capabilityComposer
+        internal val pollRates: PollRateStore get() = pollRateStore
+        internal val moonlightActions: ConfigureBindingsMoonlightController get() = moonlightController
+        internal val loadedSlotId: String? get() = twinFollower.loadedSlotId
 
-        /** O(visible) live Direct-USB poll rate leaf backed by [PollRateStore] for [slotId]. */
-        fun directPollRateFor(slotId: String): Flow<Int?> {
-            val deviceId = slotId.toIntOrNull() ?: return flowOf(null)
-            return pollRateStore.rateFor(deviceId)
-        }
+        private fun loadedSlotIdSnapshot(): String? = twinFollower.loadedSlotId
 
         fun load(
             slotId: String,
@@ -245,35 +242,10 @@ class ConfigureBindingsViewModel
                 )
             }
 
-        fun lastUsedTypeFor(hostId: String): Int? = twinFollower.loadedSlotId?.let { hub.satTypes.value[hostId to it] }
-
         fun retryTypeLoad() {
             val hostId = _ui.value.draft?.hostId ?: return
             catalogLoader.refreshTypeOptions(hostId)
         }
-
-        fun destinationPotential(
-            slotId: String,
-            hostKind: ConnectionKind,
-            hostId: String?,
-        ): CapabilitySet = computeDestinationPotential(capabilityComposer, slotId, hostKind, hostId)
-
-        fun moonlightResolvedType(type: Int): Int =
-            resolveMoonlightTypeForState(
-                capabilityComposer = capabilityComposer,
-                slotId = twinFollower.loadedSlotId,
-                hostId = _ui.value.draft?.hostId,
-                candidateDirect = _ui.value.candidateDirect,
-                type = type,
-            )
-
-        fun refreshMoonlight() = moonlightController.refresh()
-
-        fun moonlightEndpoint(hostId: String): String = moonlightController.endpoint(hostId)
-
-        fun selectMoonlightApp(app: MoonlightAppUi) = moonlightController.selectApp(app)
-
-        fun onMoonlightAction(action: MoonlightAction) = moonlightController.onAction(action)
 
         fun setDirect(on: Boolean) =
             _ui.update { state ->
@@ -312,22 +284,6 @@ class ConfigureBindingsViewModel
             refreshMicPermission()
             if (!micPermission.granted) _micPermissionRequests.tryEmit(Unit)
         }
-
-        fun capabilityForCandidate(
-            slotId: String,
-            candidateType: Int,
-            candidateHostKind: ConnectionKind,
-            candidateHostId: String?,
-        ): SlotCapabilities =
-            capabilityComposer.capabilityForCandidate(
-                slotId = slotId,
-                candidateType = candidateType,
-                candidateHostKind = candidateHostKind,
-                candidateHostId = candidateHostId,
-                candidateDirect = _ui.value.candidateDirect,
-            )
-
-        fun typeLabel(type: Int): String = fallbackTypeLabel(context, _ui.value.typeOptions, type)
 
         fun dismissApplyResult() = applier.dismissResult()
 

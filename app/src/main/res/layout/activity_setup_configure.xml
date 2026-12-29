@@ -110,9 +110,8 @@
                     layout="@layout/setup_type_card" />
             </LinearLayout>
 
-            <include
+            <androidx.compose.ui.platform.ComposeView
                 android:id="@+id/groupMoonlightSession"
-                layout="@layout/binding_section_moonlight"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/spacing_xl" />
@@ -244,11 +243,10 @@
                 android:visibility="gone"
                 tools:visibility="gone">
 
-                <LinearLayout
+                <androidx.compose.ui.platform.ComposeView
                     android:id="@+id/reviewContainer"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:layout_height="wrap_content" />
             </LinearLayout>
             </LinearLayout>
         </androidx.constraintlayout.widget.ConstraintLayout>
