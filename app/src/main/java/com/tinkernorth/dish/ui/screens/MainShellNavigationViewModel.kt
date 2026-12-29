@@ -7,43 +7,36 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.tinkernorth.dish.composer.ShellEntry
-import com.tinkernorth.dish.composer.ShellPlace
-import com.tinkernorth.dish.composer.decodeShellBackStack
-import com.tinkernorth.dish.composer.encodeShellBackStack
-import com.tinkernorth.dish.hotpath.input.Transport
+import com.tinkernorth.dish.composer.ShellNavEffect
+import com.tinkernorth.dish.composer.ShellNavEvent
+import com.tinkernorth.dish.composer.reduceShellNav
+import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.updateAndGet
 import javax.inject.Inject
 
-/**
- * Persisted subset of [ShellNavigationState]. Transient overlays (`activePairing`,
- * `pendingDeepLink`, `pendingContextUnbind`, `pendingContextForget`, `pendingNavigation`,
- * `addAddressPrefill`) live only in memory and never trigger [SavedStateHandle] writes.
- */
 @Immutable
-internal data class PersistedShellNavigationState(
-    val backStack: List<ShellEntry> = listOf(ShellEntry.Tab(ShellPlace.HOME)),
-    val place: DishPlace = DishPlace.HOME,
-    val selectedSlotId: String? = null,
-    val selectedControllerIdentity: LogicalControllerIdentity? = null,
-    val editingBindingSlotId: String? = null,
-    val editingBindingIdentity: LogicalControllerIdentity? = null,
-    val showingControllerSettingsFromBinding: Boolean = false,
-    val showingRemapForSlotId: String? = null,
-    val selectedConnectionId: String? = null,
-    val selectedLibraryConnectionId: String? = null,
-    val showAddAddressSheet: Boolean = false,
-    val updateChipDismissed: Boolean = false,
+internal data class ShellBackStackTransition(
+    val effect: ShellNavEffect?,
+    val clearedEditBinding: Boolean,
 )
 
 /**
- * Configuration-change and process-death resilient owner of [ShellNavigationState].
- * Survives device rotation, multi-window resizes, and light/dark theme recreation without
- * dropping the active tab, selected detail item, open sheet, or active pairing prompt.
+ * Configuration-change and process-death resilient owner of [ShellNavigationState],
+ * back-stack transitions, active-tab re-tap scroll events, N-14 dirty-draft pending navigation,
+ * cold-launch deep-link queue, and twin-slot identity reconciliation.
+ * Zero `Context` and zero `source.*` manager dependencies.
  */
 @HiltViewModel
 class MainShellNavigationViewModel
@@ -51,147 +44,202 @@ class MainShellNavigationViewModel
     constructor(
         private val savedState: SavedStateHandle,
     ) : ViewModel() {
+        private val persistence = ShellNavigationPersistence()
         private val persistLock = Any()
-        private val initialState = restoreState(savedState)
-        private var lastPersisted: PersistedShellNavigationState = persistedSnapshotOf(initialState)
+        private val initialState = persistence.restore(savedState)
+        private var lastPersisted: PersistedShellNavigationState = persistence.snapshotOf(initialState)
+        private var nextDeepLinkToken = 0L
+
         private val stateFlow = MutableStateFlow(initialState)
         internal val state: StateFlow<ShellNavigationState> = stateFlow.asStateFlow()
+
+        internal val chromeState: Flow<ShellNavigationState> =
+            stateFlow.map(::stripOverlaysForChrome).distinctUntilChanged()
+        internal val overlayState: Flow<ShellOverlayState> =
+            stateFlow.map(::overlayStateOf).distinctUntilChanged()
+        internal val pendingDeepLink: Flow<PendingDeepLink?> =
+            stateFlow.map { it.pendingDeepLink }.distinctUntilChanged()
+
+        private val scrollToTopFlow =
+            MutableSharedFlow<DishPlace>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        val scrollToTopEvents: SharedFlow<DishPlace> = scrollToTopFlow.asSharedFlow()
+
+        private val scrollToScreenAndSoundFlow = MutableStateFlow(0)
+        val scrollToScreenAndSoundToken: StateFlow<Int> = scrollToScreenAndSoundFlow.asStateFlow()
 
         internal fun update(transform: (ShellNavigationState) -> ShellNavigationState) {
             val next = stateFlow.updateAndGet(transform)
             persistIfChanged(next)
         }
 
+        internal fun dispatchBackStack(
+            event: ShellNavEvent,
+            editBindingDirty: Boolean = false,
+            isTelevision: Boolean = false,
+            skipDirtyGuard: Boolean = false,
+        ): ShellBackStackTransition {
+            val current = stateFlow.value
+            val dirty = if (skipDirtyGuard) false else editBindingDirty
+            val reduction =
+                reduceShellNav(
+                    current = current.toShellNavState(),
+                    event = event,
+                    editBindingDirty = dirty,
+                    hasOpenModal = current.hasOpenModal,
+                    isTelevision = isTelevision,
+                )
+            if (reduction.effect is ShellNavEffect.ConfirmDiscardEditBinding) {
+                return ShellBackStackTransition(effect = reduction.effect, clearedEditBinding = false)
+            }
+            val nextStack = reduction.state.backStack
+            val clearingEditBinding = current.editingBindingSlotId != null && nextStack.none { it is ShellEntry.EditBinding }
+            update { it.projectBackStack(nextStack) }
+            return ShellBackStackTransition(effect = reduction.effect, clearedEditBinding = clearingEditBinding)
+        }
+
+        internal fun emitScrollToTop(place: DishPlace) {
+            scrollToTopFlow.tryEmit(place)
+        }
+
+        internal fun bumpScrollToScreenAndSound() {
+            scrollToScreenAndSoundFlow.value += 1
+        }
+
+        internal fun pushCrossTabFromDetail(
+            place: DishPlace,
+            editBindingDirty: Boolean,
+        ): Boolean {
+            if (editBindingDirty) {
+                update { it.copy(pendingNavigation = ShellIntent.SelectPlace(place)) }
+                return false
+            }
+            val nextStack = stateFlow.value.toShellNavState().backStack + ShellEntry.Tab(place.toShellPlace())
+            update { it.projectBackStack(nextStack) }
+            return true
+        }
+
+        internal fun pruneStaleEntities(
+            knownSlotIds: Set<String>,
+            knownConnectionIds: Set<String>,
+            isTelevision: Boolean,
+        ): Boolean {
+            val current = stateFlow.value
+            if (current.backStack.size <= 1) return false
+            val reduction =
+                reduceShellNav(
+                    current = current.toShellNavState(),
+                    event = ShellNavEvent.EntitiesChanged(knownSlotIds = knownSlotIds, knownConnectionIds = knownConnectionIds),
+                    editBindingDirty = false,
+                    hasOpenModal = current.hasOpenModal,
+                    isTelevision = isTelevision,
+                )
+            if (reduction.state.backStack == current.backStack) return false
+            val nextStack = reduction.state.backStack
+            val clearedEditBinding = current.editingBindingSlotId != null && nextStack.none { it is ShellEntry.EditBinding }
+            update { it.projectBackStack(nextStack) }
+            return clearedEditBinding
+        }
+
+        internal fun queuePendingDeepLink(deepLink: DishDeepLink) {
+            nextDeepLinkToken += 1L
+            val pending = PendingDeepLink(token = nextDeepLinkToken, link = deepLink)
+            update { it.copy(pendingDeepLink = pending) }
+        }
+
+        internal fun consumePendingDeepLink(pending: PendingDeepLink): Boolean {
+            if (stateFlow.value.pendingDeepLink != pending) return false
+            update { it.copy(pendingDeepLink = null) }
+            return true
+        }
+
+        internal fun openAddAddressPrefilled(link: DishDeepLink.CustomConnection) {
+            update {
+                it.copy(
+                    place = DishPlace.CONNECTIONS,
+                    editingBindingSlotId = null,
+                    editingBindingIdentity = null,
+                    showingControllerSettingsFromBinding = false,
+                    showingRemapForSlotId = null,
+                    showAddAddressSheet = true,
+                    addAddressPrefill =
+                        AddAddressPrefill(
+                            kind = link.kind ?: AddHostTargetKind.SATELLITE,
+                            host = link.host.orEmpty(),
+                            udpPort = link.udpPort.orEmpty(),
+                        ),
+                )
+            }
+        }
+
+        internal fun repointSelectedConnectionId(
+            expectedOldId: String,
+            newConnectionId: String,
+        ) {
+            update { current ->
+                if (current.selectedConnectionId == expectedOldId) {
+                    current.copy(selectedConnectionId = newConnectionId)
+                } else {
+                    current
+                }
+            }
+        }
+
+        internal fun reconcileTwinSlot(
+            newSlotId: String,
+            nextIdentity: LogicalControllerIdentity,
+        ) {
+            val current = stateFlow.value
+            if (current.selectedSlotId == newSlotId) {
+                if (current.selectedControllerIdentity != nextIdentity) {
+                    update {
+                        if (it.selectedSlotId == newSlotId) it.copy(selectedControllerIdentity = nextIdentity) else it
+                    }
+                }
+                return
+            }
+            update {
+                it.copy(
+                    selectedSlotId = newSlotId,
+                    selectedControllerIdentity = nextIdentity,
+                    showingRemapForSlotId = if (it.showingRemapForSlotId != null) newSlotId else null,
+                )
+            }
+        }
+
+        internal fun reconcileEditBindingTwinSlot(
+            newSlotId: String,
+            nextIdentity: LogicalControllerIdentity,
+        ) {
+            val current = stateFlow.value
+            if (current.editingBindingSlotId == newSlotId) {
+                if (current.editingBindingIdentity != nextIdentity) {
+                    update {
+                        if (it.editingBindingSlotId == newSlotId) it.copy(editingBindingIdentity = nextIdentity) else it
+                    }
+                }
+                return
+            }
+            update {
+                it.copy(
+                    editingBindingSlotId = newSlotId,
+                    editingBindingIdentity = nextIdentity,
+                    showingRemapForSlotId = if (it.showingRemapForSlotId != null) newSlotId else null,
+                )
+            }
+        }
+
         private fun persistIfChanged(state: ShellNavigationState) {
-            val candidate = persistedSnapshotOf(state)
+            val candidate = persistence.snapshotOf(state)
             synchronized(persistLock) {
                 if (candidate == lastPersisted) return
                 lastPersisted = candidate
-                persistState(savedState, candidate)
+                persistence.persist(savedState, candidate)
             }
-        }
-
-        private companion object {
-            const val KEY_BACK_STACK = "shell_back_stack"
-            const val KEY_PLACE = "shell_place"
-            const val KEY_SELECTED_SLOT = "shell_selected_slot"
-            const val PREFIX_SELECTED_IDENTITY = "shell_identity"
-            const val KEY_EDIT_BINDING_SLOT = "shell_edit_binding_slot"
-            const val PREFIX_EDIT_IDENTITY = "shell_edit_identity"
-            const val KEY_CTRL_SETTINGS_FROM_BINDING = "shell_ctrl_settings_from_binding"
-            const val KEY_REMAP_SLOT = "shell_remap_slot"
-            const val KEY_SELECTED_CONN = "shell_selected_conn"
-            const val KEY_SELECTED_LIBRARY_CONN = "shell_selected_library_conn"
-            const val KEY_ADD_ADDRESS_SHEET = "shell_add_address_sheet"
-            const val KEY_UPDATE_DISMISSED = "shell_update_dismissed"
-        }
-
-        private fun restoreState(handle: SavedStateHandle): ShellNavigationState {
-            val encodedStack = handle.get<ArrayList<String>>(KEY_BACK_STACK)
-            val placeName = handle.get<String>(KEY_PLACE)
-            val place = DishPlace.entries.firstOrNull { it.name == placeName } ?: DishPlace.HOME
-            val base =
-                ShellNavigationState(
-                    place = place,
-                    selectedSlotId = handle.get<String>(KEY_SELECTED_SLOT),
-                    selectedControllerIdentity = restoreIdentity(handle, PREFIX_SELECTED_IDENTITY),
-                    editingBindingSlotId = handle.get<String>(KEY_EDIT_BINDING_SLOT),
-                    editingBindingIdentity = restoreIdentity(handle, PREFIX_EDIT_IDENTITY),
-                    showingControllerSettingsFromBinding = handle.get<Boolean>(KEY_CTRL_SETTINGS_FROM_BINDING) ?: false,
-                    showingRemapForSlotId = handle.get<String>(KEY_REMAP_SLOT),
-                    selectedConnectionId = handle.get<String>(KEY_SELECTED_CONN),
-                    selectedLibraryConnectionId = handle.get<String>(KEY_SELECTED_LIBRARY_CONN),
-                    showAddAddressSheet = handle.get<Boolean>(KEY_ADD_ADDRESS_SHEET) ?: false,
-                    updateChipDismissed = handle.get<Boolean>(KEY_UPDATE_DISMISSED) ?: false,
-                )
-            return if (encodedStack != null) {
-                val decoded = decodeShellBackStack(encodedStack)
-                if (decoded.size > 1) {
-                    base.projectBackStack(decoded)
-                } else {
-                    base.copy(backStack = decoded)
-                }
-            } else {
-                val fallbackStack =
-                    if (place == DishPlace.HOME) {
-                        listOf(ShellEntry.Tab(ShellPlace.HOME))
-                    } else {
-                        listOf(ShellEntry.Tab(ShellPlace.HOME), ShellEntry.Tab(place.toShellPlace()))
-                    }
-                base.copy(backStack = fallbackStack)
-            }
-        }
-
-        private fun restoreIdentity(
-            handle: SavedStateHandle,
-            prefix: String,
-        ): LogicalControllerIdentity? {
-            val identitySlot = handle.get<String>("${prefix}_slot") ?: return null
-            val transportName = handle.get<String>("${prefix}_transport")
-            return LogicalControllerIdentity(
-                slotId = identitySlot,
-                vendorId = handle.get<Int>("${prefix}_vid") ?: 0,
-                productId = handle.get<Int>("${prefix}_pid") ?: 0,
-                descriptor = handle.get<String>("${prefix}_desc").orEmpty(),
-                name = handle.get<String>("${prefix}_name").orEmpty(),
-                transport = transportName?.let { n -> Transport.entries.firstOrNull { t -> t.name == n } },
-                isUsbSynthetic = handle.get<Boolean>("${prefix}_synthetic") ?: false,
-                isReceiverSlot = handle.get<Boolean>("${prefix}_receiver") ?: false,
-            )
-        }
-
-        private fun persistState(
-            handle: SavedStateHandle,
-            state: PersistedShellNavigationState,
-        ) {
-            handle[KEY_BACK_STACK] = encodeShellBackStack(state.backStack)
-            handle[KEY_PLACE] = state.place.name
-            handle[KEY_SELECTED_SLOT] = state.selectedSlotId
-            persistIdentity(handle, PREFIX_SELECTED_IDENTITY, state.selectedControllerIdentity)
-            handle[KEY_EDIT_BINDING_SLOT] = state.editingBindingSlotId
-            persistIdentity(handle, PREFIX_EDIT_IDENTITY, state.editingBindingIdentity)
-            handle[KEY_CTRL_SETTINGS_FROM_BINDING] = state.showingControllerSettingsFromBinding
-            handle[KEY_REMAP_SLOT] = state.showingRemapForSlotId
-            handle[KEY_SELECTED_CONN] = state.selectedConnectionId
-            handle[KEY_SELECTED_LIBRARY_CONN] = state.selectedLibraryConnectionId
-            handle[KEY_ADD_ADDRESS_SHEET] = state.showAddAddressSheet
-            handle[KEY_UPDATE_DISMISSED] = state.updateChipDismissed
-        }
-
-        private fun persistIdentity(
-            handle: SavedStateHandle,
-            prefix: String,
-            identity: LogicalControllerIdentity?,
-        ) {
-            handle["${prefix}_slot"] = identity?.slotId
-            handle["${prefix}_vid"] = identity?.vendorId ?: 0
-            handle["${prefix}_pid"] = identity?.productId ?: 0
-            handle["${prefix}_desc"] = identity?.descriptor
-            handle["${prefix}_name"] = identity?.name
-            handle["${prefix}_transport"] = identity?.transport?.name
-            handle["${prefix}_synthetic"] = identity?.isUsbSynthetic ?: false
-            handle["${prefix}_receiver"] = identity?.isReceiverSlot ?: false
         }
     }
 
-internal fun persistedSnapshotOf(state: ShellNavigationState): PersistedShellNavigationState =
-    PersistedShellNavigationState(
-        backStack = state.backStack,
-        place = state.place,
-        selectedSlotId = state.selectedSlotId,
-        selectedControllerIdentity = state.selectedControllerIdentity,
-        editingBindingSlotId = state.editingBindingSlotId,
-        editingBindingIdentity = state.editingBindingIdentity,
-        showingControllerSettingsFromBinding = state.showingControllerSettingsFromBinding,
-        showingRemapForSlotId = state.showingRemapForSlotId,
-        selectedConnectionId = state.selectedConnectionId,
-        selectedLibraryConnectionId = state.selectedLibraryConnectionId,
-        showAddAddressSheet = state.showAddAddressSheet,
-        updateChipDismissed = state.updateChipDismissed,
-    )
-
 /**
- * Pure deadline helper for Wave 2 pairing-sheet countdown leaves backed by an
+ * Pure deadline helper for pairing-sheet countdown leaves backed by an
  * `expiresAtElapsedMs` monotonic deadline rather than a 1 Hz ViewModel tick.
  */
 internal fun remainingPairingSeconds(

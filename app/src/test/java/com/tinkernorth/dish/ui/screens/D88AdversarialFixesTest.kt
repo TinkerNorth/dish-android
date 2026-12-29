@@ -23,6 +23,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.fakes.FakeSatellitePairingPort
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.repository.ConnectionStore
@@ -671,28 +672,34 @@ class D88AdversarialFixesTest {
             },
         connectionsVm: ConnectionsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
         hooks: MainShellActivityHooks = mockk(relaxed = true),
-    ): MainShellController {
-        val deps =
-            MainShellDeps(
-                context = context,
-                viewModels =
-                    MainShellViewModels(
-                        main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
-                        connections = connectionsVm,
-                        detail = detailVm,
-                        settings = mockk<DishSettingsViewModel>(relaxed = true),
-                        binding = bindingVm,
-                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
-                    ),
-                satellite = mockk(relaxed = true),
-                moonlight = mockk(relaxed = true),
-                btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
-                hub = mockk(relaxed = true),
-                notifications = mockk<DishNotifications>(relaxed = true),
-                nav = mockk<DishNavigator>(relaxed = true),
-            )
-        return MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), hooks)
-    }
+    ): ShellCommandDispatcher =
+        ShellCommandDispatcher(
+            viewModels =
+                MainShellViewModels(
+                    main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
+                    connections = connectionsVm,
+                    detail = detailVm,
+                    settings = mockk<DishSettingsViewModel>(relaxed = true),
+                    binding = bindingVm,
+                    btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
+                ),
+            sessionVms =
+                MainShellSessionViewModels(
+                    nav = MainShellNavigationViewModel(SavedStateHandle()),
+                    pairing = SatellitePairingViewModel(FakeSatellitePairingPort()),
+                ),
+            hostServices =
+                ShellHostServices(
+                    satellite = mockk(relaxed = true),
+                    moonlight = mockk(relaxed = true),
+                    btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
+                    hub = mockk(relaxed = true),
+                    notifications = mockk<DishNotifications>(relaxed = true),
+                    nav = mockk<DishNavigator>(relaxed = true),
+                ),
+            hooks = hooks,
+            platform = ContextShellPlatformBridge(context),
+        )
 
     private fun stubContext(): Context {
         val res =

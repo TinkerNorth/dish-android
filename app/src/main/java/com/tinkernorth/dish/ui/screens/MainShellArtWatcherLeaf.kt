@@ -35,7 +35,7 @@ internal fun ArtReadinessWatcherLeaf(
 ) {
     val connUi by sources.viewModels.connections.ui
         .collectAsStateWithLifecycle()
-    val screenController = sources.controller.screenController
+    val screenController = sources.screenServices?.screenController
     val pcScreensFlow = remember(screenController) { screenController?.screens?.state }
     val pcScreens = pcScreensFlow?.collectAsStateWithLifecycle()?.value.orEmpty()
     val readyTokens =

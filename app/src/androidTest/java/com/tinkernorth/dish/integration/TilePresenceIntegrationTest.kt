@@ -70,7 +70,7 @@ class TilePresenceIntegrationTest {
 
     private fun ActivityScenario<MainActivity>.presence(): DishPresence {
         val seen = AtomicReference<DishPresence>()
-        onActivity { seen.set(it.play.state.value.presence) }
+        onActivity { seen.set(it.chromeDeps.gamepad.play.state.value.presence) }
         return seen.get()
     }
 

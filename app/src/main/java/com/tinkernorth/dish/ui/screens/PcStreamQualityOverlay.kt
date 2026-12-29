@@ -62,14 +62,6 @@ import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
-internal fun MainShellController.openPcStreamQuality(connectionId: String) {
-    navViewModel.update { it.copy(streamQualityConnectionId = connectionId) }
-}
-
-internal fun MainShellController.dismissPcStreamQuality() {
-    navViewModel.update { it.copy(streamQualityConnectionId = null) }
-}
-
 @Composable
 internal fun PcStreamQualityAndLibraryCard(
     canConfigureStreamQuality: Boolean,
@@ -130,7 +122,7 @@ internal fun PcStreamQualityOverlayLeaf(
     val capabilities =
         remember(connectionId, isMoonlight, panel, hostFeatures, moonlightFacts, streamDeps) {
             val moonlightVendor =
-                sources.controller.deps.moonlight
+                sources.hostServices.moonlight
                     .rememberedHost(connectionId)
                     ?.vendor
             capabilitiesForHost(

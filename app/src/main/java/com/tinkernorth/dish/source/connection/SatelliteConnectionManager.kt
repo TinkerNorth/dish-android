@@ -12,6 +12,7 @@ import com.tinkernorth.dish.core.model.SessionResponse
 import com.tinkernorth.dish.core.model.screenGrantOf
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.DiscoveryGateway
+import com.tinkernorth.dish.core.net.SatellitePairingPort
 import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.di.IoDispatcher
@@ -65,7 +66,8 @@ class SatelliteConnectionManager
         // Provider (not direct injection) breaks the Hilt cycle: composer → hub → this manager.
         private val capabilityProvider: Provider<CapabilityComposer>,
         private val hostFacts: SatelliteHostFacts,
-    ) : SatellitePairingHost {
+    ) : SatellitePairingHost,
+        SatellitePairingPort {
         private val _connections = MutableStateFlow<Map<String, SatelliteConnection>>(emptyMap())
         val connections: StateFlow<Map<String, SatelliteConnection>> = _connections.asStateFlow()
 
@@ -278,7 +280,7 @@ class SatelliteConnectionManager
             }
         }
 
-        fun pairWithPin(
+        override fun pairWithPin(
             server: DiscoveredServer,
             pin: String,
         ) {
@@ -298,7 +300,7 @@ class SatelliteConnectionManager
          * the poll. An already-paired device never lands here: connect()
          * routes a keyed satellite straight to the session PUT.
          */
-        fun requestApproval(
+        override fun requestApproval(
             server: DiscoveredServer,
             clientPin: String,
         ) {
@@ -696,7 +698,7 @@ class SatelliteConnectionManager
 
         // Stops an in-flight pairing / reverse-pairing approval poll when the pairing UI is
         // dismissed before completion, without setting closed-by-person or dropping a live link.
-        fun cancelPairing(id: String) {
+        override fun cancelPairing(id: String) {
             synchronized(gate.lock) {
                 val conn = _connections.value[id]
                 if (conn != null && conn.state.value == SatelliteSessionState.Live) return
@@ -705,6 +707,8 @@ class SatelliteConnectionManager
                 conn?.markDisconnected()
             }
         }
+
+        override fun resolveServerForPairing(connectionId: String): DiscoveredServer? = resolveServerById(connectionId)
 
         private fun disconnectAt(id: String): Int =
             synchronized(gate.lock) {

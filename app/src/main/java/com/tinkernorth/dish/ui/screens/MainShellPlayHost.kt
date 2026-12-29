@@ -30,8 +30,8 @@ import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun PlayPendingReconcilerLeaf(sources: MainShellComposeSources) {
-    val playSheets = sources.controller.playSheets ?: return
-    val screenController = sources.controller.screenController ?: return
+    val playSheets = sources.sessionVms.playSheets ?: return
+    val screenController = sources.screenServices?.screenController ?: return
     val hasPendingFlow =
         remember(playSheets) {
             playSheets.state
@@ -57,8 +57,8 @@ internal fun rememberHomePlayCards(
     connUi: ConnectionsUiState,
     hostFeatures: Map<String, HostFeatureSet>,
 ): DishList<DishPlayCardUi> {
-    val screenController = sources.controller.screenController
-    val playSheets = sources.controller.playSheets
+    val screenController = sources.screenServices?.screenController
+    val playSheets = sources.sessionVms.playSheets
     val screensFlow = remember(screenController) { screenController?.screens?.state ?: MutableStateFlow(emptyMap()) }
     val grantsFlow = remember(screenController) { screenController?.rememberedGrants ?: MutableStateFlow(emptyMap()) }
     val appsFlow = remember(screenController) { screenController?.rememberedApps ?: MutableStateFlow(emptyMap()) }
@@ -67,7 +67,7 @@ internal fun rememberHomePlayCards(
     val rememberedGrants by grantsFlow.collectAsStateWithLifecycle()
     val rememberedApps by appsFlow.collectAsStateWithLifecycle()
     val playSessionState by sessionFlow.collectAsStateWithLifecycle()
-    val isTelevision = sources.controller.deps.isTelevision
+    val isTelevision = sources.hostServices.isTelevision
     val playCards =
         remember(context, connUi, pcScreens, hostFeatures, rememberedGrants, rememberedApps, playSessionState, isTelevision) {
             buildHomePlayCards(
@@ -89,8 +89,8 @@ internal fun rememberHomePlayCards(
 }
 
 @Composable
-internal fun rememberScrollToScreenAndSoundToken(controller: MainShellController): Int {
-    val token by controller.scrollToScreenAndSoundToken.collectAsStateWithLifecycle()
+internal fun rememberScrollToScreenAndSoundToken(nav: MainShellNavigationViewModel): Int {
+    val token by nav.scrollToScreenAndSoundToken.collectAsStateWithLifecycle()
     return token
 }
 
@@ -99,17 +99,24 @@ internal fun rememberResolvePlayMenu(
     context: Context,
     sources: MainShellComposeSources,
 ): (String) -> DishList<DishCardMenuItem> =
-    remember(context, sources.viewModels.connections, sources.controller, sources.hostFeatures) {
+    remember(
+        context,
+        sources.viewModels.connections,
+        sources.sessionVms,
+        sources.hostServices,
+        sources.screenServices,
+        sources.hostFeatures,
+    ) {
         { connectionId: String ->
-            if (sources.controller.deps.isTelevision) {
+            if (sources.hostServices.isTelevision) {
                 emptyDishList()
             } else {
                 val row = knownSatelliteRowForPlay(connectionId, sources.viewModels.connections.ui.value)
                 if (row == null) {
                     emptyDishList()
                 } else {
-                    val sc = sources.controller.screenController
-                    val ps = sources.controller.playSheets
+                    val sc = sources.screenServices?.screenController
+                    val ps = sources.sessionVms.playSheets
                     val savedApps = sc?.rememberedApps?.value?.get(connectionId)
                     val playState = ps?.state?.value
                     val input =
@@ -138,10 +145,9 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val isTv = sources.controller.deps.isTelevision
-    val initialPairing = remember(sources.controller) { sources.controller.state.value.activePairing }
-    val activePairing by remember(sources.controller) { sources.controller.activePairing }
-        .collectAsStateWithLifecycle(initialValue = initialPairing)
+    val isTv = sources.hostServices.isTelevision
+    val activePairing by sources.sessionVms.pairing.activePairing
+        .collectAsStateWithLifecycle()
     val detailInput = rememberPcScreenAndSoundInput(sources, connUi, animatedConnectionId, scrollToScreenAndSoundToken)
     val qualitySummary = rememberPcQualitySummary(context, animatedConnectionId)
     val macAvailable =
@@ -165,7 +171,7 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
     if (selectedPcDetail == null) {
         EmptyDetailPane(backEnabled = showBack, onBack = { onIntent(ShellIntent.SelectConnection(null)) })
     } else {
-        val screenController = sources.controller.screenController
+        val screenController = sources.screenServices?.screenController
         val pictureVideo = detailInput?.screen?.viewing?.picture
         val pictureHere =
             detailInput?.screen?.state?.video == com.tinkernorth.dish.core.model.ScreenPlace.Here &&
@@ -251,8 +257,8 @@ private fun rememberPcScreenAndSoundInput(
     animatedConnectionId: String?,
     scrollToScreenAndSoundToken: Int,
 ): PcScreenAndSoundInput? {
-    val screenController = sources.controller.screenController ?: return null
-    val playSheets = sources.controller.playSheets ?: return null
+    val screenController = sources.screenServices?.screenController ?: return null
+    val playSheets = sources.sessionVms.playSheets ?: return null
     val pcScreens by screenController.screens.state.collectAsStateWithLifecycle()
     val rememberedApps by screenController.rememberedApps.collectAsStateWithLifecycle()
     val hostFeatures by sources.hostFeatures.state.collectAsStateWithLifecycle()
@@ -260,7 +266,7 @@ private fun rememberPcScreenAndSoundInput(
     val showOnPickerOpen = animatedConnectionId != null && playState.showOnPickerConnectionId == animatedConnectionId
     val (searchingTvs, castTargets) = rememberCastTargetsWhilePickerOpen(screenController, animatedConnectionId, showOnPickerOpen)
     val satRow = remember(connUi, animatedConnectionId) { knownSatelliteRowForPlay(animatedConnectionId, connUi) }
-    val isTv = sources.controller.deps.isTelevision
+    val isTv = sources.hostServices.isTelevision
     return remember(
         satRow,
         pcScreens,

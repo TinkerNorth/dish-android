@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
 import com.tinkernorth.dish.composer.LinkState
-import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.activeLocalEndingFor
 import com.tinkernorth.dish.composer.shouldShowPlayCardFor
 import com.tinkernorth.dish.core.model.CastTarget
@@ -41,12 +40,12 @@ internal suspend fun reconcilePendingPlaysStream(
         sources.hostFeatures.state,
         ::Triple,
     ).collect { (connUi, screens, features) ->
-        reconcilePendingPlaysSnapshot(sources.controller, playSheets, connUi, screens, features)
+        reconcilePendingPlaysSnapshot(sources.dispatcher, playSheets, connUi, screens, features)
     }
 }
 
 private fun reconcilePendingPlaysSnapshot(
-    controller: MainShellController,
+    dispatcher: ShellCommandDispatcher,
     playSheets: PlaySheetsViewModel,
     connUi: ConnectionsUiState,
     screens: Map<String, PcScreen>,
@@ -60,7 +59,7 @@ private fun reconcilePendingPlaysSnapshot(
         linkStates = linkStates,
         screens = screens,
         hostFeatures = features,
-        bindContextFor = { id -> controller.buildPlayAutoBindContext(id, connUi) },
+        bindContextFor = { id -> dispatcher.buildPlayAutoBindContext(id, connUi) },
     )
 }
 
@@ -144,33 +143,4 @@ internal fun buildHomePlayCards(
             )
         }
     return (satCards + moonCards).toDishList()
-}
-
-internal fun MainShellController.isShowingPictureHere(connectionId: String): Boolean =
-    screenController
-        ?.screens
-        ?.screenOf(connectionId)
-        ?.viewing
-        ?.picture != null
-
-internal fun MainShellController.openGamepadOrPlaySurface(
-    connectionId: String,
-    slotId: String,
-) {
-    if (isShowingPictureHere(connectionId)) {
-        deps.nav.toPlaySurface(connectionId = connectionId, initialLayer = PlayLayer.GAMEPAD)
-    } else {
-        deps.nav.toGamepad(connectionId = connectionId, skin = deps.mainViewModel.gamepadSkinFor(slotId))
-    }
-}
-
-internal fun MainShellController.openTouchpadOrPlaySurface(
-    connectionId: String,
-    slotId: String,
-) {
-    if (isShowingPictureHere(connectionId)) {
-        deps.nav.toPlaySurface(connectionId = connectionId, initialLayer = PlayLayer.TOUCHPAD)
-    } else {
-        deps.nav.toTouchpad(connectionId = connectionId, slotId = slotId)
-    }
 }

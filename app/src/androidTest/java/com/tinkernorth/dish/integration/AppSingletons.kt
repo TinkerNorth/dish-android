@@ -129,13 +129,13 @@ object AppSingletons {
     }
 
     private fun captureActivitySingletons(activity: MainActivity) {
-        satellite = activity.satellite
-        hub = activity.hub
-        registry = activity.gamepadRegistry
-        play = activity.play
-        streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
-        heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
-        screenController = activity.screenController
+        satellite = activity.eventDeps.satellite
+        hub = activity.eventDeps.hub
+        registry = activity.chromeDeps.gamepad.gamepadRegistry
+        play = activity.chromeDeps.gamepad.play
+        streaming = activity.eventDeps.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
+        heartbeats = activity.eventDeps.awayMeter.fieldValue("heartbeats") as HeartbeatReader
+        screenController = activity.startupDeps.screenController
     }
 
     // Android 17 asks a person before Dish reaches a host on the local network. Until they agree,

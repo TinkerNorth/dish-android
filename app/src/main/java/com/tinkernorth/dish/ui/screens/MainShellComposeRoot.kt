@@ -67,20 +67,34 @@ internal class MainShellChromeDeps(
 )
 
 @Stable
-internal class MainShellComposeSources(
-    val viewModels: MainShellViewModels,
-    val controller: MainShellController,
+internal class MainShellFeedDeps(
     val play: PlayComposer,
     val micIndicator: MicIndicatorCoordinator,
     val foregroundDiscovery: ForegroundDiscoveryCoordinator,
     val blockerFeed: ConnectionsBlockerFeed,
     val hostFeatures: SatelliteHostFeaturesStore,
     val updateNotices: UpdateNotices,
+)
+
+@Stable
+internal class MainShellComposeSources(
+    val viewModels: MainShellViewModels,
+    val sessionVms: MainShellSessionViewModels,
+    val dispatcher: ShellCommandDispatcher,
+    val hostServices: ShellHostServices,
+    val screenServices: ShellScreenServices? = null,
+    val feeds: MainShellFeedDeps,
     val chrome: MainShellChromeDeps,
 ) {
     val snackbarHostState: SnackbarHostState get() = chrome.snackbarHostState
     val gamepadHost: GamepadActivityHost? get() = chrome.gamepadHost
     val modalRegistry: ShellModalRegistry get() = chrome.modalRegistry
+    val play: PlayComposer get() = feeds.play
+    val micIndicator: MicIndicatorCoordinator get() = feeds.micIndicator
+    val foregroundDiscovery: ForegroundDiscoveryCoordinator get() = feeds.foregroundDiscovery
+    val blockerFeed: ConnectionsBlockerFeed get() = feeds.blockerFeed
+    val hostFeatures: SatelliteHostFeaturesStore get() = feeds.hostFeatures
+    val updateNotices: UpdateNotices get() = feeds.updateNotices
 }
 
 @Composable
@@ -94,7 +108,7 @@ internal fun MainShellComposeRoot(
     val vms = sources.viewModels
     val themeMode by vms.settings.themeMode.collectAsStateWithLifecycle()
     val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
-    val isTelevision = sources.controller.deps.isTelevision
+    val isTelevision = sources.hostServices.isTelevision
     val guardGamepad = remember(isTelevision) { inputOwnershipPolicyFor(isTelevision).guardModalWindowsFromGamepad }
     val gamepadHost = sources.gamepadHost
     val modalRegistry = sources.modalRegistry
@@ -130,9 +144,10 @@ internal fun MainShellComposeRoot(
                 ArtReadinessWatcherLeaf(sources = sources, streamDeps = streamDeps)
             }
             PairingSheetLeaf(
-                controller = sources.controller,
+                pairing = sources.sessionVms.pairing,
                 connections = vms.connections,
                 deviceNameFlow = vms.settings.deviceName,
+                onIntent = sources.dispatcher::handle,
             )
             MoonlightPairingOverlayLeaf(connections = vms.connections)
             BluetoothSheetLeaf(btPairing = vms.btPairing)
@@ -142,7 +157,7 @@ internal fun MainShellComposeRoot(
 
 @Composable
 private fun ShellEntityPrunerLeaf(sources: MainShellComposeSources) {
-    val controller = sources.controller
+    val dispatcher = sources.dispatcher
     val slotIds by remember(sources) {
         sources.viewModels.main.structuralUiState
             .map { ui -> ui.slots.mapTo(hashSetOf()) { it.id } }
@@ -162,26 +177,27 @@ private fun ShellEntityPrunerLeaf(sources: MainShellComposeSources) {
                 }
             }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = emptySet())
-    LaunchedEffect(slotIds, connIds, controller) {
+    LaunchedEffect(slotIds, connIds, dispatcher) {
         if (slotIds.isNotEmpty() || connIds.isNotEmpty()) {
-            controller.pruneStaleNavigationEntities(knownSlotIds = slotIds, knownConnectionIds = connIds)
+            dispatcher.pruneStaleNavigationEntities(knownSlotIds = slotIds, knownConnectionIds = connIds)
         }
     }
 }
 
 @Composable
 private fun DeepLinkHydrationLeaf(sources: MainShellComposeSources) {
-    val controller = sources.controller
-    val initialPending = remember(controller) { controller.state.value.pendingDeepLink }
-    val pending by remember(controller) { controller.pendingDeepLink }
+    val navVm = sources.sessionVms.nav
+    val dispatcher = sources.dispatcher
+    val initialPending = remember(navVm) { navVm.state.value.pendingDeepLink }
+    val pending by remember(navVm) { navVm.pendingDeepLink }
         .collectAsStateWithLifecycle(initialValue = initialPending)
-    LaunchedEffect(pending, controller) {
+    LaunchedEffect(pending, dispatcher) {
         val next = pending ?: return@LaunchedEffect
         awaitAndReplayPendingDeepLink(
             pending = next,
             mainUiFlow = sources.viewModels.main.uiState,
             connectionsUiFlow = sources.viewModels.connections.ui,
-            controller = controller,
+            dispatcher = dispatcher,
         )
     }
 }
@@ -192,28 +208,36 @@ private fun ShellChromeAndContentLeaf(
     postureFlow: StateFlow<Posture>,
     modalRegistry: ShellModalRegistry,
 ) {
-    val controller = sources.controller
-    val initialChrome = remember(controller) { stripPairingForChrome(controller.state.value) }
-    val chromeState by remember(controller) { controller.chromeState }.collectAsStateWithLifecycle(initialValue = initialChrome)
+    val navVm = sources.sessionVms.nav
+    val pairingVm = sources.sessionVms.pairing
+    val initialChrome = remember(navVm) { stripOverlaysForChrome(navVm.state.value) }
+    val chromeState by remember(navVm) { navVm.chromeState }.collectAsStateWithLifecycle(initialValue = initialChrome)
     val posture by postureFlow.collectAsStateWithLifecycle()
     val bookHingeBounds = remember(posture) { bookHingeBoundsFor(posture) }
     val updateChip = rememberUpdateChipUi(sources = sources, dismissed = chromeState.updateChipDismissed)
-    val onIntent = sources.controller::handle
+    val onIntent = sources.dispatcher::handle
     val btUi = sources.viewModels.btPairing.ui
     val moonlightPin = sources.viewModels.connections.moonlightPin
     val hasOpenModal =
-        remember(controller, btUi, moonlightPin, modalRegistry) {
+        remember(navVm, pairingVm, btUi, moonlightPin, modalRegistry) {
             {
-                controller.state.value.hasOpenModal ||
+                navVm.state.value.hasOpenModal ||
+                    pairingVm.activePairing.value != null ||
                     btUi.value.open ||
                     moonlightPin.value != null ||
                     modalRegistry.hasActiveModal()
             }
         }
     val modalOpenFlow =
-        remember(controller, btUi, moonlightPin, modalRegistry) {
-            combine(controller.state, btUi, moonlightPin, modalRegistry.activeCount) { nav, bt, pin, count ->
-                nav.hasOpenModal || bt.open || pin != null || count > 0
+        remember(navVm, pairingVm, btUi, moonlightPin, modalRegistry) {
+            combine(
+                navVm.state,
+                pairingVm.activePairing,
+                btUi,
+                moonlightPin,
+                modalRegistry.activeCount,
+            ) { nav, pairing, bt, pin, count ->
+                nav.hasOpenModal || pairing != null || bt.open || pin != null || count > 0
             }.distinctUntilChanged()
         }
     val tvDetailOpen = isTvShellDetailOpen(chromeState)
@@ -227,7 +251,7 @@ private fun ShellChromeAndContentLeaf(
             place = chromeState.place,
             updateChip = updateChip,
             hasOpenModal = hasOpenModal,
-            scrollToTopEvents = controller.scrollToTopEvents,
+            scrollToTopEvents = navVm.scrollToTopEvents,
             snackbarHostState = sources.snackbarHostState,
             onIntent = onIntent,
             sessionBarContent = { compact -> SessionBarLeaf(sources = sources, compact = compact, onIntent = onIntent) },
@@ -264,21 +288,20 @@ internal fun BluetoothSheetLeaf(btPairing: BluetoothHostPairingViewModel) {
 
 @Composable
 internal fun PairingSheetLeaf(
-    controller: MainShellController,
+    pairing: SatellitePairingViewModel,
     connections: ConnectionsViewModel,
     deviceNameFlow: StateFlow<String>,
+    onIntent: (ShellIntent) -> Unit,
 ) {
-    val initialPairing = remember(controller) { controller.state.value.activePairing }
-    val activePairing by remember(controller) { controller.activePairing }
-        .collectAsStateWithLifecycle(initialValue = initialPairing)
+    val activePairing by pairing.activePairing.collectAsStateWithLifecycle()
     val activeServerId = activePairing?.server?.let(::satelliteConnectionIdFor)
-    LaunchedEffect(activeServerId, connections) {
+    LaunchedEffect(activeServerId, connections, pairing) {
         val targetId = activeServerId ?: return@LaunchedEffect
         connections.ui
             .map { ui -> isSatelliteConnectedInUi(ui, targetId) }
             .distinctUntilChanged()
             .filter { it }
-            .collect { controller.dismissPairingOnConnect() }
+            .collect { pairing.dismissOnConnect() }
     }
     if (activePairing == null) return
     val deviceName by deviceNameFlow.collectAsStateWithLifecycle()
@@ -286,10 +309,10 @@ internal fun PairingSheetLeaf(
     if (pairingSheet != null) {
         PairingModalSheet(
             ui = pairingSheet,
-            onSubmitPin = { controller.handle(ShellIntent.SubmitPairingPin(it)) },
-            onRetryApproval = { controller.handle(ShellIntent.RetryPairingApproval) },
-            onSaveDeviceName = { controller.handle(ShellIntent.SaveDeviceName(it)) },
-            onDismiss = { controller.handle(ShellIntent.DismissPairingSheet) },
+            onSubmitPin = { onIntent(ShellIntent.SubmitPairingPin(it)) },
+            onRetryApproval = { onIntent(ShellIntent.RetryPairingApproval) },
+            onSaveDeviceName = { onIntent(ShellIntent.SaveDeviceName(it)) },
+            onDismiss = { onIntent(ShellIntent.DismissPairingSheet) },
         )
     }
 }

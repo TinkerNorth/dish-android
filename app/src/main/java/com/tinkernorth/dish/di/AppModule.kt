@@ -14,6 +14,7 @@ import com.tinkernorth.dish.composer.ScreenControlPort
 import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.core.jni.DefaultPlaySurfaceNativeGateway
 import com.tinkernorth.dish.core.jni.PlaySurfaceNativeGateway
+import com.tinkernorth.dish.core.net.SatellitePairingPort
 import com.tinkernorth.dish.core.net.WakeOnLanPort
 import com.tinkernorth.dish.repository.KeystoreSecretSealer
 import com.tinkernorth.dish.repository.SecretSealer
@@ -21,6 +22,7 @@ import com.tinkernorth.dish.source.bluetooth.AndroidHidProxyClient
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothHidSession
 import com.tinkernorth.dish.source.bluetooth.HidProxyClient
+import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.WakeOnLanCoordinator
 import com.tinkernorth.dish.source.screen.NativeScreenViewers
 import com.tinkernorth.dish.source.screen.ScreenController
@@ -127,6 +129,10 @@ object AppModule {
     @Provides
     @Singleton
     fun provideWakeOnLanPort(coordinator: WakeOnLanCoordinator): WakeOnLanPort = coordinator
+
+    @Provides
+    @Singleton
+    fun provideSatellitePairingPort(manager: SatelliteConnectionManager): SatellitePairingPort = manager
 
     @Provides
     @Singleton

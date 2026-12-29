@@ -13,15 +13,16 @@ import com.tinkernorth.dish.ui.kit.toDishList
 
 @Composable
 internal fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
-    val controller = sources.controller
-    val initialOverlay = remember(controller) { overlayStateOf(controller.state.value) }
-    val overlay by remember(controller) { controller.overlayState }
+    val navVm = sources.sessionVms.nav
+    val dispatcher = sources.dispatcher
+    val initialOverlay = remember(navVm) { overlayStateOf(navVm.state.value) }
+    val overlay by remember(navVm) { navVm.overlayState }
         .collectAsStateWithLifecycle(initialValue = initialOverlay)
     val structuralMain by sources.viewModels.main.structuralUiState
         .collectAsStateWithLifecycle()
-    val onIntent = controller::handle
+    val onIntent = dispatcher::handle
 
-    ShellAddAddressSheetLeaf(overlay = overlay, controller = controller, onIntent = onIntent)
+    ShellAddAddressSheetLeaf(overlay = overlay, dispatcher = dispatcher, onIntent = onIntent)
     ShellConfirmDialogsLeaf(overlay = overlay, onIntent = onIntent)
     ShellSecondaryOverlaysLeaf(
         overlay = overlay,
@@ -35,12 +36,12 @@ internal fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
 @Composable
 private fun ShellAddAddressSheetLeaf(
     overlay: ShellOverlayState,
-    controller: MainShellController,
+    dispatcher: ShellCommandDispatcher,
     onIntent: (ShellIntent) -> Unit,
 ) {
     if (!overlay.showAddAddressSheet) return
-    val onSubmitSatellite = remember(controller) { DishSuspendCallback(controller::submitManualSatellite) }
-    val onSubmitMoonlight = remember(controller) { DishSuspendCallback(controller::submitManualMoonlight) }
+    val onSubmitSatellite = remember(dispatcher) { DishSuspendCallback(dispatcher::submitManualSatellite) }
+    val onSubmitMoonlight = remember(dispatcher) { DishSuspendCallback(dispatcher::submitManualMoonlight) }
     val prefill = overlay.addAddressPrefill
     val editing = prefill?.editingConnectionId != null
     AddByAddressModalSheet(

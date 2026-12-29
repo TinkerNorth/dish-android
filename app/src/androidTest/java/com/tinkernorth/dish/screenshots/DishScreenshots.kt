@@ -194,11 +194,11 @@ class DishScreenshots {
     }
 
     private fun captureMainActivitySingletons(activity: MainActivity) {
-        satellite = activity.satellite
-        val slots = activity.hub.testSlotStores()
+        satellite = activity.eventDeps.satellite
+        val slots = activity.eventDeps.hub.testSlotStores()
         bindingStore = slots.bindings
         typeStore = slots.types
-        registry = activity.gamepadRegistry
+        registry = activity.chromeDeps.gamepad.gamepadRegistry
         val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
         batteryStore = (vm.fieldValue("telemetry") as MainTelemetrySources).batteryStatusStore
     }

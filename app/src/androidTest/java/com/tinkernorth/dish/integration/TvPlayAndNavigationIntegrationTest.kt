@@ -158,7 +158,7 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
             scenario.onActivity { activity ->
                 activity.openExternalLink(
                     url = privacyUrl,
-                    notifications = activity.notifications,
+                    notifications = activity.eventDeps.notifications,
                     title = activity.getString(R.string.menu_privacy_policy),
                 )
             }
