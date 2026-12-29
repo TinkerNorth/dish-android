@@ -88,8 +88,12 @@ constexpr uint64_t CHORD_HOLD_SELECT_START = 1ULL;
 constexpr uint64_t CHORD_HOLD_START_ONLY = 2ULL;
 constexpr uint64_t CHORD_HOLD_KIND_MASK = 3ULL;
 constexpr uint64_t CHORD_HOLD_FIRED = 1ULL << 2U;
-constexpr uint16_t kFourButtonChordMask =
-    gamepad::XUSB_LB | gamepad::XUSB_RB | gamepad::XUSB_BACK | gamepad::XUSB_START;
+constexpr uint32_t kLbRbMask =
+    static_cast<uint32_t>(gamepad::XUSB_LB) | static_cast<uint32_t>(gamepad::XUSB_RB);
+constexpr uint32_t kStartMask = static_cast<uint32_t>(gamepad::XUSB_START);
+constexpr uint32_t kBackMask = static_cast<uint32_t>(gamepad::XUSB_BACK);
+constexpr uint32_t kStartBackMask = kBackMask | kStartMask;
+constexpr uint32_t kFourButtonChordMask = kLbRbMask | kStartBackMask;
 
 uint64_t packChordHold(const uint64_t kind, const bool fired, const uint64_t downMs) noexcept {
     return (downMs << 3U) | (fired ? CHORD_HOLD_FIRED : 0ULL) | (kind & CHORD_HOLD_KIND_MASK);
@@ -97,8 +101,7 @@ uint64_t packChordHold(const uint64_t kind, const bool fired, const uint64_t dow
 
 uint64_t defaultMonotonicNs() noexcept {
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
 }
 
 uint64_t packDesktopWord0(const DeviceState& s, const uint16_t wireButtons) noexcept {
@@ -419,12 +422,13 @@ SlotTable::ChordOutcome SlotTable::evaluatePlayIntercept(const size_t index, Hot
 
     const uint64_t now = nowMs();
     const bool desktopMode = (flags & PLAY_INTERCEPT_DESKTOP) != 0U;
+    const uint32_t rawMask = rawButtons;
     uint16_t wireButtons = rawButtons;
 
-    const bool allFour = (rawButtons & kFourButtonChordMask) == kFourButtonChordMask;
-    const bool lbOrRb = (rawButtons & (gamepad::XUSB_LB | gamepad::XUSB_RB)) != 0U;
-    const bool hasStart = (rawButtons & gamepad::XUSB_START) != 0U;
-    const bool hasBack = (rawButtons & gamepad::XUSB_BACK) != 0U;
+    const bool allFour = (rawMask & kFourButtonChordMask) == kFourButtonChordMask;
+    const bool lbOrRb = (rawMask & kLbRbMask) != 0U;
+    const bool hasStart = (rawMask & kStartMask) != 0U;
+    const bool hasBack = (rawMask & kBackMask) != 0U;
 
     if (allFour) {
         if (!slot.chordFourBtnFired) {
@@ -433,7 +437,7 @@ SlotTable::ChordOutcome SlotTable::evaluatePlayIntercept(const size_t index, Hot
         }
         chordHoldWords_[index].store(0ULL, std::memory_order_release);
         startPulseEndMs_[index].store(0ULL, std::memory_order_release);
-        wireButtons = static_cast<uint16_t>(rawButtons & ~(gamepad::XUSB_START | gamepad::XUSB_BACK));
+        wireButtons = static_cast<uint16_t>(rawMask & ~kStartBackMask);
     } else {
         slot.chordFourBtnFired = false;
         if (hasStart && hasBack && !lbOrRb) {
@@ -450,8 +454,7 @@ SlotTable::ChordOutcome SlotTable::evaluatePlayIntercept(const size_t index, Hot
                                                       std::memory_order_release);
                 }
             }
-            wireButtons =
-                static_cast<uint16_t>(rawButtons & ~(gamepad::XUSB_START | gamepad::XUSB_BACK));
+            wireButtons = static_cast<uint16_t>(rawMask & ~kStartBackMask);
         } else if (hasStart && !hasBack && !lbOrRb) {
             startPulseEndMs_[index].store(0ULL, std::memory_order_release);
             uint64_t cur = chordHoldWords_[index].load(std::memory_order_acquire);
@@ -466,19 +469,19 @@ SlotTable::ChordOutcome SlotTable::evaluatePlayIntercept(const size_t index, Hot
                                                       std::memory_order_release);
                 }
             }
-            wireButtons = static_cast<uint16_t>(rawButtons & ~gamepad::XUSB_START);
+            wireButtons = static_cast<uint16_t>(rawMask & ~kStartMask);
         } else {
             const uint64_t prev = chordHoldWords_[index].exchange(0ULL, std::memory_order_acq_rel);
             if (prev != 0ULL && (prev & CHORD_HOLD_FIRED) == 0ULL &&
                 (prev & CHORD_HOLD_KIND_MASK) == CHORD_HOLD_START_ONLY && !desktopMode) {
                 startPulseEndMs_[index].store(now + CHORD_START_TAP_PULSE_MS,
                                               std::memory_order_release);
-                wireButtons = static_cast<uint16_t>(rawButtons | gamepad::XUSB_START);
+                wireButtons = static_cast<uint16_t>(rawMask | kStartMask);
             } else {
                 const uint64_t pulseEnd = startPulseEndMs_[index].load(std::memory_order_acquire);
                 if (pulseEnd != 0ULL) {
                     if (now < pulseEnd && !desktopMode) {
-                        wireButtons = static_cast<uint16_t>(rawButtons | gamepad::XUSB_START);
+                        wireButtons = static_cast<uint16_t>(rawMask | kStartMask);
                     } else {
                         startPulseEndMs_[index].store(0ULL, std::memory_order_release);
                     }
@@ -538,9 +541,7 @@ void SlotTable::setPlayInterceptFlags(const bool active, const bool desktopMode,
             resetToNeutral(slot);
         }
     }
-    if (!isDesktop) {
-        clearDesktopPad();
-    }
+    if (!isDesktop) { clearDesktopPad(); }
 }
 
 uint32_t SlotTable::pollPlayChordAndTimers(const uint64_t nowNs) {
@@ -626,9 +627,7 @@ bool SlotTable::takeUsbReport(const size_t index, HotSlot& slot, const DeviceSta
     const uint16_t rawButtons = s.wButtons;
     s.wButtons = outcome.wireButtons;
     const bool publish = gamepad::consumePublishIfChanged(s);
-    if (!publish) {
-        s.wButtons = rawButtons;
-    }
+    if (!publish) { s.wButtons = rawButtons; }
     return publish;
 }
 
@@ -690,9 +689,7 @@ void SlotTable::applyUsbFrame(const int32_t deviceId, const UsbFrame& frame) {
     case SLOT_NONE:
         break;
     }
-    if (withGamepad) {
-        slot.state.wButtons = savedRawButtons;
-    }
+    if (withGamepad) { slot.state.wButtons = savedRawButtons; }
 }
 
 void SlotTable::applyUsbReport(const int32_t deviceId, const DeviceState& nu) {
@@ -777,7 +774,7 @@ void SlotTable::applyKeyEdge(HotSlot& slot, const int32_t keyCode, const int32_t
     slot.hasState = true;
     if (!gamepad::applyKey(slot.state, keyCode, action == gamepad::KEY_ACTION_DOWN)) return;
     mirrorIfInspecting(slot);
-    const size_t idx = static_cast<size_t>(&slot - slots_.data());
+    const auto idx = static_cast<size_t>(&slot - slots_.data());
     publishInterceptedIfChanged(idx, slot);
 }
 

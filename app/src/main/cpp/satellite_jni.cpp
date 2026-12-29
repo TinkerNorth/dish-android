@@ -1378,9 +1378,8 @@ Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_readDesktopPadSnapshot(JNI
     dish_slots::DesktopPadSnapshot snap{};
     if (!g_slotTable.readDesktopPadSnapshot(snap)) return JNI_FALSE;
     jint values[7] = {
-        static_cast<jint>(snap.wButtons), static_cast<jint>(snap.bLT),
-        static_cast<jint>(snap.bRT),      static_cast<jint>(snap.sLX),
-        static_cast<jint>(snap.sLY),      static_cast<jint>(snap.sRX),
+        static_cast<jint>(snap.wButtons), static_cast<jint>(snap.bLT), static_cast<jint>(snap.bRT),
+        static_cast<jint>(snap.sLX),      static_cast<jint>(snap.sLY), static_cast<jint>(snap.sRX),
         static_cast<jint>(snap.sRY),
     };
     env->SetIntArrayRegion(out7, 0, 7, values);
