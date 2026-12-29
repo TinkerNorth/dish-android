@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.core.net.moonlight
 
+import com.tinkernorth.dish.core.net.generateSecurePin
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
@@ -23,9 +24,6 @@ import javax.crypto.spec.SecretKeySpec
 private const val AES_KEY_LEN = 16
 const val GCM_TAG_LEN = 16
 
-private const val PIN_DIGITS = 4
-private const val PIN_RANGE = 10_000
-
 private val secureRandom = SecureRandom()
 
 fun randomBytes(length: Int): ByteArray = ByteArray(length).also { secureRandom.nextBytes(it) }
@@ -33,11 +31,9 @@ fun randomBytes(length: Int): ByteArray = ByteArray(length).also { secureRandom.
 /**
  * The pairing PIN shown to the user, who types it into the host: four digits, 0 to 9, in every
  * locale. [pairingKey] hashes these characters as ASCII and the host hashes what was typed, so
- * the two keys agree only when both sides hold the same ASCII digits. A format string would
- * write them in the digits of the phone's language (Arabic-Indic on a phone set to Arabic, and
- * so on), which the user cannot type into a host and ASCII cannot carry.
+ * the two keys agree only when both sides hold the same ASCII digits.
  */
-fun randomPin(): String = secureRandom.nextInt(PIN_RANGE).toString().padStart(PIN_DIGITS, '0')
+fun randomPin(): String = generateSecurePin()
 
 fun sha256(vararg parts: ByteArray): ByteArray =
     MessageDigest.getInstance("SHA-256").run {

@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
-import com.tinkernorth.dish.core.net.moonlight.CRLF
+import com.tinkernorth.dish.core.net.moonlight.CONTENT_LENGTH
 import com.tinkernorth.dish.core.net.moonlight.MoonlightAnnounceConfig
 import com.tinkernorth.dish.core.net.moonlight.Request
 import com.tinkernorth.dish.core.net.moonlight.Response
@@ -12,11 +12,13 @@ import com.tinkernorth.dish.core.net.moonlight.announce
 import com.tinkernorth.dish.core.net.moonlight.announceSdp
 import com.tinkernorth.dish.core.net.moonlight.describe
 import com.tinkernorth.dish.core.net.moonlight.options
-import com.tinkernorth.dish.core.net.moonlight.parseResponse
+import com.tinkernorth.dish.core.net.moonlight.parseResponseHead
 import com.tinkernorth.dish.core.net.moonlight.play
 import com.tinkernorth.dish.core.net.moonlight.setup
-import java.io.BufferedReader
+import com.tinkernorth.dish.core.net.urlHost
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -77,7 +79,7 @@ class MoonlightRtspClient(
     ): StreamPorts? = handshake(MoonlightAnnounceConfig(width = width, height = height, fps = fps))
 
     fun handshake(config: MoonlightAnnounceConfig): StreamPorts? {
-        val target = "rtsp://$address:$rtspPort"
+        val target = "rtsp://${urlHost(address)}:$rtspPort"
         if (!openSession(target)) return null
         val streams = setupStreams() ?: return null
         if (!startStreams(target, announceSdp(config))) return null
@@ -165,10 +167,10 @@ class MoonlightRtspClient(
                 socket.soTimeout = READ_TIMEOUT_MS
                 Log.d(TAG, "-> $stage")
                 socket.getOutputStream().apply {
-                    write(request.encode().toByteArray())
+                    write(request.encode().toByteArray(Charsets.UTF_8))
                     flush()
                 }
-                accept(readResponse(socket.getInputStream().bufferedReader()))
+                accept(readResponse(socket.getInputStream().buffered()))
             }
         } catch (e: IOException) {
             Log.w(TAG, "$stage failed: ${e.javaClass.simpleName}: ${e.message}")
@@ -187,59 +189,102 @@ class MoonlightRtspClient(
     }
 
     /**
-     * Read one RTSP response: status + headers until a blank line, then the
-     * body. Content-length frames it when the host sends one; the host does not
-     * on DESCRIBE, and since it closes the connection once it has answered, the
-     * rest of the stream is the body.
+     * Read one RTSP response: status + headers until a blank line (capped at 16 KiB), then the
+     * body. Content-length frames it when the host sends one; when omitted (e.g. DESCRIBE), the
+     * body runs to EOF capped at 64 KiB so a hostile peer cannot trigger OOM.
      */
-    private fun readResponse(reader: BufferedReader): Response? {
-        val header = readHeaderBlock(reader) ?: return null
-        val declared = declaredContentLength(header)
-        val body = if (declared != null) readExactly(reader, declared) else reader.readText()
-        val raw = header + body
-        return parseResponse(raw).also {
-            if (it == null) Log.w(TAG, "unparsable reply to $stage: ${escape(raw)}")
-        }
-    }
-
-    // Null means the host hung up before answering at all, which is a different failure from an
-    // answer this client could not parse.
-    private fun readHeaderBlock(reader: BufferedReader): String? {
-        var line = reader.readLine()
-        if (line == null) {
-            Log.w(TAG, "host closed the connection during $stage, before answering")
+    private fun readResponse(input: InputStream): Response? {
+        val headerLines = readHeaderLines(input) ?: return null
+        val head = parseResponseHead(headerLines)
+        if (head == null) {
+            Log.w(TAG, "unparsable reply to $stage: ${escape(headerLines.firstOrNull().orEmpty())}")
             return null
         }
-        val header = StringBuilder()
-        while (line != null && line.isNotEmpty()) {
-            header.append(line).append(CRLF)
-            line = reader.readLine()
-        }
-        header.append(CRLF)
-        return header.toString()
+        val body = readBody(input, head.options[CONTENT_LENGTH]) ?: return null
+        return head.copy(payload = body)
     }
 
-    // Absent means read to end of stream instead: some hosts answer without a length at all.
-    private fun declaredContentLength(header: String): Int? =
-        CONTENT_LENGTH
-            .find(header)
-            ?.groupValues
-            ?.get(1)
-            ?.toIntOrNull()
-
-    /** Hands back what arrived even when the host stops short of its own count. */
-    private fun readExactly(
-        reader: BufferedReader,
-        count: Int,
-    ): String {
-        val out = CharArray(count.coerceIn(0, MAX_BODY_CHARS))
-        var filled = 0
-        while (filled < out.size) {
-            val n = reader.read(out, filled, out.size - filled)
-            if (n < 0) break
-            filled += n
+    // Null means the host hung up before finishing headers or exceeded the 16 KiB header cap.
+    private fun readHeaderLines(input: InputStream): List<String>? {
+        val raw = ByteArrayOutputStream()
+        var newlines = 0
+        while (raw.size() < MAX_HEAD_BYTES) {
+            val b = input.read()
+            if (b < 0) {
+                if (raw.size() == 0) {
+                    Log.w(TAG, "host closed the connection during $stage, before answering")
+                } else {
+                    Log.w(TAG, "truncated response headers during $stage")
+                }
+                return null
+            }
+            raw.write(b)
+            when (b) {
+                LF -> if (++newlines == 2) return splitLines(raw.toByteArray())
+                CR -> Unit
+                else -> newlines = 0
+            }
         }
-        return out.concatToString(0, filled)
+        Log.w(TAG, "response headers exceeded $MAX_HEAD_BYTES bytes during $stage")
+        return null
+    }
+
+    private fun splitLines(raw: ByteArray): List<String> =
+        raw
+            .toString(Charsets.UTF_8)
+            .split("\r\n", "\n")
+            .filter { it.isNotEmpty() }
+
+    private fun readBody(
+        input: InputStream,
+        rawLength: String?,
+    ): String? {
+        if (rawLength != null) {
+            val declared = rawLength.trim().toLongOrNull()
+            if (declared == null || declared < 0L || declared > MAX_BODY_BYTES.toLong()) {
+                Log.w(TAG, "invalid or oversized Content-Length '$rawLength' during $stage")
+                return null
+            }
+            return readExactBytes(input, declared.toInt())?.toString(Charsets.UTF_8)
+        }
+        val bytes = readBoundedToEnd(input, MAX_UNBOUNDED_BODY_BYTES)
+        if (bytes == null) {
+            Log.w(TAG, "unbounded response body exceeded $MAX_UNBOUNDED_BODY_BYTES bytes during $stage")
+            return null
+        }
+        return bytes.toString(Charsets.UTF_8)
+    }
+
+    private fun readExactBytes(
+        input: InputStream,
+        count: Int,
+    ): ByteArray? {
+        val out = ByteArrayOutputStream(minOf(count, COPY_BUFFER))
+        val buf = ByteArray(COPY_BUFFER)
+        var remaining = count
+        while (remaining > 0) {
+            val n = input.read(buf, 0, minOf(buf.size, remaining))
+            if (n < 0) return null
+            out.write(buf, 0, n)
+            remaining -= n
+        }
+        return out.toByteArray()
+    }
+
+    private fun readBoundedToEnd(
+        input: InputStream,
+        maxBytes: Int,
+    ): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(COPY_BUFFER)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toByteArray()
+            total += n
+            if (total > maxBytes.toLong()) return null
+            out.write(buf, 0, n)
+        }
     }
 
     /** Line ends spelled out, so a framing bug is readable in a log line. */
@@ -256,9 +301,11 @@ class MoonlightRtspClient(
         const val CONNECT_TIMEOUT_MS = 5_000
         const val READ_TIMEOUT_MS = 5_000
         const val RAW_LOG_CHARS = 512
-        const val MAX_BODY_CHARS = 256 * 1024
-
-        // Compiled once: readResponse runs on every RTSP exchange of a session setup.
-        val CONTENT_LENGTH = Regex("""(?i)content-length:\s*(\d+)""")
+        const val MAX_HEAD_BYTES = 16 * 1024
+        const val MAX_UNBOUNDED_BODY_BYTES = 64 * 1024
+        const val MAX_BODY_BYTES = 256 * 1024
+        const val COPY_BUFFER = 8 * 1024
+        const val CR = '\r'.code
+        const val LF = '\n'.code
     }
 }

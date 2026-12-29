@@ -71,6 +71,8 @@ internal class MoonlightHttp11Client(
      */
     private val upgrade: ((socket: Socket, host: String, port: Int) -> Socket)? = null,
 ) {
+    internal val defaultPort: Int = if (upgrade != null) DEFAULT_HTTPS_PORT else DEFAULT_HTTP_PORT
+
     /**
      * GETs [urlString], or `Reply(0, "")` if the host never answered.
      *
@@ -87,7 +89,7 @@ internal class MoonlightHttp11Client(
     ): MoonlightHttpGateway.Reply {
         val uri = runCatching { URI(urlString) }.getOrNull()
         val host = uri?.host
-        val port = if (uri != null && uri.port > 0) uri.port else DEFAULT_HTTP_PORT
+        val port = if (uri != null && uri.port > 0) uri.port else defaultPort
         if (uri == null || host == null || port > MAX_PORT) {
             Log.w(TAG, "not a usable http url: $urlString")
             return UNREACHABLE
@@ -111,7 +113,7 @@ internal class MoonlightHttp11Client(
     ): MoonlightHttpGateway.BinaryReply {
         val uri = runCatching { URI(urlString) }.getOrNull()
         val host = uri?.host
-        val port = if (uri != null && uri.port > 0) uri.port else DEFAULT_HTTP_PORT
+        val port = if (uri != null && uri.port > 0) uri.port else defaultPort
         if (uri == null || host == null || port > MAX_PORT) {
             Log.w(TAG, "not a usable http url: $urlString")
             return UNREACHABLE_BINARY
@@ -175,7 +177,7 @@ internal class MoonlightHttp11Client(
         }
 
     /** The request line and headers, CRLF-terminated per RFC 9112. */
-    private fun head(
+    internal fun head(
         uri: URI,
         host: String,
         port: Int,
@@ -185,7 +187,7 @@ internal class MoonlightHttp11Client(
         // Host carries the port whenever it is not the scheme default. URI.getHost
         // already returns an IPv6 literal in its bracketed form, which is what the
         // header wants too.
-        val authority = if (port == DEFAULT_HTTP_PORT) host else "$host:$port"
+        val authority = if (port == defaultPort) host else "$host:$port"
         return "GET $target HTTP/1.1\r\n" +
             "Host: $authority\r\n" +
             "User-Agent: $USER_AGENT\r\n" +
@@ -317,30 +319,35 @@ internal class MoonlightHttp11Client(
     ): ByteArray? {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(COPY_BUFFER)
-        var done = false
-        while (!done) {
-            val size =
-                readLine(input)
-                    ?.substringBefore(';')
-                    ?.trim()
-                    ?.toLongOrNull(HEX)
-            if (size == null || size <= 0L) {
-                done = true
-            } else {
-                val room = maxBytes.toLong() - out.size().toLong()
-                if (size > room) return null
-                copyBounded(input, out, buf, size.toInt())
-                readLine(input) // the CRLF that closes the chunk
-            }
+        while (true) {
+            val size = parseChunkSize(readLine(input)) ?: return null
+            if (size == 0L) return if (drainChunkTrailers(input)) out.toByteArray() else null
+            val room = maxBytes.toLong() - out.size().toLong()
+            val ok = size <= room && copyBounded(input, out, buf, size.toInt()) && readLine(input)?.isEmpty() == true
+            if (!ok) return null
         }
-        return out.toByteArray()
+    }
+
+    private fun parseChunkSize(sizeLine: String?): Long? =
+        sizeLine
+            ?.substringBefore(';')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.toLongOrNull(HEX)
+            ?.takeIf { it >= 0L }
+
+    private fun drainChunkTrailers(input: InputStream): Boolean {
+        while (true) {
+            val trailer = readLine(input) ?: return false
+            if (trailer.isEmpty()) return true
+        }
     }
 
     private fun readLine(input: InputStream): String? {
         val raw = ByteArrayOutputStream()
         while (raw.size() < MAX_LINE_BYTES) {
             val b = input.read()
-            if (b < 0) break
+            if (b < 0) return null
             if (b == LF) return raw.toString(Charsets.ISO_8859_1.name()).trimEnd('\r')
             raw.write(b)
         }
@@ -350,11 +357,10 @@ internal class MoonlightHttp11Client(
     private fun readBoundedExactly(
         input: InputStream,
         count: Int,
-    ): ByteArray {
+    ): ByteArray? {
         val out = ByteArrayOutputStream(minOf(count, COPY_BUFFER))
         val buf = ByteArray(COPY_BUFFER)
-        copyBounded(input, out, buf, count)
-        return out.toByteArray()
+        return if (copyBounded(input, out, buf, count)) out.toByteArray() else null
     }
 
     private fun copyBounded(
@@ -362,14 +368,15 @@ internal class MoonlightHttp11Client(
         out: ByteArrayOutputStream,
         buf: ByteArray,
         count: Int,
-    ) {
+    ): Boolean {
         var remaining = count
         while (remaining > 0) {
             val n = input.read(buf, 0, minOf(buf.size, remaining))
-            if (n < 0) break
+            if (n < 0) return false
             out.write(buf, 0, n)
             remaining -= n
         }
+        return true
     }
 
     private fun readToEnd(
@@ -393,6 +400,7 @@ internal class MoonlightHttp11Client(
         const val TAG = "MoonlightHttp11"
         const val USER_AGENT = "Dish/1.0"
         const val DEFAULT_HTTP_PORT = 80
+        const val DEFAULT_HTTPS_PORT = 443
         const val MAX_PORT = 65535
         const val CR = '\r'.code
         const val LF = '\n'.code

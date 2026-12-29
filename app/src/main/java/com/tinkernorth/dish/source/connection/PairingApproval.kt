@@ -2,8 +2,8 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.net.generateSecurePin
 import com.tinkernorth.dish.core.net.jsonGet
-import kotlin.random.Random
 
 // Reverse-pairing helper (Path B): the dish shows its own PIN and asks the
 // operator to accept it on the satellite. Kept pure so the PIN format and the
@@ -11,10 +11,11 @@ import kotlin.random.Random
 
 /**
  * Four digits, matching the satellite's own PIN format so the two screens
- * read identically when the operator compares them. [random] is injectable
- * so a test can assert the shape deterministically.
+ * read identically when the operator compares them. Backed by [java.security.SecureRandom].
  */
-fun generatePin(random: Random = Random.Default): String = buildString { repeat(PIN_DIGITS) { append(random.nextInt(PIN_RADIX)) } }
+fun generatePin(): String = generateSecurePin()
+
+internal fun generatePin(nextInt: (Int) -> Int): String = generateSecurePin(nextInt)
 
 sealed interface Status {
     data class Approved(
@@ -45,8 +46,6 @@ fun classifyStatus(json: String): Status {
     }
 }
 
-private const val PIN_DIGITS = 4
-private const val PIN_RADIX = 10
 private const val KEY_STATUS = "status"
 private const val KEY_SHARED_KEY = "sharedKey"
 private const val STATUS_APPROVED = "approved"

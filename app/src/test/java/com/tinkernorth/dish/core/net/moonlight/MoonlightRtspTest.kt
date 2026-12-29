@@ -163,7 +163,23 @@ class MoonlightRtspTest {
         val sdp = "v=0\r\na=fmtp:97 surround-params=21101\r\n"
         val response = parseResponse("RTSP/1.0 200 OK\r\nCSeq: 2\r\nContent-Type: application/sdp\r\n\r\n$sdp")!!
         assertEquals(sdp.replace("\r\n", "\n"), response.payload)
-        assertEquals("application/sdp", response.options["Content-Type"])
+        assertEquals("application/sdp", response.options["content-type"])
+    }
+
+    @Test
+    fun `header keys and server_port parameter match case-insensitively`() {
+        val response =
+            parseResponse(
+                "RTSP/1.0 200 OK\r\n" +
+                    "cseq: 4\r\n" +
+                    "transport: unicast;SERVER_PORT=48002\r\n" +
+                    "x-ss-connect-data: 12345\r\n" +
+                    "x-ss-ping-payload: 9A615601970AEC19\r\n" +
+                    "\r\n",
+            )!!
+        assertEquals(48002, response.serverPort())
+        assertEquals(12345, response.enetConnectData())
+        assertEquals("9A615601970AEC19", response.pingPayload())
     }
 
     @Test

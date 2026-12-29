@@ -132,11 +132,19 @@ TEST(MoonlightCrypto, MatchesFips197AndNistGcmTestVectors) {
     EXPECT_TRUE(gcm4.openGcm(iv4, aad4, sizeof(aad4), ct4, sizeof(ct4), tag4, open4));
     EXPECT_EQ(memcmp(open4, pt4, sizeof(pt4)), 0);
 
-    // Tampered tag must reject and wipe output.
-    gcmTag[0] ^= 0x01;
-    opened[0] = 0xAA;
+    // Tampered tag must reject and wipe output for every byte position, and wipe() disables use.
+    for (size_t pos = 0; pos < GCM_TAG_BYTES; ++pos) {
+        uint8_t badTag[GCM_TAG_BYTES];
+        memcpy(badTag, gcmTag, GCM_TAG_BYTES);
+        badTag[pos] ^= 0x01;
+        opened[0] = 0xAA;
+        EXPECT_FALSE(gcm.openGcm(zeroIv, nullptr, 0, gcmCt, 16, badTag, opened));
+        EXPECT_EQ(opened[0], 0);
+    }
+    gcm.wipe();
+    EXPECT_FALSE(gcm.ready());
+    EXPECT_FALSE(gcm.sealGcm(zeroIv, nullptr, 0, zeroPt, 16, gcmCt, gcmTag));
     EXPECT_FALSE(gcm.openGcm(zeroIv, nullptr, 0, gcmCt, 16, gcmTag, opened));
-    EXPECT_EQ(opened[0], 0);
 }
 
 TEST(MoonlightCrypto, ControlV2IvAndAudioCbcRoundtrip) {

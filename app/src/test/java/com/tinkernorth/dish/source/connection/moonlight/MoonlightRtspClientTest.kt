@@ -7,6 +7,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
 
 /**
  * Drives [MoonlightRtspClient] against a loopback host that behaves the way a
@@ -66,6 +68,30 @@ class MoonlightRtspClientTest {
         host = RtspHost(silent = true)
 
         assertNull(MoonlightRtspClient("127.0.0.1", host.port).handshake(1280, 720, 30))
+    }
+
+    @Test
+    fun `rejects oversized RTSP headers and unbounded bodies over 64 KiB`() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            val t =
+                Thread {
+                    server.accept().use { s ->
+                        s.getOutputStream().write(("RTSP/1.0 200 OK\r\nX-Pad: " + "a".repeat(20_000) + "\r\n\r\n").toByteArray())
+                    }
+                }.apply { start() }
+            assertNull(MoonlightRtspClient("127.0.0.1", server.localPort).handshake(1280, 720, 30))
+            t.join(2_000)
+        }
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            val t =
+                Thread {
+                    server.accept().use { s ->
+                        s.getOutputStream().write(("RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n" + "b".repeat(70_000)).toByteArray())
+                    }
+                }.apply { start() }
+            assertNull(MoonlightRtspClient("127.0.0.1", server.localPort).handshake(1280, 720, 30))
+            t.join(2_000)
+        }
     }
 
     private companion object {

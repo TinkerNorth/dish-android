@@ -61,6 +61,9 @@ fun isIpv6Literal(host: String): Boolean {
     return parseIpv6(address) != null
 }
 
+/** Brackets bare IPv6 literals for URI/URL authority slots; leaves IPv4, hostnames, and bracketed hosts untouched. */
+fun urlHost(host: String): String = if (!host.startsWith("[") && isIpv6Literal(host)) "[$host]" else host
+
 private fun parseIpv4(host: String): IntArray? {
     val parts = host.split('.')
     if (parts.size != IPV4_OCTETS) return null
@@ -98,17 +101,6 @@ private fun parseIpv6(host: String): IntArray? {
     return bytes
 }
 
-// A literal carries at most one "::", and a zone index ("fe80::1%eth0") is not part of an
-// address this parser accepts.
-private fun isWellFormedIpv6(
-    host: String,
-    doubleColon: Int,
-): Boolean {
-    if (host.isEmpty() || host.contains('%')) return false
-    val hasASecondRun = doubleColon != -1 && host.indexOf("::", doubleColon + 1) != -1
-    return !hasASecondRun
-}
-
 // "::" stands for the run of zero groups that makes the address eight long, and for at least one
 // of them; null means it stood for none, which is not a legal literal.
 private fun expandGroups(
@@ -129,7 +121,8 @@ private fun expandGroups(
 
 private fun ipv6Groups(host: String): IntArray? {
     val doubleColon = host.indexOf("::")
-    if (!isWellFormedIpv6(host, doubleColon)) return null
+    val hasSecondRun = doubleColon != -1 && host.indexOf("::", doubleColon + 1) != -1
+    if (host.isEmpty() || host.contains('%') || hasSecondRun) return null
     val headStr = if (doubleColon == -1) host else host.substring(0, doubleColon)
     val tailStr = if (doubleColon == -1) "" else host.substring(doubleColon + 2)
     val head = splitHextets(headStr) ?: return null
