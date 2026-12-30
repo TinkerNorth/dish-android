@@ -17,9 +17,6 @@
     <string name="action_repair_short">Neu koppeln</string>
     <string name="action_cancel">Abbrechen</string>
     <string name="action_close">Schließen</string>
-    <string name="bt_row_pair_from_host">Vom Host koppeln</string>
-    <string name="bt_row_acquiring">Wird abgerufen…</string>
-    <string name="bt_row_waiting">Warten…</string>
 
     <!-- Bestätigungsdialog für das Entfernen eines Bluetooth-Hosts. -->
 
@@ -99,9 +96,6 @@
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">MOONLIGHT-HOSTS</string>
     <string name="moonlight_pin_title">Mit %1$s koppeln</string>
-    <string name="add_moonlight_error_host">Host-Adresse eingeben</string>
-    <string name="add_moonlight_error_port">Nach dem Doppelpunkt einen Port von 1 bis 65535 eingeben</string>
-    <string name="add_moonlight_error_ipv6">Verwende die IPv4-Adresse des Hosts (etwa 192.168.1.20) oder seinen Namen. Eine IPv6-Adresse funktioniert hier nicht.</string>
 
     <!-- Moonlight-Verknüpfungsablauf. Die Kopplung ist gemerktes Vertrauen, das nur
          auf Nachfrage geprüft wird, also behauptet hier nichts eine Live-Verbindung;
@@ -219,11 +213,6 @@
     <!-- Untertitel der entdeckten Zeile und Status-Chip. -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
 
-    <!-- Verbindungsliste: wie ein Satellit entdeckt wurde. -->
-    <string name="discovery_source_broadcast">UDP-Broadcast</string>
-    <string name="discovery_source_mdns">mDNS</string>
-    <string name="discovery_source_both">mDNS + Broadcast</string>
-
     <!-- Aktionsbeschriftungen der Dish-Benachrichtigungen. -->
     <string name="action_open_settings">Einstellungen</string>
     <string name="action_open">Öffnen</string>
@@ -237,7 +226,6 @@
     <string name="notif_steam_ble_permission_body">Dish braucht Bluetooth-Zugriff, um ihn als Controller zu nutzen. Erlaube ihn unter Verbindungen.</string>
     <string name="notif_bt_scan_permission_title">Bluetooth-Scannen erlauben</string>
     <string name="notif_bt_scan_permission_body">Erteile die Berechtigung für Geräte in der Nähe, um neue Hosts zu finden. Gekoppelte Geräte funktionieren auch ohne sie.</string>
-    <string name="discovery_source_manual">Manuell</string>
     <string name="add_satellite_error_host">IP-Adresse oder Hostname eingeben</string>
     <string name="add_satellite_error_port">Port von 1 bis 65535 eingeben</string>
     <string name="dialog_bt_device_title">Mit einem Gerät verbinden</string>

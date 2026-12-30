@@ -50,24 +50,6 @@ internal data class ConnectionBlockerDescriptor(
     val tone: DishTone = DishTone.WARNING,
 )
 
-internal fun buildConnectionBlockerDescriptors(
-    network: NetworkState,
-    btAdapter: BluetoothAdapterState,
-    btPermission: BluetoothPermissionState,
-    btBannerDismissed: Boolean,
-    staleBt: Map<String, BtStaleReason>,
-    rememberedBt: List<RememberedBt>,
-): List<ConnectionBlockerDescriptor> =
-    buildConnectionBlockerDescriptorsForPlatform(
-        network = network,
-        btAdapter = btAdapter,
-        btPermission = btPermission,
-        btBannerDismissed = btBannerDismissed,
-        staleBt = staleBt,
-        rememberedBt = rememberedBt,
-        includeBluetooth = true,
-    )
-
 internal fun buildConnectionBlockerDescriptorsForPlatform(
     network: NetworkState,
     btAdapter: BluetoothAdapterState,

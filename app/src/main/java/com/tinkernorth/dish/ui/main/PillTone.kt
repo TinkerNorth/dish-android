@@ -20,12 +20,6 @@ internal enum class PillTone(
     ERROR(R.drawable.bg_binding_pill_error, R.color.colorError),
 }
 
-internal data class PillSpec(
-    val text: String,
-    @DrawableRes val icon: Int?,
-    val tone: PillTone,
-)
-
 // Protocol-compat chip, shared by every surface that names a host: soft amber for a
 // host that still works at an older protocol, error red when one side must update.
 // Null when there is nothing to say (current, or never probed).

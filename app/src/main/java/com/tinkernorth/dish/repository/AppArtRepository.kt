@@ -122,21 +122,6 @@ internal interface AppArtMemoryCache<T : Any> {
     fun clear()
 }
 
-internal class MapAppArtMemoryCache<T : Any>(
-    private val map: MutableMap<String, T>,
-) : AppArtMemoryCache<T> {
-    override fun read(key: String): T? = map[key]
-
-    override fun store(
-        key: String,
-        value: T,
-    ) {
-        map[key] = value
-    }
-
-    override fun clear() = map.clear()
-}
-
 internal class BitmapLruCache(
     maxBytes: Int,
     private val byteCountOf: (Bitmap) -> Int,

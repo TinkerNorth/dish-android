@@ -7,6 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
+internal fun computeStickAxes(
+    rawDx: Float,
+    rawDy: Float,
+) = StickAxesScratch().also { writeStickAxes(rawDx, rawDy, it) }
+
 // Locks the virtual pad's touch-to-axis mapping: magnitude clamp, the y-down to
 // stick-up sign flip, and full-deflection wire values.
 class StickAxesTest {

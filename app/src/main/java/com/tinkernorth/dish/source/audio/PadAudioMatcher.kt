@@ -69,11 +69,6 @@ private const val ALSA_SHORTNAME_MAX_CHARS = 31
 internal fun alsaCardNameFor(productName: String): String =
     "$ALSA_USB_AUDIO_DRIVER - ${productName.take(ALSA_SHORTNAME_MAX_CHARS).trimEnd()}"
 
-fun resolvePadAudioRoutes(
-    pads: List<UsbAudioPad>,
-    endpoints: List<UsbAudioEndpoint>,
-): Map<Int, PadAudioRoute> = routesOf(explainPadAudio(pads, endpoints))
-
 /** Why a pad has the route it has. [ROUTED] is the only reason that carries a route. */
 enum class PadAudioReason { NO_AUDIO_FUNCTION, PAD_NAME_SHARED, NO_ENDPOINT, ENDPOINT_NAME_SHARED, ROUTED }
 

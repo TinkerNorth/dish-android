@@ -3,58 +3,11 @@
 package com.tinkernorth.dish.source.store
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SatelliteMotionBackendStatusStoreTest {
-    @Test
-    fun `fromFlags decodes both bits clear`() {
-        val s = motionBackendStatusFromFlags(0)
-        assertFalse(s.sinkSupportedForType)
-        assertFalse(s.backendOk)
-        assertFalse(s.effective)
-    }
-
-    @Test
-    fun `fromFlags decodes only SINK_SUPPORTED_FOR_TYPE`() {
-        val s =
-            motionBackendStatusFromFlags(
-                SatelliteMotionBackendStatus.FLAG_SINK_SUPPORTED_FOR_TYPE,
-            )
-        assertTrue(s.sinkSupportedForType)
-        assertFalse(s.backendOk)
-        assertFalse(s.effective)
-    }
-
-    @Test
-    fun `fromFlags decodes only BACKEND_OK`() {
-        val s = motionBackendStatusFromFlags(SatelliteMotionBackendStatus.FLAG_BACKEND_OK)
-        assertFalse(s.sinkSupportedForType)
-        assertTrue(s.backendOk)
-        assertFalse(s.effective)
-    }
-
-    @Test
-    fun `fromFlags decodes both bits set`() {
-        val s =
-            motionBackendStatusFromFlags(
-                SatelliteMotionBackendStatus.FLAG_SINK_SUPPORTED_FOR_TYPE or
-                    SatelliteMotionBackendStatus.FLAG_BACKEND_OK,
-            )
-        assertTrue(s.sinkSupportedForType)
-        assertTrue(s.backendOk)
-        assertTrue(s.effective)
-    }
-
-    @Test
-    fun `fromFlags ignores reserved upper bits`() {
-        val s = motionBackendStatusFromFlags(0xFF)
-        assertTrue(s.sinkSupportedForType)
-        assertTrue(s.backendOk)
-    }
-
     @Test
     fun `statusFor is null on a fresh store`() {
         val store = SatelliteMotionBackendStatusStore()

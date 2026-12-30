@@ -3,15 +3,11 @@
 
 package com.tinkernorth.dish.ui.connections
 
-import androidx.annotation.ColorRes
-import androidx.annotation.StringRes
-import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
-import com.tinkernorth.dish.ui.main.holdsPairing
 
 // Known hosts first (from the composer summaries), then discovered hosts not already known.
 // The trust word is derived from what we already hold: a session that is up or a mutual-TLS
@@ -47,14 +43,6 @@ fun moonlightRows(
         }
     }
 }
-
-@StringRes
-internal fun moonlightPairActionRes(trust: MoonlightTrustState): Int =
-    if (trust.holdsPairing()) R.string.action_repair_short else R.string.ml_action_pair
-
-@ColorRes
-internal fun moonlightTrustColorRes(trust: MoonlightTrustState): Int =
-    if (trust.holdsPairing()) R.color.colorSuccess else R.color.colorMuted
 
 // PAIRED is proven this visit (live session or an authorised mutual-TLS call); REMEMBERED
 // holds a stored record without fresh proof. Both wear the "Paired" chip; the split still

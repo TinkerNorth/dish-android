@@ -40,6 +40,11 @@ class PadAudioMatcherTest {
         name: String? = SONY_PAD_NAME,
     ) = UsbAudioEndpoint(deviceId, name, sink = false, source = true)
 
+    private fun resolvePadAudioRoutes(
+        pads: List<UsbAudioPad>,
+        endpoints: List<UsbAudioEndpoint>,
+    ) = routesOf(explainPadAudio(pads, endpoints))
+
     @Test
     fun `a pad with both endpoints claims both and names them`() {
         val routes = resolvePadAudioRoutes(listOf(pad()), listOf(sink(11), source(12)))
@@ -245,7 +250,6 @@ class PadAudioMatcherTest {
         assertTrue(facts[ds5]!!.route.haptics)
         assertEquals(PadAudioReason.NO_ENDPOINT, facts[ds4v2]!!.reason)
         assertEquals(mapOf(ds5 to facts[ds5]!!.route), routesOf(facts))
-        assertEquals(routesOf(facts), resolvePadAudioRoutes(pads, endpoints))
     }
 
     // ---- the names Android gives a USB sound card ----

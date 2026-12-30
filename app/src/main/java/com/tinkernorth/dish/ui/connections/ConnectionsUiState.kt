@@ -83,19 +83,6 @@ data class BtRowUi(
     val boundPadName: String? = null,
 )
 
-@Immutable
-sealed interface BluetoothRow {
-    @Immutable
-    data class Item(
-        val ui: BtRowUi,
-    ) : BluetoothRow
-
-    @Immutable
-    data class Empty(
-        val message: String,
-    ) : BluetoothRow
-}
-
 /** What the PIN dialog of a Moonlight pairing the hosts screen started shows. */
 @Immutable
 data class MoonlightPinPrompt(

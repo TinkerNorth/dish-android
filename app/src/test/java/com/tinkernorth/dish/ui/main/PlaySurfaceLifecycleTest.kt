@@ -3,10 +3,6 @@
 
 package com.tinkernorth.dish.ui.main
 
-import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
-import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.core.model.ScreenAppKind
-import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
@@ -141,20 +137,5 @@ class PlaySurfaceLifecycleTest {
             )
         assertFalse(closedPlan.attachHolderSurface)
         assertNull(closedPlan.videoToRestore)
-    }
-
-    @Test
-    fun playPillDefaultActionsAreSafeBeforeMediaAndInputBridgeBind() {
-        val defaults = PlayPillActions()
-        defaults.onLeaveStream()
-        defaults.onMuteSound()
-        defaults.onRestoreSound()
-        defaults.onOverlayDismissed()
-        defaults.onCloseAppConfirmed(
-            ScreenApp(id = "steam", kind = ScreenAppKind.STEAM_BIG_PICTURE, name = "Steam", running = true),
-            false,
-        )
-        assertEquals(PlayTelemetryHudMode.OFF, defaults.onCycleTelemetry())
-        assertEquals(SessionMode.GAME, defaults.onToggleSessionMode())
     }
 }

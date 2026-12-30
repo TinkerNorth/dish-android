@@ -2,15 +2,10 @@
 
 package com.tinkernorth.dish.ui.common
 
-import android.content.Context
 import android.widget.TextView
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkTier
-import com.tinkernorth.dish.composer.linkTierFor
-import com.tinkernorth.dish.ui.main.PillSpec
 import com.tinkernorth.dish.ui.main.PillTone
 
 @StringRes
@@ -21,24 +16,12 @@ fun tierLabelRes(tier: LinkTier): Int =
         LinkTier.BASIC -> R.string.link_tier_basic
     }
 
-@DrawableRes
-fun tierIconRes(tier: LinkTier): Int =
-    when (tier) {
-        LinkTier.FASTEST -> R.drawable.ic_bolt
-        LinkTier.FAST -> R.drawable.ic_wifi
-        LinkTier.BASIC -> R.drawable.ic_bluetooth
-    }
-
 internal fun tierTone(tier: LinkTier): PillTone =
     when (tier) {
         LinkTier.FASTEST -> PillTone.ON
         LinkTier.FAST -> PillTone.FACT
         LinkTier.BASIC -> PillTone.CAP
     }
-
-internal fun Context.tierPillSpec(tier: LinkTier): PillSpec = PillSpec(getString(tierLabelRes(tier)), tierIconRes(tier), tierTone(tier))
-
-internal fun Context.tierPillSpec(kind: ConnectionKind): PillSpec = tierPillSpec(linkTierFor(kind))
 
 internal fun TextView.paintTierBadge(tier: LinkTier) {
     val tone = tierTone(tier)

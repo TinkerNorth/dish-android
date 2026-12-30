@@ -436,17 +436,6 @@ class ConfigureBindingsApplyTest {
     }
 
     @Test
-    fun `a finished step and the active step are drawn opaque`() {
-        assertEquals(OPAQUE, applyStepAlpha(index = 0, doneCount = 1), EXACT)
-        assertEquals(OPAQUE, applyStepAlpha(index = 1, doneCount = 1), EXACT)
-    }
-
-    @Test
-    fun `a step still to come is faded to half`() {
-        assertEquals(HALF_FADED, applyStepAlpha(index = 2, doneCount = 1), EXACT)
-    }
-
-    @Test
     fun `the step counter advances once per real async action`() =
         runTest(dispatcher) {
             usbControllersFlow.value = controller(UsbPhase.Claiming)
@@ -924,8 +913,5 @@ class ConfigureBindingsApplyTest {
         const val DIRECT_TIMEOUT_MS = 20_000L
         const val CONNECT_TIMEOUT_MS = 8_000L
         const val APPLY_TIMEOUT_MS = 8_000L
-        const val HALF_FADED = 0.5f
-        const val OPAQUE = 1f
-        const val EXACT = 0f
     }
 }

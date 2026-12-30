@@ -6,33 +6,7 @@ package com.tinkernorth.dish.ui.main
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.AwayNumbers
-import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.source.system.StoppedInBackground
-
-// The one line under the connections heading. Unstable links are still streaming, so they
-// count as online here just as on the connections screen; the plural selects on the total.
-internal sealed interface ConnectionsSummary {
-    data object TapToManage : ConnectionsSummary
-
-    data class Remembered(
-        val totalCount: Int,
-    ) : ConnectionsSummary
-
-    data class ConnectedOf(
-        val liveCount: Int,
-        val totalCount: Int,
-    ) : ConnectionsSummary
-}
-
-internal fun connectionsSummary(connections: List<ConnectionSummary>): ConnectionsSummary {
-    val liveCount = connections.count { it.live.isLiveLink() }
-    val totalCount = connections.size
-    return when {
-        totalCount == 0 -> ConnectionsSummary.TapToManage
-        liveCount == 0 -> ConnectionsSummary.Remembered(totalCount)
-        else -> ConnectionsSummary.ConnectedOf(liveCount, totalCount)
-    }
-}
 
 internal enum class DashboardRedirect { NATIVE_UNAVAILABLE, SETUP }
 

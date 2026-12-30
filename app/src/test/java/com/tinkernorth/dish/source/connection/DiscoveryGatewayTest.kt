@@ -5,7 +5,6 @@ package com.tinkernorth.dish.source.connection
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.source.connection.MdnsDiscovery
-import com.tinkernorth.dish.ui.common.discoverySourceLabelRes
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -105,18 +104,6 @@ class DiscoveryGatewayTest {
         assertTrue(
             mergeDiscovered(emptyList(), emptyList()).isEmpty(),
         )
-    }
-
-    @Test
-    fun discoverySourceLabelResourcesAreSetAndDistinct() {
-        val labels =
-            listOf(
-                discoverySourceLabelRes(DiscoverySource.BROADCAST),
-                discoverySourceLabelRes(DiscoverySource.MDNS),
-                discoverySourceLabelRes(DiscoverySource.BOTH),
-            )
-        assertTrue("a discovery-source label resource is unset", labels.all { it != 0 })
-        assertEquals("each discovery source needs its own label", labels.size, labels.toSet().size)
     }
 
     @Test

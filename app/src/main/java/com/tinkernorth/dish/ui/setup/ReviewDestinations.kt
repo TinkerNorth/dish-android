@@ -5,37 +5,7 @@ package com.tinkernorth.dish.ui.setup
 
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
-import com.tinkernorth.dish.core.model.CapabilitySet
-import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.ui.main.StringLookup
-
-// The destination-facing chip rows, shared by the bind-controller host picker and
-// the setup review: what a destination GETS from this phone and what it SENDS
-// back, one chip per feature the path can carry.
-internal fun destinationGetFlows(potential: CapabilitySet): List<ReviewFlow> =
-    buildList {
-        add(GAMEPAD_FLOW)
-        if (Feature.MOTION in potential) add(MOTION_FLOW)
-        if (Feature.TOUCHPAD in potential) add(TOUCHPAD_FLOW)
-        if (Feature.MOUSE in potential) add(MOUSE_FLOW)
-        if (Feature.BATTERY in potential) add(BATTERY_FLOW)
-        if (Feature.MIC in potential) add(MIC_FLOW)
-    }
-
-internal fun destinationSendFlows(potential: CapabilitySet): List<ReviewFlow> =
-    buildList {
-        if (Feature.RUMBLE in potential) add(RUMBLE_FLOW)
-        if (Feature.TRIGGER_RUMBLE in potential) {
-            add(ReviewFlow(R.drawable.ic_trigger_rumble, R.string.setup_cap_trigger_rumble))
-        }
-        if (Feature.LIGHTBAR in potential) add(ReviewFlow(R.drawable.ic_lightbar, R.string.setup_cap_lightbar))
-        if (Feature.TRIGGER_EFFECTS in potential) {
-            add(ReviewFlow(R.drawable.ic_trigger_effects, R.string.setup_cap_trigger_effects))
-        }
-        if (Feature.PLAYER_LEDS in potential) add(ReviewFlow(R.drawable.ic_player_leds, R.string.setup_cap_player_leds))
-        if (Feature.SPEAKER in potential) add(ReviewFlow(R.drawable.ic_speaker, R.string.setup_cap_speaker))
-        if (Feature.HAPTIC_AUDIO in potential) add(ReviewFlow(R.drawable.ic_rumble, R.string.setup_cap_haptics))
-    }
 
 internal fun destinationNodes(
     input: ReviewInput,

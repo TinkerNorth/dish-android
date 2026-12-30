@@ -159,11 +159,9 @@
 
     <dimen name="binding_pill_padding_vertical">@dimen/spacing_xs</dimen>
     <dimen name="binding_pill_padding_horizontal">@dimen/size_9</dimen>
-    <dimen name="binding_pill_icon_size">@dimen/size_14</dimen>
     <dimen name="binding_pill_icon_gap">@dimen/spacing_xs</dimen>
     <dimen name="binding_pill_dash_on">@dimen/size_3</dimen>
     <dimen name="binding_pill_dash_off">@dimen/size_2</dimen>
-    <dimen name="binding_pill_gap">@dimen/spacing_sm</dimen>
 
     <dimen name="binding_edge_padding">@dimen/size_22</dimen>
     <dimen name="binding_edge_icon_size">@dimen/size_28</dimen>
