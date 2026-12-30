@@ -6,13 +6,13 @@ package com.tinkernorth.dish.source.store
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import com.tinkernorth.dish.source.billing.ExpectedPlan
 import com.tinkernorth.dish.source.billing.SupporterPlanMemory
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val PREFS_NAME = "user_preferences"
 private const val KEY_TOKEN = "supporter_plan_token"
 private const val KEY_PLAN = "supporter_plan_id"
 private const val KEY_ACTIVE = "supporter_active"
@@ -20,16 +20,15 @@ private const val KEY_EXPECTED_PLAN = "supporter_plan_expected"
 private const val KEY_EXPECTED_FROM = "supporter_plan_expected_from"
 
 internal fun storedSupporterActive(context: Context): Boolean =
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_ACTIVE, false)
+    context.getSharedPreferences(USER_PREFERENCES_NAME, Context.MODE_PRIVATE).getBoolean(KEY_ACTIVE, false)
 
 @Singleton
 class SupporterPlanStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : SupporterPlanMemory {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(USER_PREFERENCES_NAME, Context.MODE_PRIVATE))
 
         override var supporterActive: Boolean
             get() = prefs.getBoolean(KEY_ACTIVE, false)

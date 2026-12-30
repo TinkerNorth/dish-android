@@ -10,6 +10,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.PlayState
+import com.tinkernorth.dish.di.UserPrefs
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.lowpower.LowPowerSignal
@@ -48,10 +49,8 @@ internal interface LocalNetworkProbe {
 
 private class AndroidLocalNetworkProbe(
     private val context: Context,
+    private val prefs: SharedPreferences,
 ) : LocalNetworkProbe {
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
     override fun isGranted(): Boolean = isGranted(context)
 
     override fun wasRequested(): Boolean = prefs.getBoolean(KEY_REQUESTED, false)
@@ -67,7 +66,6 @@ private class AndroidLocalNetworkProbe(
     }
 
     private companion object {
-        const val PREFS_NAME = "user_preferences"
         const val KEY_REQUESTED = "local_network_permission_requested"
         const val KEY_DENIED = "local_network_permission_denied"
     }
@@ -129,6 +127,7 @@ class ForegroundDiscoveryCoordinator
         @Inject
         constructor(
             @ApplicationContext context: Context,
+            @UserPrefs prefs: SharedPreferences,
             scope: CoroutineScope,
             satellite: SatelliteConnectionManager,
             moonlight: MoonlightConnectionManager,
@@ -141,7 +140,7 @@ class ForegroundDiscoveryCoordinator
             moonlight = moonlight,
             play = play,
             lowPowerSignal = lowPowerSignal,
-            localNetworkProbe = AndroidLocalNetworkProbe(context),
+            localNetworkProbe = AndroidLocalNetworkProbe(context, prefs),
             tvFormFactor = tvFormFactor,
         )
 

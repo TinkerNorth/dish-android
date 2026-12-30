@@ -5,7 +5,10 @@ package com.tinkernorth.dish.di
 
 import android.content.Context
 import com.tinkernorth.dish.core.input.GamepadProfile
+import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.bluetooth.HidProxyClient
+import com.tinkernorth.dish.source.store.USER_PREFERENCES_FILE
+import com.tinkernorth.dish.source.store.verifyOnlyPrefsFile
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertFalse
@@ -42,6 +45,15 @@ class AppModuleTest {
 
         assertFalse(client.sendReport(ByteArray(REPORT_BYTES)))
         assertNull(client.findOsConnectedHost(HOST_MAC))
+    }
+
+    @Test
+    fun `the preferences the stores share are the file a restored phone gets back`() {
+        val (context, _) = mapBackedPrefs()
+
+        AppModule.provideUserPreferences(context)
+
+        verifyOnlyPrefsFile(context, USER_PREFERENCES_FILE)
     }
 
     private companion object {
