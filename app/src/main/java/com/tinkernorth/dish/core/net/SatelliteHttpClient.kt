@@ -8,6 +8,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.URLConnection
 import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -85,7 +86,7 @@ data class RequestOptions(
 // socket timeout means wait forever.
 internal class RequestDeadline(
     private val totalMs: Int,
-    private val nowMs: () -> Long = { System.nanoTime() / NANOS_PER_MS },
+    private val nowMs: () -> Long,
 ) {
     private val startedMs = nowMs()
 
@@ -95,6 +96,8 @@ internal class RequestDeadline(
 }
 
 private const val NANOS_PER_MS = 1_000_000L
+
+private fun monotonicMs(): Long = System.nanoTime() / NANOS_PER_MS
 
 private const val DEFAULT_TIMEOUT_MS = 5_000
 
@@ -106,11 +109,15 @@ private const val DEFAULT_TIMEOUT_MS = 5_000
 // All methods BLOCK. Call from Dispatchers.IO.
 @Singleton
 class SatelliteHttpClient
-    @Inject
-    constructor(
+    internal constructor(
         private val pins: HostPinStore,
         private val log: CoreLogSink,
+        private val nowMs: () -> Long,
+        private val dial: (URL) -> URLConnection,
     ) {
+        @Inject
+        constructor(pins: HostPinStore, log: CoreLogSink) : this(pins, log, ::monotonicMs, URL::openConnection)
+
         constructor(pins: HostPinStore) : this(pins, NoOpCoreLogSink())
 
         @Volatile private var defaultClientFormFactor: String? = null
@@ -488,7 +495,7 @@ class SatelliteHttpClient
             var conn: HttpsURLConnection? = null
             var pooled = false
             val pinMismatch = PinMismatchRecorder()
-            val deadline = if (options.singleDeadline) RequestDeadline(options.timeoutMs) else null
+            val deadline = if (options.singleDeadline) RequestDeadline(options.timeoutMs, nowMs) else null
             return try {
                 conn =
                     openConnection(
@@ -630,7 +637,7 @@ class SatelliteHttpClient
             timeoutMs: Int = READ_TIMEOUT_MS,
         ): HttpsURLConnection {
             val trust = TofuTrustManager(address, pins, pinPolicy, onMismatch, log)
-            return (url.openConnection() as HttpsURLConnection).apply {
+            return (dial(url) as HttpsURLConnection).apply {
                 sslSocketFactory = socketFactoryOver(trust)
                 hostnameVerifier = sessionVerifierOver(trust)
                 requestMethod = method

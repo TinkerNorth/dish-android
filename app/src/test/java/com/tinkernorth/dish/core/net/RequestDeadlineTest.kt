@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.core.net
 
 import com.tinkernorth.dish.core.bestEffort
+import com.tinkernorth.dish.core.model.NoOpCoreLogSink
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import org.junit.Assert.assertEquals
@@ -13,8 +14,10 @@ import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URL
+import java.security.cert.Certificate
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLHandshakeException
 
 // A host's snapshot is held against one deadline: the connect and the read draw from the same
@@ -56,26 +59,101 @@ class RequestDeadlineTest {
         assertFalse(isTimeoutCause(unrelated))
     }
 
-    // The first request also pays the client's one-time TLS and class setup, which no deadline covers
-    // and which a slow CI runner stretches past a second; the measured request is the second.
     @Test
     fun `a host that accepts and then stalls is given up on within one deadline`() {
+        val reply = askedOf(HostOnTheClock(handshakeMs = NEVER))
+
+        assertTrue("expected timedOut=true, got $reply", reply.timedOut)
+        assertEquals(0, reply.status)
+        assertEquals(DEADLINE_MS.toLong(), now)
+    }
+
+    @Test
+    fun `a host that never accepts is given up on within one deadline`() {
+        val reply = askedOf(HostOnTheClock(acceptMs = NEVER))
+
+        assertTrue("expected timedOut=true, got $reply", reply.timedOut)
+        assertEquals(DEADLINE_MS.toLong(), now)
+    }
+
+    @Test
+    fun `the wait for an answer gets only what connecting left of the deadline`() {
+        val reply = askedOf(HostOnTheClock(acceptMs = 100, handshakeMs = 300))
+
+        assertTrue("expected timedOut=true, got $reply", reply.timedOut)
+        assertEquals("connecting and waiting should share one deadline", DEADLINE_MS.toLong(), now)
+    }
+
+    @Test
+    fun `a host that takes the whole deadline to connect is not asked`() {
+        val host = HostOnTheClock(acceptMs = 200, handshakeMs = 400)
+
+        val reply = askedOf(host)
+
+        assertTrue("expected timedOut=true, got $reply", reply.timedOut)
+        assertFalse("no time was left to ask in", host.wasAsked)
+        assertEquals(DEADLINE_MS.toLong(), now)
+    }
+
+    @Test
+    fun `a real connection stalled in its handshake ends as timed out`() {
         StallingTcpHost().use { host ->
-            val client = SatelliteHttpClient(SatellitePinRepository(mapBackedPrefs().first))
-            stalledRequest(client, host.port)
-            val started = System.nanoTime()
-            val reply = stalledRequest(client, host.port)
-            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            val reply = diagnosticsFrom(SatelliteHttpClient(noPins()), host.port)
+
             assertTrue("expected timedOut=true, got $reply", reply.timedOut)
             assertEquals(0, reply.status)
-            assertTrue("took ${elapsedMs}ms for a ${STALL_DEADLINE_MS}ms deadline", elapsedMs < 2 * STALL_DEADLINE_MS)
         }
     }
 
-    private fun stalledRequest(
+    private fun noPins() = SatellitePinRepository(mapBackedPrefs().first)
+
+    private fun askedOf(host: HostOnTheClock): HttpReply =
+        diagnosticsFrom(SatelliteHttpClient(noPins(), NoOpCoreLogSink(), clock) { host }, port = 1)
+
+    private fun diagnosticsFrom(
         client: SatelliteHttpClient,
         port: Int,
-    ) = client.getConnectionDiagnostics("127.0.0.1", port, "conn", "device", "proof", STALL_DEADLINE_MS)
+    ): HttpReply = client.getConnectionDiagnostics("127.0.0.1", port, "conn", "device", "proof", DEADLINE_MS)
+
+    // A connection whose waits pass on the test's clock, each no longer than the client allows it:
+    // as on a real one, the handshake is part of connecting and is held to the read timeout. An
+    // answer never comes.
+    private inner class HostOnTheClock(
+        private val acceptMs: Long = 0,
+        private val handshakeMs: Long = 0,
+    ) : HttpsURLConnection(URL("https://127.0.0.1")) {
+        var wasAsked = false
+            private set
+
+        override fun connect() {
+            spend(acceptMs, connectTimeout)
+            spend(handshakeMs, readTimeout)
+        }
+
+        override fun getResponseCode(): Int {
+            wasAsked = true
+            spend(NEVER, readTimeout)
+            error("an answer never comes")
+        }
+
+        private fun spend(
+            neededMs: Long,
+            allowedMs: Int,
+        ) {
+            now += minOf(neededMs, allowedMs.toLong())
+            if (neededMs > allowedMs) throw SocketTimeoutException("nothing within $allowedMs ms")
+        }
+
+        override fun disconnect() = Unit
+
+        override fun usingProxy() = false
+
+        override fun getCipherSuite() = ""
+
+        override fun getLocalCertificates(): Array<Certificate> = emptyArray()
+
+        override fun getServerCertificates(): Array<Certificate> = emptyArray()
+    }
 
     // Accepts TCP connections and holds them open without writing a TLS ServerHello, so the client
     // completes TCP connect immediately and hits the read deadline deterministically.
@@ -115,6 +193,7 @@ class RequestDeadlineTest {
     }
 
     private companion object {
-        const val STALL_DEADLINE_MS = 600
+        const val DEADLINE_MS = 600
+        const val NEVER = Long.MAX_VALUE
     }
 }
