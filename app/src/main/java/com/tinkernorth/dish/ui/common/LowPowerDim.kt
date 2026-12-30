@@ -110,11 +110,12 @@ class LowPowerDim internal constructor(
 
     private fun applyChrome(chrome: LowPowerManager.ChromeState) {
         signal.setActive(isDim(chrome.phase))
-        chip.llCountdownBanner.isVisible = chrome.phase == LowPowerManager.State.COUNTDOWN
-        if (chrome.countdownSeconds > 0) {
-            chip.tvCountdownSeconds.text = String.format(Locale.getDefault(), "%d", chrome.countdownSeconds)
+        val face = chipFaceFor(chrome)
+        chip.llCountdownBanner.isVisible = face.secondsUntilDim != null
+        if (face.secondsUntilDim != null) {
+            chip.tvCountdownSeconds.text = String.format(Locale.getDefault(), "%d", face.secondsUntilDim)
         }
-        chip.llStreamingHint.isVisible = chrome.showStreamingHint
+        chip.llStreamingHint.isVisible = face.showsPill
     }
 
     private suspend fun dimWhileOn(isOn: Boolean) {

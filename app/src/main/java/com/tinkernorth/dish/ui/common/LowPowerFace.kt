@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.common
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.PlayState
+import com.tinkernorth.dish.source.lowpower.LowPowerManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -44,6 +45,17 @@ internal fun lowPowerNoteTextFor(note: LowPowerNote): Int =
         LowPowerNote.KEEP_DISH_OPEN -> R.string.low_power_dim_body
         LowPowerNote.BEST_LEFT_DIMMED -> R.string.low_power_dim_best_dimmed
     }
+
+// What the chip docked on every screen shows: the seconds until the dim, the streaming pill, or nothing.
+internal data class ChipFace(
+    val secondsUntilDim: Int?,
+    val showsPill: Boolean,
+)
+
+internal fun chipFaceFor(chrome: LowPowerManager.ChromeState): ChipFace {
+    val countsDown = chrome.phase == LowPowerManager.State.COUNTDOWN
+    return ChipFace(secondsUntilDim = if (countsDown) chrome.countdownSeconds else null, showsPill = chrome.showStreamingHint)
+}
 
 internal fun hintsShownFor(durationMs: Long): Flow<Boolean> =
     flow {
