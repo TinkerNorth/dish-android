@@ -426,10 +426,9 @@ tasks.matching { it.name == "copyBaselineProfileIntoSrc" }.configureEach {
         val dir = dirProvider.asFile
         listOf("baseline-prof.txt", "startup-prof.txt").forEach { fileName ->
             val file = dir.resolve(fileName)
-            if (file.isFile) {
-                val filtered = file.readLines().filterNot { it.contains("Lcom/tinkernorth/dish/bench/") }
-                file.writeText(filtered.joinToString(separator = "\n", postfix = "\n"))
-            }
+            check(file.isFile) { "$fileName is gone: the profile generator's tests did not run" }
+            val filtered = file.readLines().filterNot { it.contains("Lcom/tinkernorth/dish/bench/") }
+            file.writeText(filtered.joinToString(separator = "\n", postfix = "\n"))
         }
     }
 }

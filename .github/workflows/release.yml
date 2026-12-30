@@ -270,6 +270,12 @@ jobs:
           DISH_VERSION_NAME: ${{ steps.ver.outputs.name }}
         run: ./gradlew :app:generateBaselineProfile
 
+      - name: Check the generated profile covers the app
+        env:
+          DISH_VERSION_CODE: ${{ steps.ver.outputs.code }}
+          DISH_VERSION_NAME: ${{ steps.ver.outputs.name }}
+        run: ./gradlew :app:testGithubDebugUnitTest --tests '*BaselineProfileFreshnessTest'
+
       - name: Build release APKs (github, amazon) + AAB (play)
         env:
           DISH_KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
