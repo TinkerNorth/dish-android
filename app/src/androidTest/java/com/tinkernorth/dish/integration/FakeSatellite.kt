@@ -20,12 +20,15 @@ import java.io.Closeable
 import java.io.InputStreamReader
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetSocketAddress
 import java.net.SocketAddress
 import java.net.SocketException
 import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -57,6 +60,8 @@ class FakeSatellite(
     private val threads = mutableListOf<Thread>()
 
     @Volatile private var running = true
+
+    private val closing = CountDownLatch(1)
 
     @Volatile var pairingKeyHex: String? = null
 
@@ -166,6 +171,19 @@ class FakeSatellite(
             machineId = machineId,
         )
 
+    /**
+     * Has the client's own LAN scan find this satellite as [name], the way it finds a real one: by
+     * the discovery beacon (satellite docs/contract.md §Ports), sent every two seconds until this
+     * fake closes. Every scan replaces the list of found PCs with what it heard, so a PC that does
+     * not keep announcing itself is gone from the screen at the end of the next one.
+     */
+    fun announce(name: String): DiscoveredServer {
+        val server = server(name = name)
+        val beacon = beaconOf(server)
+        thread("fake-sat-beacon") { beaconLoop(beacon) }
+        return server
+    }
+
     fun awaitUdpOpcode(
         opcode: Int,
         timeoutMs: Long = 8_000,
@@ -221,6 +239,7 @@ class FakeSatellite(
 
     override fun close() {
         running = false
+        closing.countDown()
         bestEffort { https.close() }
         bestEffort { udp.close() }
         // Snapshot under the lock: the accept loop can register one last handler thread while
@@ -583,6 +602,26 @@ class FakeSatellite(
         return kept
     }
 
+    private fun beaconOf(server: DiscoveredServer): ByteArray =
+        JSONObject()
+            .put("service", "satellite")
+            .put("name", server.name)
+            .put("udpPort", server.udpPort)
+            .put("pairPort", server.pairPort)
+            .put("httpPort", server.httpPort)
+            .put("machineId", server.machineId)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+
+    // A real satellite broadcasts its beacon. This one lives on loopback and announces itself
+    // there, so a test run on a phone shows its PC to nobody else on the network.
+    private fun beaconLoop(beacon: ByteArray) {
+        val listeners = InetSocketAddress("127.0.0.1", DISCOVERY_PORT)
+        do {
+            bestEffort { udp.send(DatagramPacket(beacon, beacon.size, listeners)) }
+        } while (!closing.await(BEACON_INTERVAL_MS, TimeUnit.MILLISECONDS))
+    }
+
     private fun udpLoop() {
         val buffer = ByteArray(2048)
         while (running) {
@@ -720,6 +759,9 @@ class FakeSatellite(
     private companion object {
         const val PROTOCOL_VERSION = DISH_PROTOCOL_CURRENT
         const val PROTOCOL_VERSION_MIN = DISH_PROTOCOL_MIN
+
+        const val DISCOVERY_PORT = 9879
+        const val BEACON_INTERVAL_MS = 2_000L
 
         const val OP_GAMEPAD = 0x0001
         const val GAMEPAD_BUTTONS_END = 7

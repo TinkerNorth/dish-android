@@ -146,15 +146,17 @@ object AppSingletons {
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, PERMISSION)
     }
 
-    fun setDiscoveredServersForTest(servers: List<DiscoveredServer>) {
-        grab()
+    // Emptied and never filled: the app's next scan replaces this list with what it heard, so a
+    // server written here is gone within seconds. A test that needs a PC found on the network has
+    // its fake announce itself (FakeSatellite.announce).
+    private fun clearFoundServers() {
         val flow = satellite.fieldValue("discoveryController").fieldValue("_discoveredServers")
-        flow.javaClass.getMethod("setValue", Any::class.java).invoke(flow, servers)
+        flow.javaClass.getMethod("setValue", Any::class.java).invoke(flow, emptyList<DiscoveredServer>())
     }
 
     fun resetConnections() {
         grab()
-        setDiscoveredServersForTest(emptyList())
+        clearFoundServers()
         InstrumentationRegistry
             .getInstrumentation()
             .targetContext

@@ -46,9 +46,8 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
         assumeTrue("this TV emulator needs a hardware video decoder", hasHardwareVideoDecoderForTest(context))
         val satellite = FakeSatellite(operatorPin = "4321")
         val session = FakeScreenSession(satellite)
-        val server = satellite.server(name = "Living Room PC")
+        val server = satellite.announce("Living Room PC")
         val id = satelliteConnectionIdFor(server)
-        AppSingletons.setDiscoveredServersForTest(listOf(server))
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 verifyDrawerNavigationAndPairingContinuity(satellite, server.name, id)

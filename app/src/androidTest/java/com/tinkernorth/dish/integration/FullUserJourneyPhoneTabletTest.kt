@@ -38,9 +38,8 @@ class FullUserJourneyPhoneTabletTest : DirectPadDeviceTest() {
         assumeFalse("Google TV flows are verified in TvCriticalFlowE2eTest", context.isTelevision())
         val satellite = FakeSatellite(operatorPin = "4321")
         val session = FakeScreenSession(satellite)
-        val server = satellite.server(name = "Studio PC")
+        val server = satellite.announce("Studio PC")
         val id = satelliteConnectionIdFor(server)
-        AppSingletons.setDiscoveredServersForTest(listOf(server))
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 walkPrimaryTabs()
