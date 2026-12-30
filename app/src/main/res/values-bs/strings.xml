@@ -12,7 +12,7 @@
     <string name="action_scanning">Skeniranje…</string>
     <string name="action_add">Dodaj</string>
 
-    <!-- row_connection.xml + dinamičke oznake redova u ConnectionsActivity. -->
+    <!-- Radnje koje dijele dijalozi, donje ploče i radnje sesije. -->
     <string name="action_repair_short">Ponovo upari</string>
     <string name="action_cancel">Otkaži</string>
     <string name="action_close">Zatvori</string>
@@ -30,8 +30,6 @@
     <!-- Generička zamjena u baneru „server nedostupan" kad ime nije
          dostupno. -->
     <string name="satellite_fallback_name">satelit</string>
-
-    <!-- Kartica item_controller (item_controller.xml). -->
 
     <!-- Birač režima dodirne ploče. -->
     <string name="touchpad_mode_pad">Pad</string>

@@ -220,6 +220,25 @@ class DocumentationAgreesWithCodeTest {
     }
 
     @Test
+    fun `every XML and Kotlin file the design document names is in the app`() {
+        val files =
+            File(repo, "app/src")
+                .walkTopDown()
+                .filter(File::isFile)
+                .map(File::getName)
+                .toSet()
+
+        assertEquals(emptyList<String>(), appFilesNamedIn(text("DESIGN.md")).filterNot { it in files })
+    }
+
+    @Test
+    fun `the file reader takes the names in code marks, and neither a pattern nor a build script`() {
+        val document = "`res/color/a_b.xml`, `C.kt` (`*_primitives.xml`, `app/build.gradle.kts`), plain.xml"
+
+        assertEquals(listOf("a_b.xml", "C.kt"), appFilesNamedIn(document))
+    }
+
+    @Test
     fun `the README names the newest released version in the CHANGELOG`() {
         val released = newestReleasedIn(text("CHANGELOG.md"))
 
@@ -393,6 +412,13 @@ private fun colourRowOf(line: String): ColourRow? {
 }
 
 private fun coloursIn(xml: String): Map<String, String> = COLOUR.findAll(xml).associate { it.groupValues[1] to it.groupValues[2].trim() }
+
+private fun appFilesNamedIn(document: String): List<String> =
+    Regex("""`([^`\n]+)`""")
+        .findAll(document)
+        .flatMap { Regex("""(?<![*\w-])[\w-]+\.(?:xml|kt)\b""").findAll(it.groupValues[1]) }
+        .map { it.value }
+        .toList()
 
 private fun newestReleasedIn(changelog: String): String? =
     Regex("""^## \[(\d+\.\d+\.\d+)]""", RegexOption.MULTILINE).find(changelog)?.groupValues?.get(1)

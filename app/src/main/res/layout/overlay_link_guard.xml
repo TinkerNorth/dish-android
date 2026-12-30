@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Link-guard scrim for the input overlays (gamepad + touchpad). Same visual
-     language as item_controller's edge overlay: scrim, state icon, title,
-     optional countdown, detail, primary/secondary actions. Sits over the
+<!-- Link-guard scrim for the input overlays (gamepad + touchpad): state icon,
+     title, optional countdown, detail, primary/secondary actions. Sits over the
      input surface so dead input can't be mashed into the void. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"

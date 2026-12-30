@@ -13,7 +13,7 @@
     <string name="action_scanning">Suche läuft…</string>
     <string name="action_add">Hinzufügen</string>
 
-    <!-- row_connection.xml + dynamische Zeilenbeschriftungen in ConnectionsActivity. -->
+    <!-- Aktionswörter, die Dialoge, Bottom Sheets und Sitzungsaktionen gemeinsam nutzen. -->
     <string name="action_repair_short">Neu koppeln</string>
     <string name="action_cancel">Abbrechen</string>
     <string name="action_close">Schließen</string>
@@ -31,8 +31,6 @@
     <!-- Allgemeiner Fallback im „Server nicht erreichbar"-Banner, wenn noch
          kein Name vorliegt. -->
     <string name="satellite_fallback_name">Satellit</string>
-
-    <!-- item_controller-Karte (item_controller.xml). -->
 
     <!-- Touchpad-Modus-Picker. -->
     <string name="touchpad_mode_pad">Pad</string>

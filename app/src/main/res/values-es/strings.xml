@@ -13,7 +13,7 @@
     <string name="action_scanning">Buscando…</string>
     <string name="action_add">Añadir</string>
 
-    <!-- row_connection.xml + etiquetas dinámicas de fila en ConnectionsActivity. -->
+    <!-- Palabras de acción que comparten los diálogos, las hojas y las acciones de sesión. -->
     <string name="action_repair_short">Reemparejar</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_close">Cerrar</string>
@@ -31,8 +31,6 @@
     <!-- Texto genérico usado en el banner «servidor no responde» cuando aún
          no hay nombre disponible. -->
     <string name="satellite_fallback_name">satélite</string>
-
-    <!-- Tarjeta item_controller (item_controller.xml). -->
 
     <!-- Selector de modo del panel táctil. -->
     <string name="touchpad_mode_pad">Pad</string>

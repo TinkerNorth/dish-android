@@ -18,7 +18,7 @@
     <string name="action_scanning">Scanning…</string>
     <string name="action_add">Add</string>
 
-    <!-- row_connection.xml + ConnectionsActivity dynamic row labels. -->
+    <!-- Action words that dialogs, sheets and session actions share. -->
     <string name="action_repair_short">Re-pair</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
@@ -49,8 +49,6 @@
     <!-- Generic fallback used in the server-unreachable banner when no name
          is in hand yet. -->
     <string name="satellite_fallback_name">satellite</string>
-
-    <!-- Item controller card (item_controller.xml). -->
 
     <!-- Touchpad routing values, client-side. Wire values match satellite/src/core/types.h. -->
     <string name="touchpad_mode_pad">Pad</string>

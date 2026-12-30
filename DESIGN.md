@@ -112,12 +112,11 @@ values file holds the registry index + any state-list-only semantic aliases.
 | `type_card_background.xml` | `colorSurface` → `state_checked` `colorIconContainerFill` (the picked controller-type card) |
 | `type_card_stroke.xml` | `colorCardStroke` → `state_checked` `colorPrimary` |
 | `icon_interactive.xml` | `colorOnSurface` → `state_enabled="false"` `colorMuted` (the arranger's toolbar actions: *Smaller* at the smallest size, *Larger* where the control fills the pad) |
-| `icon_secondary.xml` | always `colorMuted` (selector-shaped for naming clarity) |
 
 `icon_interactive.xml` came back with the pad's arranger, whose *Smaller*
-and *Larger* toggle `isEnabled`. `text_disabled.xml` stays absent: add it
-the first time a layout actually needs to toggle `isEnabled` on a text view
-(the recipe is a one-line `<selector>` in `res/color/`).
+and *Larger* toggle `isEnabled`. There is no `text_disabled` selector: add
+one the first time a layout actually needs to toggle `isEnabled` on a text
+view (the recipe is a one-line `<selector>` in `res/color/`).
 
 ### Spacing / sizing → `values/dimens_primitives.xml` + `values/dimens.xml`
 
@@ -338,28 +337,19 @@ inner ids; include sites reach those ids through View Binding (e.g.
 | Composite | Callsites | What's inside | What's NOT inside |
 |---|---|---|---|
 | `section_header.xml` | the sections of the Diagnostics, inspector, Support report and Help screens | one `TextView` (`labelSection`, Label.Accent), whose words the screen sets | per-callsite vertical spacing, applied via the `<include>` tag's `layout_marginTop/Bottom` |
-| `card_row_icon_label_value.xml` | Settings Crash card, Settings Privacy card (2) | leading 36dp `bg_icon_container` FrameLayout hosting `cardRowIcon` (Icon.Card) + vertical title/subtitle column (`cardRowTitle` = Title, `cardRowSubtitle` = Body) | the `MaterialCardView` wrapper, the outer row's `gravity` (top vs center_vertical), the trailing affordance (Switch vs chevron) |
-| `item_connection_empty.xml` | the Satellite, Bluetooth and Moonlight list adapters' empty row | single `TextView` in `Widget.Dish.EmptyStateText.Section` | the text, which the adapter sets |
+| `card_row_icon_label_value.xml` | the Help screen's setup, privacy policy and GitHub cards (3) | leading 36dp `bg_icon_container` FrameLayout hosting `cardRowIcon` (Icon.Card) + vertical title/subtitle column (`cardRowTitle` = Title, `cardRowSubtitle` = Body) | the `MaterialCardView` wrapper, the outer row, the trailing affordance (chevron or open-in-new) |
 | `overlay_stream_tile.xml` | every screen's layout (`StreamingScreenCoverageTest` holds each to carry it beside the low-power and mic chips) | what a screen shows while it is a picture-in-picture tile: a status dot and line, the controller count and host, how many controllers wait for the window, the microphone glyph and the sent-input mark | every word and colour, which `StreamTileController` paints; nothing in it is a control, since Android delivers no touch into a tile |
 | `overlay_low_power_chip.xml` | every screen's layout | the docked streaming pill (`llStreamingHint`): its words with the link glyph as a compound drawable (`tvStreamingHint`), and under them, while a Direct pad plays, `llPillActions`: a `Floating tile` and a `Background` button (`Widget.Dish.Button.Text`, `ic_float_tile` / `ic_background`); the pill itself is no tap target, so touches beside the buttons reach the screen below; and the pre-dim countdown chip | the words and which buttons show, which `StreamTileController` sets from `streamingPillFor` |
 | `view_notification_preview.xml` | `dialog_notifications_offer.xml` (the notifications offer) | a `MaterialCardView` picture of the streaming notification while Dish plays in the background: Android's header (Dish's glyph and name), the title, the words (`tvPreviewBody`, set with the PC's name) and its two buttons as labels, all from the notification's own strings; one content description for a screen reader | real buttons: it is a picture |
-| `settings_notifications_card.xml` | Settings, both `activity_settings` layouts | the NOTIFICATIONS card: a `card_row_icon_label_value` row, the state line (`tvNotificationsState`) and one tonal button (`btnNotifications`) | the words, which `notificationsRowFor` picks |
-| `view_donate_pill.xml`, `view_update_pill.xml` | the main and Connections screens (donate), the main screen (update) | one `MaterialCardView` pill with a badge glyph and a label; the update pill docks above the donate pill with the same silhouette and the primary colour in place of the donation pulse | the text and the taps, which `DonatePill.kt` and `UpdatePill.kt` wire; the donate heart is a `DonateHeartView`, which beats only while it can be seen |
 
 `overlay_low_power.xml`, the low-power dim, is no include: `LowPowerDim`
 lays it over the window's content on every screen, so it covers the strips
 the system bars draw in, and `StreamingScreenCoverageTest` holds every
 screen's layout free of it. While it shows, everything else the window's
-content holds is `INVISIBLE`, the floating donate pill included. It is black from edge to edge; its words (the
+content holds is `INVISIBLE`. It is black from edge to edge; its words (the
 clock, what streams where, and for the first seconds how to wake it) sit in
 one block that steps two pixels at a time along a path that crosses the
 whole screen (`LowPowerDrift.kt`), so no pixel stays lit for long.
-
-`card_row_icon_label_value.xml` does NOT cover `item_controller.xml`'s
-slot-card header: the slot card uses a bare 36dp tinted ImageView (no
-`bg_icon_container`), a `BodySmall` subtitle, and a 5-sibling trailing zone.
-Forcing it into the composite would bloat the composite with controller-
-specific visibility-gone defaults.
 
 ---
 
@@ -535,9 +525,9 @@ pad.
    callsite: the indirection is what lets a future redesign repoint without
    renaming.
 5. **Disabled-state selectors are added when first needed**, not pre-baked.
-   A `text_disabled.xml` / `icon_interactive.xml` selector lives in
-   `res/color/` only when a real layout toggles `isEnabled` on a view it
-   would catch. The same rule covers any other state-list resource:
+   A selector such as `icon_interactive.xml` lives in `res/color/` only
+   when a real layout toggles `isEnabled` on a view it would catch. The
+   same rule covers any other state-list resource:
    carry the cost of the selector + its alpha-primitive only after a
    callsite exists to consume it.
 
@@ -610,10 +600,10 @@ A new TextView in the app:
   palette. Single-tone single-fill drawables that get tinted from the layout
   are the exception: those use `colorPrimary` / `colorMuted` / `icon_*`
   selectors at the callsite.
-- **Custom-view paint configuration**. `DishLoaders.kt` and
+- **Custom-view paint configuration**. `DishSpinnerDrawable.kt` and
   `TouchpadSurfaceView.kt` set up their own `Paint` objects programmatically.
-  Hex literals there are intentional: they're internal to the view's drawing
-  contract, not part of the token system.
+  Their colours are tokens; the strokes, sizes and alphas are internal to the
+  view's drawing contract, not part of the token system.
 - **`0dp` weight-distribution markers**. `dimens_primitives.xml` deliberately
   excludes `size_0`; `0dp` is the idiomatic Android sentinel for "let the
   weight property compute my size", and giving it a token name would obscure
@@ -623,16 +613,13 @@ A new TextView in the app:
   carry a `tools:targetApi` annotation), so callsites apply them inline next
   to `tools:targetApi="26"`. See `Widget.Dish.EditText.Pin`'s callsite in
   `dialog_pair_pin.xml`.
-- **Pre-baked disabled-state selectors**. The `text_disabled.xml` /
-  `icon_interactive.xml` opt-in selectors were dropped in an earlier
-  cleanup: nothing in the app currently toggles `isEnabled` on a text or
-  icon view in a way the selectors would catch. Re-add them when the first
-  real callsite needs the fade (one-line `<selector>` in `res/color/` plus
-  the alpha primitive + `colorTextDisabled` alias if the selector reaches
-  for one). The chevron in `item_controller.xml` adopts `icon_secondary`
-  (always-muted) for naming clarity even though the value is the same as
-  inline `colorMuted`.
-- **`scaffold_toolbar_scroll.xml`**. An earlier spec offered this as a
+- **Pre-baked disabled-state selectors**. The `text_disabled` opt-in
+  selector was dropped in an earlier cleanup: nothing in the app currently
+  toggles `isEnabled` on a text view in a way it would catch. Re-add it when
+  the first real callsite needs the fade (one-line `<selector>` in
+  `res/color/` plus the alpha primitive + `colorTextDisabled` alias if the
+  selector reaches for one).
+- **A shared toolbar-and-scroll scaffold**. An earlier spec offered one as a
   deferred composite shared between Settings and Connections. Their bodies
   have diverged enough (Connections has an inter-section divider + the
   low-power chip's include, Settings doesn't; their NestedScrollView
@@ -707,8 +694,8 @@ deeper), the error red can drop below AA. Compute before adopting.
   satellite/Bluetooth illustrations). Their embedded palettes are not in
   the token system, and they're decorative: text labels accompany every
   meaningful glyph. No contrast obligation.
-- **`DishLoaders` and other custom-paint views** that draw with hard-coded
-  hex values internal to the view's drawing contract.
+- **`DishSpinnerDrawable` and other custom-paint views** that dim a token
+  colour with an alpha internal to the view's drawing contract.
 - **Dynamic states** (focus rings, pressed-state ripples): these inherit
   M3 defaults sized to the underlying widget colours, and the M3 defaults
   themselves are designed to meet AA against their host palette.
@@ -732,12 +719,12 @@ deeper), the error red can drop below AA. Compute before adopting.
 | Widget styles (non-button) | `app/src/main/res/values/styles_widgets.xml` |
 | Button styles + themes | `app/src/main/res/values/themes.xml` (+ `values-night/themes.xml` for dark-mode overrides) |
 | Low-power dim | `app/src/main/java/com/tinkernorth/dish/ui/common/LowPowerDim.kt` (`LowPowerDims` lays it over every screen), `LowPowerDrift.kt` (where its words go), `LowPowerFace.kt` (what they say), `app/src/main/res/layout/overlay_low_power.xml` |
-| Layout composites | `app/src/main/res/layout/section_header.xml`, `card_row_icon_label_value.xml`, `item_connection_empty.xml`, `overlay_stream_tile.xml`, `overlay_low_power_chip.xml`, `view_notification_preview.xml`, `settings_notifications_card.xml` |
+| Layout composites | `app/src/main/res/layout/section_header.xml`, `card_row_icon_label_value.xml`, `overlay_stream_tile.xml`, `overlay_low_power_chip.xml`, `view_notification_preview.xml` |
 | Activity extensions | `app/src/main/java/com/tinkernorth/dish/ui/common/ActivityExtensions.kt` |
 | Activity transitions | `app/src/main/res/anim/fade_through_enter.xml`, `fade_through_exit.xml` |
 | Navigation graph | `app/src/main/res/navigation/nav_graph.xml` |
 | Navigation wrapper | `app/src/main/java/com/tinkernorth/dish/ui/common/DishNavigator.kt` |
-| Donation touchpoints (shared) | `app/src/main/java/com/tinkernorth/dish/ui/donate/`, `view_donate_*.xml` |
+| Donation touchpoint (shared) | `app/src/main/java/com/tinkernorth/dish/ui/donate/`, `ui/screens/SettingsSections.kt` |
 | Donate screen (per flavor) | `app/src/github/`, `app/src/play/`, and the copy both share in `app/src/donate/` |
 
 ## Distribution flavors
@@ -754,16 +741,13 @@ Google Play's Payments policy requires a Play-distributed app to sell
 digital goods through Play Billing and forbids steering users to other
 payment methods, and the Amazon Appstore takes digital sales only through
 Amazon's In-App Purchasing API, so the flavors part ways in whether they ask
-for tips and inside `DonateActivity`. The touchpoints are shared and live in
-`src/main`: the toolbar heart (`view_donate_heart_button.xml`), the
-dismissable pill (`DonatePill.kt`, `view_donate_pill.xml`), the Settings
-support card (`DonationSurface.kt`), the pulse-pink color roles and the
-`donate_*` dimensions they use. Each one reads the flavor's `TIP_OFFER`
-(`ui/donate/TipOffer.kt`) the way the update pill and the Settings update
-rows read `UpdateNotices.supported`: an `Ask` carries the pill's and the
-card's wording and the flavor's `SupporterCheck`, and `None` hides every
-surface. `DonateActivity` is a `nav_graph` destination reached through
-`DishNavigator.toDonate()`.
+for tips and inside `DonateActivity`. The one touchpoint is shared and lives
+in `src/main`: the support card, the last one in Settings
+(`SettingsSections.kt`). It reads the flavor's `TIP_OFFER`
+(`ui/donate/TipOffer.kt`) the way the Settings update rows read
+`UpdateNotices.supported`: an `Ask` carries the card's wording and the
+flavor's `SupporterCheck`, and `None` hides the card. `DonateActivity` is a
+`nav_graph` destination reached through `DishNavigator.toDonate()`.
 
 Code two flavors share lives in a directory of its own, wired into both
 flavors' source sets in `app/build.gradle.kts`:
@@ -809,10 +793,9 @@ since the manifest and the nav graph in `src/main` name the class. No
 payment link, billing client or update check compiles into that artifact.
 
 Both github and play also supply `ui/donate/SupporterStatus.kt`, whose
-`Context.isSupporter()` is the `SupporterCheck` their `Ask` carries, so the
-shared pill stays away from a monthly supporter: `src/github` answers
-false, `src/play` reads the cached answer and asks the tip jar to re-verify
-it.
+`Context.isSupporter()` is the `SupporterCheck` their `Ask` carries:
+`src/github` answers false, `src/play` reads the cached answer and asks the
+tip jar to re-verify it.
 
 Adding a donation touchpoint means adding it to `src/main`, showing it only
 for an `Ask`, and letting it call `openDonateScreen()`; adding a payment

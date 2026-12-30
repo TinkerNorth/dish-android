@@ -646,8 +646,8 @@ it held.
 
 ### 3. Generic HID parser was unreachable (resolved)
 
-**Resolved.** A per-controller path toggle (`PathCard` / `ControllerAdapter`) routes an unrecognised
-gamepad-shaped device to the generic parser behind a "layout is guessed, may read wrong" confirm.
+**Resolved.** A per-controller path toggle (`PathCard`) routes an unrecognised gamepad-shaped device
+to the generic parser, and its card says "Layout guessed" while it is on that path.
 Auto-claim still requires a known model (`resolvePath` defaults unknown models to Standard), so the
 generic parser is reached only through that deliberate, reversible action. No silent generic claims.
 

@@ -12,7 +12,7 @@
     <string name="action_scanning">Recherche…</string>
     <string name="action_add">Ajouter</string>
 
-    <!-- row_connection.xml + libellés dynamiques des lignes dans ConnectionsActivity. -->
+    <!-- Mots d'action communs aux boîtes de dialogue, aux feuilles et aux actions de session. -->
     <string name="action_repair_short">Réappairer</string>
     <string name="action_cancel">Annuler</string>
     <string name="action_close">Fermer</string>
@@ -30,8 +30,6 @@
     <!-- Repli générique utilisé dans la bannière « serveur injoignable » quand aucun
          nom n\'est encore disponible. -->
     <string name="satellite_fallback_name">satellite</string>
-
-    <!-- Carte item_controller (item_controller.xml). -->
 
     <!-- Sélecteur du mode pavé tactile. -->
     <string name="touchpad_mode_pad">Pavé</string>
