@@ -627,8 +627,8 @@ tasks.withType<Test>().configureEach {
     dependsOn(generateControllerTablesForTests)
     systemProperty("dish.controllerTablesHeader", controllerTablesHeader.get().asFile.absolutePath)
     // The documents, build files and resource files DocumentationAgreesWithCodeTest,
-    // SuppressionRulesTest, and SpdxHeaderRulesTest read back, so a change to one of them
-    // re-runs the tests instead of being served from the up-to-date check.
+    // SuppressionRulesTest, SpdxHeaderRulesTest, and BackupRulesTest read back, so a change to one
+    // of them re-runs the tests instead of being served from the up-to-date check.
     inputs
         .files(
             rootProject.layout.projectDirectory.files(
@@ -642,6 +642,7 @@ tasks.withType<Test>().configureEach {
             rootProject.fileTree("baselineprofile/src/main") { include("**/*.kt") },
             fileTree(layout.projectDirectory.dir("src/main/res/drawable")) { include("*.xml") },
             fileTree(layout.projectDirectory.dir("src/main/res/layout")) { include("*.xml") },
+            fileTree(layout.projectDirectory.dir("src/main/res/xml")) { include("*.xml") },
             layout.projectDirectory.files(
                 "proguard-rules.pro",
                 "src/main/AndroidManifest.xml",

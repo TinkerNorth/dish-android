@@ -13,6 +13,10 @@ internal const val USER_PREFERENCES_FILE = "user_preferences"
 // What Dish asked this phone about notifications: kept out of every backup.
 internal const val NOTIFICATION_ASKS_FILE = "notification_asks"
 
+// The id this install goes by with a PC, one file each: kept out of every backup.
+internal const val SATELLITE_IDENTITY_FILE = "satellite"
+internal const val MOONLIGHT_IDENTITY_FILE = "moonlight"
+
 // A store reads and writes its one file and no other.
 internal fun verifyOnlyPrefsFile(
     context: Context,
