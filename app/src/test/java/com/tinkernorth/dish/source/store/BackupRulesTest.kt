@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.architecture.discoverRepoLayout
+import com.tinkernorth.dish.architecture.productionKotlinFiles
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.connection.SatelliteDeviceIdentity
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightDeviceIdentity
@@ -88,6 +90,47 @@ class BackupRulesTest {
         verifyOnlyPrefsFile(ctx, MOONLIGHT_IDENTITY_FILE)
     }
 
+    // Android backs up every file the rules do not name, so a new one goes to a person's next phone
+    // unless somebody decides that it should not.
+    @Test
+    fun `every preferences file is known to travel or to stay on this phone`() {
+        val files = discoverRepoLayout().productionKotlinFiles()
+        val shared = constantsIn(files.single { it.name == "AppModule.kt" }.readText())
+
+        val opened = files.flatMap { prefsFilesOpenedIn(it.readText(), shared) }.toSet()
+
+        assertEquals((TRAVELS + STAYS).sorted(), opened.sorted())
+    }
+
+    @Test
+    fun `what stays on this phone is out of every backup and nothing else is`() {
+        val legacy = File(xmlDir, "backup_rules.xml").readText()
+        val rules = File(xmlDir, "data_extraction_rules.xml").readText()
+
+        for (backup in listOf(legacy, section(rules, "cloud-backup"), section(rules, "device-transfer"))) {
+            assertEquals(STAYS, (TRAVELS + STAYS).filter { excludes(backup, it) }.toSet())
+        }
+    }
+
+    @Test
+    fun `the scan follows a name to its file, and names what it cannot follow`() {
+        val source =
+            """
+            const val PREFS_NAME = "one"
+            private const val OTHER_NAME = USER_PREFERENCES_NAME
+            fun open(context: Context, handedIn: String) {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                context.getSharedPreferences(Store.OTHER_NAME, Context.MODE_PRIVATE)
+                context.getSharedPreferences("three", Context.MODE_PRIVATE)
+                context.getSharedPreferences(handedIn, Context.MODE_PRIVATE)
+            }
+            """.trimIndent()
+
+        val opened = prefsFilesOpenedIn(source, shared = mapOf("USER_PREFERENCES_NAME" to "\"two\""))
+
+        assertEquals(listOf("one", "two", "three", "handedIn"), opened)
+    }
+
     @Test
     fun `universalTv manifest does not force allowBackup false on phone and tablet installs`() {
         val universalTvManifest =
@@ -105,5 +148,44 @@ class BackupRulesTest {
 
     private companion object {
         const val CONNECTION_STORE_FILE = "connection_store"
+
+        // How a person set Dish up, and what it learned about their PCs and controllers.
+        val TRAVELS =
+            setOf(
+                USER_PREFERENCES_FILE,
+                "dish_global_stream_settings",
+                "dish_host_network_prefs",
+                "dish_per_game_stream_settings",
+                "dish_play_control_mode",
+                "dish_stream_quick_settings",
+                "motion_preferences",
+                "pad_arrangements",
+                "stick_test_history",
+                "trackpad_pick_preferences",
+            )
+
+        // What is true of this phone alone.
+        val STAYS = setOf(CONNECTION_STORE_FILE, NOTIFICATION_ASKS_FILE, SATELLITE_IDENTITY_FILE, MOONLIGHT_IDENTITY_FILE)
     }
+}
+
+private val OPENING = Regex("""getSharedPreferences\(\s*(?:\w+\.)*(\w+|"\w+")""")
+private val CONSTANT = Regex("""const val (\w+) = (\w+|"\w+")""")
+
+private fun constantsIn(source: String): Map<String, String> = CONSTANT.findAll(source).associate { it.groupValues[1] to it.groupValues[2] }
+
+private fun prefsFilesOpenedIn(
+    source: String,
+    shared: Map<String, String>,
+): List<String> {
+    val constants = shared + constantsIn(source)
+    return OPENING.findAll(source).map { fileBehind(it.groupValues[1], constants) }.toList()
+}
+
+private fun fileBehind(
+    name: String,
+    constants: Map<String, String>,
+): String {
+    val value = constants[name] ?: return name.trim('"')
+    return fileBehind(value, constants - name)
 }
