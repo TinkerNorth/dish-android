@@ -328,7 +328,7 @@ class CapturedTouchFramesTest {
         ticker.start()
         val event = SteppedTouchpadEvent()
         try {
-            while (event.step < RACED_EVENTS && torn.get() == null) {
+            while (torn.get() == null && raceIsOn(event.step, resent.get())) {
                 event.step++
                 frames.onCaptured(FIRST_SLOT, event, NO_POINTER_LIFTING, buttonPressed = event.step % 2 == 0L, eventTimeMs = event.step)
             }
@@ -340,6 +340,12 @@ class CapturedTouchFramesTest {
         assertEquals(null, torn.get())
         assertTrue("the ticks resent ${resent.get()} frames", resent.get() > 0)
     }
+
+    // A busy machine can keep the ticks waiting through a whole race, so one they had no part in runs on.
+    private fun raceIsOn(
+        step: Long,
+        resent: Long,
+    ): Boolean = step < RACED_EVENTS || (resent == 0L && step < MOST_RACED_EVENTS)
 
     private class ResendLoop(
         private val done: AtomicBoolean,
@@ -357,6 +363,7 @@ class CapturedTouchFramesTest {
         const val WARMUP_CYCLES = 20
         const val MEASURED_RUNS = 3
         const val RACED_EVENTS = 2_000_000L
+        const val MOST_RACED_EVENTS = 20 * RACED_EVENTS
 
         // Half the smallest object: one allocation per event or tick costs 16 bytes or more each
         // time, while the JIT's one-off warm-up allocations stay flat.
