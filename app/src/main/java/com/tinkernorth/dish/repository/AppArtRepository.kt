@@ -453,14 +453,6 @@ internal class AppArtCacheEngine<T : Any>(
         } finally {
             if (!finished) atomic.failWrite(stream)
         }
-        // On Android/Linux, AtomicFile.finishWrite atomically replaces target via POSIX rename(2).
-        // On Windows host JVM unit tests, File.renameTo cannot overwrite an existing target and
-        // leaves `<name>.new` behind; complete the replace strictly on Windows hosts.
-        val pending = File("${target.path}.new")
-        if (File.separatorChar == '\\' && pending.isFile && target.delete()) {
-            val moved = pending.renameTo(target)
-            if (moved) Unit
-        }
     }
 
     private fun trimDiskCacheLocked() {
