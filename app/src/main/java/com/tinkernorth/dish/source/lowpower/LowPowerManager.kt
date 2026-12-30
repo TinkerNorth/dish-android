@@ -11,10 +11,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.function.LongSupplier
 
 class LowPowerManager(
     private val scope: CoroutineScope,
-    private val uptimeMs: () -> Long = SystemClock::uptimeMillis,
+    private val uptimeMs: LongSupplier = LongSupplier { SystemClock.uptimeMillis() },
 ) : AbstractStateSource<LowPowerManager.State>(State.IDLE) {
     enum class State { IDLE, COUNTDOWN, ACTIVE }
 
@@ -32,12 +33,14 @@ class LowPowerManager(
     private var streamingHintSuppressed = false
     private var inactivityDelayMs: Long? = INACTIVITY_DELAY_MS
     private var lastIdleResetAtMs = Long.MIN_VALUE
+    private var idleDeadlineMs = 0L
     private var timerJob: Job? = null
 
     fun setInactivityDelayMs(delayMs: Long?) {
         inactivityDelayMs = delayMs
         lastIdleResetAtMs = Long.MIN_VALUE
         if (state.value == State.IDLE && dimsEnabled) {
+            stopTimer()
             resetInactivityTimer()
         }
     }
@@ -71,22 +74,15 @@ class LowPowerManager(
     }
 
     fun onUserInteraction() {
-        when (state.value) {
-            State.ACTIVE, State.COUNTDOWN -> {
-                lastIdleResetAtMs = Long.MIN_VALUE
-                stopTimer()
-                updatePhase(State.IDLE)
-                resetInactivityTimer()
-            }
-            State.IDLE -> {
-                val now = uptimeMs()
-                if (lastIdleResetAtMs != Long.MIN_VALUE && now - lastIdleResetAtMs < INTERACTION_DEBOUNCE_MS) {
-                    return
-                }
-                lastIdleResetAtMs = now
-                resetInactivityTimer()
-            }
+        if (state.value != State.IDLE) {
+            cancel()
+            resetInactivityTimer()
+            return
         }
+        val now = uptimeMs.asLong
+        if (lastIdleResetAtMs != Long.MIN_VALUE && now - lastIdleResetAtMs < INTERACTION_DEBOUNCE_MS) return
+        lastIdleResetAtMs = now
+        resetInactivityTimer()
     }
 
     // Teardown is driven explicitly by the host activity via cancel(); this is not a registered
@@ -105,18 +101,23 @@ class LowPowerManager(
     }
 
     private fun resetInactivityTimer() {
-        stopTimer()
-        val delayMs = inactivityDelayMs ?: return
-        if (!dimsEnabled || state.value != State.IDLE) return
-        timerJob =
-            scope.launch {
-                delay(delayMs)
-                for (remaining in COUNTDOWN_SECONDS downTo 1) {
-                    updatePhase(State.COUNTDOWN, countdownSeconds = remaining)
-                    delay(MS_PER_SECOND)
-                }
-                updatePhase(State.ACTIVE)
-            }
+        val delayMs = inactivityDelayMs
+        if (delayMs == null || !dimsEnabled || state.value != State.IDLE) return stopTimer()
+        idleDeadlineMs = uptimeMs.asLong + delayMs
+        if (timerJob?.isActive != true) timerJob = scope.launch { dimOnceLeftAlone() }
+    }
+
+    private suspend fun dimOnceLeftAlone() {
+        while (true) {
+            val leftMs = idleDeadlineMs - uptimeMs.asLong
+            if (leftMs <= 0L) break
+            delay(leftMs)
+        }
+        for (remaining in COUNTDOWN_SECONDS downTo 1) {
+            updatePhase(State.COUNTDOWN, countdownSeconds = remaining)
+            delay(MS_PER_SECOND)
+        }
+        updatePhase(State.ACTIVE)
     }
 
     private fun updatePhase(

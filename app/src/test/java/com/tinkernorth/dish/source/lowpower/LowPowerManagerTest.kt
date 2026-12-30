@@ -2,6 +2,9 @@
 
 package com.tinkernorth.dish.source.lowpower
 
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -13,10 +16,29 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val TOUCHES_PER_CYCLE = 1_000
+private const val TOUCH_INTERVAL_MS = 5L
+
+// Five seconds of a finger on the on-screen pad: every hundredth touch puts the dim off again.
+private class TouchesOnThePad : Runnable {
+    private var nowMs = 0L
+    private val lpm = LowPowerManager(CoroutineScope(StandardTestDispatcher())) { nowMs }
+
+    init {
+        lpm.onLockStateChanged(active = true)
+    }
+
+    override fun run() {
+        repeat(TOUCHES_PER_CYCLE) {
+            nowMs += TOUCH_INTERVAL_MS
+            lpm.onUserInteraction()
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class LowPowerManagerTest {
-    private fun TestScope.manager(clock: () -> Long = { testScheduler.currentTime }): LowPowerManager =
-        LowPowerManager(backgroundScope, clock)
+    private fun TestScope.manager(): LowPowerManager = LowPowerManager(backgroundScope) { testScheduler.currentTime }
 
     @Test
     fun `state starts IDLE and transitions through 5 second countdown into ACTIVE`() =
@@ -182,23 +204,47 @@ class LowPowerManagerTest {
         }
 
     @Test
+    fun `a shorter dim timeout is waited for at once`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.onLockStateChanged(active = true)
+            advanceTimeBy(1_000L)
+
+            lpm.setInactivityDelayMs(5_000L)
+
+            advanceTimeBy(4_999L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+        }
+
+    @Test
+    fun `putting the dim off allocates nothing on the way to an input send`() {
+        val touches = freshAppInstanceOf(TouchesOnThePad::class.java) as Runnable
+        repeat(WARMUP_CYCLES) { touches.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, touches::run)
+
+        assertEquals("expected zero bytes allocated across $TOUCHES_PER_CYCLE touches", 0L, allocated)
+    }
+
+    @Test
     fun `rapid user interaction while IDLE is debounced within 500 ms and re-arms after 500 ms`() =
         runTest(StandardTestDispatcher()) {
-            var nowMs = 1_000L
-            val lpm = manager { nowMs }
+            val lpm = manager()
             lpm.onLockStateChanged(active = true)
 
-            // First interaction at t=1000 re-arms timer.
+            // First interaction at t=5000 re-arms timer.
             advanceTimeBy(5_000L)
             runCurrent()
             lpm.onUserInteraction()
 
             // Interactions at +100ms and +499ms are debounced (do NOT push the deadline further).
             advanceTimeBy(100L)
-            nowMs = 1_100L
             lpm.onUserInteraction()
             advanceTimeBy(399L)
-            nowMs = 1_499L
             lpm.onUserInteraction()
 
             // 15_000ms after the first interaction (14_501ms from now), countdown MUST start.
@@ -209,10 +255,8 @@ class LowPowerManagerTest {
             // Wake and verify interaction after >= 500 ms window DOES push the deadline forward.
             lpm.onUserInteraction()
             assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
-            nowMs = 2_000L
             lpm.onUserInteraction()
             advanceTimeBy(500L)
-            nowMs = 2_500L
             lpm.onUserInteraction()
 
             advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS - 1L)
@@ -226,14 +270,13 @@ class LowPowerManagerTest {
     @Test
     fun `waking from ACTIVE or COUNTDOWN bypasses the 500 ms IDLE debounce immediately`() =
         runTest(StandardTestDispatcher()) {
-            var nowMs = 1_000L
-            val lpm = manager { nowMs }
+            val lpm = manager()
             lpm.onLockStateChanged(active = true)
             lpm.onUserInteraction()
             lpm.dimNow()
             assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
 
-            nowMs = 1_050L
+            advanceTimeBy(50L)
             lpm.onUserInteraction()
             assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
 
@@ -241,8 +284,13 @@ class LowPowerManagerTest {
             runCurrent()
             assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
 
-            nowMs = 1_080L
+            advanceTimeBy(30L)
             lpm.onUserInteraction()
             assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
         }
+
+    private companion object {
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
+    }
 }
