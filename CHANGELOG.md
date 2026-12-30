@@ -78,6 +78,10 @@ lockstep, and do not share a version number.
 - **A Moonlight host you forget stays forgotten.** When Dish was asking
   the host about itself at that moment, the host could come back to your
   list as paired.
+- **A slow PC no longer holds up a support report.** While Dish prepares the
+  report it asks each connected Satellite about the connection, for two
+  seconds at the most. A PC that was slow at every step could keep it
+  waiting several times as long.
 - **A Moonlight session takes its notification with it when it ends.** If the
   host let go in the same moment, the notification could stay, and it could
   not be swiped away.
