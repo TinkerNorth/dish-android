@@ -240,22 +240,11 @@
     </style>
 
     <!-- ============================================================
-         ICONS: geometry-only styles for the section-header icons
-         and leading card glyphs.
-           - Icon.Section stays untinted so multi-tone artwork
-             (ic_satellite, ic_bluetooth) keeps its embedded palette.
-           - Icon.Card applies tint=colorPrimary; both current
-             leading card glyphs (ic_bug, ic_shield) render cyan,
-             matching the design.
+         ICONS: the leading card glyph, tinted colorPrimary.
          The trailing chevron on the privacy-policy card
          (ic_open_in_new) is intentionally muted and so does NOT
          adopt Icon.Card. It stays inline with no tint.
          ============================================================ -->
-    <style name="Widget.Dish.Icon.Section" parent="">
-        <item name="android:layout_width">@dimen/icon_section_header</item>
-        <item name="android:layout_height">@dimen/icon_section_header</item>
-    </style>
-
     <style name="Widget.Dish.Icon.Card" parent="">
         <item name="android:layout_width">@dimen/icon_card_glyph</item>
         <item name="android:layout_height">@dimen/icon_card_glyph</item>
@@ -269,30 +258,6 @@
          The back affordance is now the toolbar chevron, not an
          explicit BACK button. Re-introduce the style when an overlay
          button comes back. -->
-
-    <style name="Widget.Dish.Pill" parent="">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:orientation">horizontal</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:paddingStart">@dimen/binding_pill_padding_horizontal</item>
-        <item name="android:paddingEnd">@dimen/binding_pill_padding_horizontal</item>
-        <item name="android:paddingTop">@dimen/binding_pill_padding_vertical</item>
-        <item name="android:paddingBottom">@dimen/binding_pill_padding_vertical</item>
-    </style>
-
-    <!-- The pill itself when it is one view: the pill's box plus the label's type, and the
-         gap the glyph keeps from the text. -->
-    <style name="Widget.Dish.Pill.Label" parent="Widget.Dish.Pill">
-        <item name="android:textAppearance">@style/TextAppearance.Dish.BodySmall</item>
-        <item name="android:includeFontPadding">false</item>
-        <!-- Pills are one-line labels: a squeezed pill must trim, never wrap into a column. -->
-        <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
-        <item name="android:drawablePadding">@dimen/binding_pill_icon_gap</item>
-    </style>
-
-
 
     <!-- Borderless icon button in a header row: the donate heart and the settings cog are
          the same shape, and any future one should be too. -->

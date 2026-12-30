@@ -142,7 +142,7 @@ the first time a layout actually needs to toggle `isEnabled` on a text view
 |---|---|
 | spacing T-shirt scale | `spacing_xs` (4) → `spacing_6xl` (24) in 10 steps |
 | strokes + corners | `border_thin`, `divider_height`, `corner_chip`, `corner_picker_row`, `corner_button`, `corner_card`, `corner_notification`, `corner_pill` |
-| icon sizes | `icon_dot[_lg]`, `icon_picker_glyph`, `icon_section_header`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg` |
+| icon sizes | `icon_dot[_lg]`, `icon_picker_glyph`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg` |
 | card | `card_padding`, `card_margin_bottom`, `card_status_min_height`, `card_status_mark_size` |
 | inline picker row | `picker_row_padding`, `picker_row_margin_top`, `picker_section_margin_top`, `picker_section_padding_bottom`, `picker_label_margin_end` |
 | chip | `chip_padding_horizontal/_vertical`, `chip_margin_end` |
@@ -326,7 +326,6 @@ wires `materialButtonStyle = Widget.Dish.Button` as the global default):
 | `Widget.Dish.LowPower` | `""` | `match_parent` both ways, `colorLowPowerBackground` fill, `gone` by default; takes no taps, because the gamepad host swallows the gesture that wakes the screen | the low-power dim's root (`overlay_low_power.xml`) |
 | `Widget.Dish.Switch` | `Widget.Material3.CompoundButton.MaterialSwitch` | hides side labels (`textOn`/`textOff` empty, `showText=false`); thumb + track colors come from the Material theme | every `com.google.android.material.materialswitch.MaterialSwitch` in the app (M3 widget class, different from the M2 `SwitchMaterial` the codebase used pre-migration) |
 | `Widget.Dish.EditText.Pin` | `Widget.AppCompat.EditText` | numeric input, center gravity, `text_display` size, `colorOnSurface`, monospace, 0.30 spacing, `bg_pair_pin_field` drawable, `card_padding` padding | pair-PIN entry field (API 26+ `autofillHints` + `importantForAutofill` stay inline at the callsite; style items can't carry `tools:targetApi`) |
-| `Widget.Dish.Icon.Section` | `""` | `icon_section_header` size, no tint | leading multi-tone icons on section headers (ic_satellite, ic_bluetooth) |
 | `Widget.Dish.Icon.Card` | `""` | `icon_card_glyph` size + `colorPrimary` tint | leading single-tone glyphs on Settings card rows (ic_bug, ic_shield) |
 
 ---
@@ -336,12 +335,11 @@ wires `materialButtonStyle = Widget.Dish.Button` as the global default):
 Reusable layout fragments included from their callsites via
 `<include layout="@layout/…"/>`. Each composite bakes in the canonical
 inner ids; include sites reach those ids through View Binding (e.g.
-`binding.sectionSatellites.btnSectionAction`).
+`views.sectionSupport.labelSection`).
 
 | Composite | Callsites | What's inside | What's NOT inside |
 |---|---|---|---|
-| `section_header.xml` | dashboard CONNECTIONS + CONTROLLERS, Connections SATELLITES + BLUETOOTH, Settings DIAGNOSTICS + ABOUT (6) | horizontal row: `iconSection` (Icon.Section, `gone` by default) + `labelSection` (Label.Accent, `weight=1`) + `btnSectionAction` (Button.Outlined, `gone` by default) | per-callsite vertical spacing, applied via the `<include>` tag's `layout_marginTop/Bottom` |
-| `binding_pill.xml` | `binding_section_destination.xml`, `setup_host_row.xml`, `setup_review_card.xml`, and `section_header.xml`, which includes it | one `TextView` (`tvPillText`, `Widget.Dish.Pill.Label`): a label, sometimes with a glyph as a compound drawable, on a toned background | the tone, which the code sets per state |
+| `section_header.xml` | the sections of the Diagnostics, inspector, Support report and Help screens | one `TextView` (`labelSection`, Label.Accent), whose words the screen sets | per-callsite vertical spacing, applied via the `<include>` tag's `layout_marginTop/Bottom` |
 | `card_row_icon_label_value.xml` | Settings Crash card, Settings Privacy card (2) | leading 36dp `bg_icon_container` FrameLayout hosting `cardRowIcon` (Icon.Card) + vertical title/subtitle column (`cardRowTitle` = Title, `cardRowSubtitle` = Body) | the `MaterialCardView` wrapper, the outer row's `gravity` (top vs center_vertical), the trailing affordance (Switch vs chevron) |
 | `item_connection_empty.xml` | the Satellite, Bluetooth and Moonlight list adapters' empty row | single `TextView` in `Widget.Dish.EmptyStateText.Section` | the text, which the adapter sets |
 | `overlay_stream_tile.xml` | every screen's layout (`StreamingScreenCoverageTest` holds each to carry it beside the low-power and mic chips) | what a screen shows while it is a picture-in-picture tile: a status dot and line, the controller count and host, how many controllers wait for the window, the microphone glyph and the sent-input mark | every word and colour, which `StreamTileController` paints; nothing in it is a control, since Android delivers no touch into a tile |
@@ -358,13 +356,6 @@ content holds is `INVISIBLE`, the floating donate pill included. It is black fro
 clock, what streams where, and for the first seconds how to wake it) sit in
 one block that steps two pixels at a time along a path that crosses the
 whole screen (`LowPowerDrift.kt`), so no pixel stays lit for long.
-
-`section_header.xml` is single-layout with code-driven content: `<include>`
-overrides only support root-level `android:id`/layout_*/`android:visibility`,
-so child ids carry canonical names and Activity code sets icon/label/button
-content. Eyebrow callsites leave the icon + button at `gone` and only set
-the label text; full-section callsites flip visibility + assign content.
-
 
 `card_row_icon_label_value.xml` does NOT cover `item_controller.xml`'s
 slot-card header: the slot card uses a bare 36dp tinted ImageView (no
@@ -743,7 +734,7 @@ deeper), the error red can drop below AA. Compute before adopting.
 | Widget styles (non-button) | `app/src/main/res/values/styles_widgets.xml` |
 | Button styles + themes | `app/src/main/res/values/themes.xml` (+ `values-night/themes.xml` for dark-mode overrides) |
 | Low-power dim | `app/src/main/java/com/tinkernorth/dish/ui/common/LowPowerDim.kt` (`LowPowerDims` lays it over every screen), `LowPowerDrift.kt` (where its words go), `LowPowerFace.kt` (what they say), `app/src/main/res/layout/overlay_low_power.xml` |
-| Layout composites | `app/src/main/res/layout/section_header.xml`, `binding_pill.xml`, `card_row_icon_label_value.xml`, `item_connection_empty.xml`, `overlay_stream_tile.xml`, `overlay_low_power_chip.xml`, `view_notification_preview.xml`, `settings_notifications_card.xml` |
+| Layout composites | `app/src/main/res/layout/section_header.xml`, `card_row_icon_label_value.xml`, `item_connection_empty.xml`, `overlay_stream_tile.xml`, `overlay_low_power_chip.xml`, `view_notification_preview.xml`, `settings_notifications_card.xml` |
 | Activity extensions | `app/src/main/java/com/tinkernorth/dish/ui/common/ActivityExtensions.kt` |
 | Activity transitions | `app/src/main/res/anim/fade_through_enter.xml`, `fade_through_exit.xml` |
 | Navigation graph | `app/src/main/res/navigation/nav_graph.xml` |

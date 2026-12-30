@@ -57,7 +57,6 @@
          ============================================================ -->
     <dimen name="icon_dot_lg">@dimen/size_8</dimen>        <!-- slot-card status indicator -->
     <dimen name="icon_picker_glyph">@dimen/size_22</dimen> <!-- glyph in expanded picker row -->
-    <dimen name="icon_section_header">@dimen/size_18</dimen> <!-- section-title brand glyph -->
     <dimen name="icon_card_container">@dimen/size_36</dimen> <!-- rounded-square icon container (Settings cards) -->
     <dimen name="icon_card_glyph">@dimen/size_18</dimen>     <!-- icon nested inside icon_card_container -->
     <dimen name="icon_chevron_lg">@dimen/size_20</dimen>   <!-- expand/collapse caret on slot card -->
@@ -157,9 +156,6 @@
     <dimen name="notification_text_body">@dimen/text_11</dimen>
     <dimen name="notification_text_action">@dimen/text_12</dimen>
 
-    <dimen name="binding_pill_padding_vertical">@dimen/spacing_xs</dimen>
-    <dimen name="binding_pill_padding_horizontal">@dimen/size_9</dimen>
-    <dimen name="binding_pill_icon_gap">@dimen/spacing_xs</dimen>
     <dimen name="binding_pill_dash_on">@dimen/size_3</dimen>
     <dimen name="binding_pill_dash_off">@dimen/size_2</dimen>
 
