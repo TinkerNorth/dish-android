@@ -17,4 +17,11 @@ class SingleOwnerRulesTest {
     fun `the preferences file the stores share is named once`() {
         assertEquals(listOf("AppModule.kt"), filesHolding("\"user_preferences\""))
     }
+
+    // A wake lock runs out: the Moonlight session took one of its own, once, and lost it six hours in.
+    @Test
+    fun `only the holder that renews them takes the wake lock and the Wi-Fi lock`() {
+        assertEquals(listOf("RadioWakeLockHolder.kt"), filesHolding("newWakeLock("))
+        assertEquals(listOf("RadioWakeLockHolder.kt"), filesHolding("createWifiLock("))
+    }
 }
