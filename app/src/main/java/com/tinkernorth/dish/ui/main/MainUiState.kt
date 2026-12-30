@@ -2,7 +2,9 @@
 
 package com.tinkernorth.dish.ui.main
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.SlotCapabilities
@@ -39,6 +41,15 @@ fun batteryUiFromWire(
     if (pct == null && status == BatteryValidator.STATUS_UNKNOWN) return null
     return BatteryUi(level = pct, charging = charging)
 }
+
+// The spoken state: low outranks charging, since isLow is already false while charging.
+@StringRes
+internal fun batteryStateRes(battery: BatteryUi): Int =
+    when {
+        battery.isLow -> R.string.battery_state_low
+        battery.charging -> R.string.battery_state_charging
+        else -> R.string.battery_state_discharging
+    }
 
 @Immutable
 data class ControllerSlot(

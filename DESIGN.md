@@ -177,8 +177,6 @@ them. Re-introduce when a surface needs to pin to the canonical scale
 | Token | Value | Use |
 |---|---|---|
 | `motion_duration_spinner` | 1200 ms | DishSpinnerDrawable loop |
-| `motion_duration_battery` | 3600 ms | charging-battery AVD full ramp |
-| `motion_duration_bolt_pulse` | 750 ms | charging-battery bolt sinusoidal opacity loop |
 
 *UI speed scale (medium only; short/long re-added when consumed):*
 
@@ -196,18 +194,18 @@ sibling tokens together as a paired set so the scale stays coherent.
 
 | File | Curve | Use |
 |---|---|---|
-| `dish_ease_standard.xml` | cubic-bezier(0.4, 0.0, 0.2, 1.0) | default UI transitions (used by `ic_battery_charging` bolt-pulse loop + activity fade-through) |
+| `dish_ease_emphasized.xml` | cubic-bezier(0.2, 0.0, 0.0, 1.0) | the activity fade-through |
 
-The `dish_ease_in.xml` / `dish_ease_out.xml` / `dish_ease_linear.xml`
-interpolators were dropped in the an earlier cleanup: no animation
-consumes them today. Re-introduce when an AVD or ObjectAnimator needs
-a curve other than the standard easing.
+Interpolators for the other M3 curves (standard, in, out, linear) were
+dropped in earlier cleanups: no animation consumes them today. Re-introduce
+one when an AVD or ObjectAnimator needs a curve other than the emphasized
+easing.
 
 **Activity transitions** (`app/src/main/res/anim/`):
 
 | File | Use |
 |---|---|
-| `fade_through_enter.xml` | OPEN/CLOSE enter half of the activity fade-through. Alpha 0 → 1 over `motion_duration_medium` with `dish_ease_standard`. |
+| `fade_through_enter.xml` | OPEN/CLOSE enter half of the activity fade-through. Alpha 0 → 1 over `motion_duration_medium` with `dish_ease_emphasized`. |
 | `fade_through_exit.xml` | OPEN/CLOSE exit half. Alpha 1 → 0 over the same duration and curve. |
 
 Wired into chrome activities via `applyDishActivityTransitions()`. See

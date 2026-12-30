@@ -5,10 +5,7 @@
     and from Kotlin (`context.resources.getInteger(R.integer.…).toLong()`).
 
     Named (off-scale, tied to a specific asset's design rhythm):
-      - spinner:    loop period for DishSpinnerDrawable.
-      - battery:    full fill ramp of the charging-battery animated vector.
-      - bolt_pulse: independent sinusoidal opacity loop on the bolt overlay
-                    of the charging-battery animated vector.
+      - spinner: loop period for DishSpinnerDrawable.
 
     UI speed scale entries (short / medium / long): only `medium` is
     currently consumed, by the activity-transition animations
@@ -20,8 +17,6 @@
 -->
 <resources>
     <integer name="motion_duration_spinner">1200</integer>
-    <integer name="motion_duration_battery">3600</integer>
-    <integer name="motion_duration_bolt_pulse">750</integer>
 
     <integer name="motion_duration_medium">250</integer>
 </resources>
