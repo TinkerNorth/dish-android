@@ -13,6 +13,8 @@ class NotificationIdRulesTest {
     private val layout = discoverRepoLayout()
     private val sources = layout.productionKotlinFiles().associate { layout.relativePath(it) to it.readText() }
     private val ids = sources.flatMap { (path, source) -> notificationIdsIn(path, source) }
+    private val names = ids.map(NotificationId::name).toSet()
+    private val services = sources.filterValues { callsIn(it, setOf("startForeground")).isNotEmpty() }
 
     @Test
     fun `every notification has an id of its own`() {
@@ -22,11 +24,34 @@ class NotificationIdRulesTest {
 
     @Test
     fun `every notification is posted under an id the scan has seen`() {
-        val names = ids.map(NotificationId::name).toSet()
-
         val unseen = sources.flatMap { (path, source) -> postsUnderNoneOf(names, source).map { line -> "$path:$line" } }
 
         assertEquals("declare the id in $HOME", emptyList<String>(), unseen)
+    }
+
+    // Android takes a service's notification down when the service is told to stop. One the service posts
+    // after that stays in the shade until something cancels it.
+    @Test
+    fun `whatever posts a notification also takes it down`() {
+        val left = sources.flatMap { (path, source) -> leftUpIn(source, names).map { "$path: $it" } }
+
+        assertEquals(emptyList<String>(), left)
+    }
+
+    @Test
+    fun `a service posts from the main thread, where it is stopped`() {
+        assertTrue("the scan found the services ${services.keys}", services.size > 1)
+
+        val elsewhere = services.filterValues { source -> callsIn(source, setOf("launchIn")).any { "main" !in it.words } }
+
+        assertEquals(emptySet<String>(), elsewhere.keys)
+    }
+
+    @Test
+    fun `a notification left up is caught`() {
+        val source = "nm.notify(SOUND_ID, built())\nnm.cancel(OTHER_ID)\n"
+
+        assertEquals(setOf("SOUND_ID"), leftUpIn(source, setOf("SOUND_ID", "OTHER_ID")))
     }
 
     @Test
@@ -89,17 +114,40 @@ private fun notificationIdsIn(
 private fun sharingANumber(ids: List<NotificationId>): List<List<NotificationId>> =
     ids.groupBy(NotificationId::number).values.filter { it.size > 1 }
 
+private data class Call(
+    val line: Int,
+    val words: Set<String>,
+)
+
+// Every call of [callees], with the words its arguments hold.
+private fun callsIn(
+    source: String,
+    callees: Set<String>,
+): List<Call> {
+    val tokens = tokenizeKotlin(source)
+    val closings = matchParens(tokens).entries.associate { (close, open) -> open to close }
+    return tokens.indices
+        .filter { tokens[it].text in callees && it + 1 in closings }
+        .map { call -> Call(tokens[call].line, tokens.subList(call + 1, closings.getValue(call + 1)).map(Tok::text).toSet()) }
+}
+
 private fun postsUnderNoneOf(
     names: Set<String>,
     source: String,
-): List<Int> {
-    val tokens = tokenizeKotlin(source)
-    if (tokens.none(::isAndroidsNotificationApi)) return emptyList()
-    val closings = matchParens(tokens).entries.associate { (close, open) -> open to close }
-    val posts = tokens.indices.filter { tokens[it].text in POSTING_CALLS && it + 1 in closings }
-    return posts
-        .filter { post -> tokens.subList(post, closings.getValue(post + 1)).none { it.text in names || it.text == HANDED_ON } }
-        .map { post -> tokens[post].line }
+): List<Int> =
+    if (tokenizeKotlin(source).none(::isAndroidsNotificationApi)) {
+        emptyList()
+    } else {
+        callsIn(source, POSTING_CALLS).filter { post -> (names + HANDED_ON).none(post.words::contains) }.map(Call::line)
+    }
+
+private fun leftUpIn(
+    source: String,
+    names: Set<String>,
+): Set<String> {
+    val posted = callsIn(source, setOf("notify")).flatMap(Call::words)
+    val takenDown = callsIn(source, setOf("cancel")).flatMap(Call::words)
+    return names.intersect(posted.toSet()) - takenDown.toSet()
 }
 
 // Dish has a notify() of its own, for what it says on its screens.

@@ -78,6 +78,9 @@ lockstep, and do not share a version number.
 - **A Moonlight host you forget stays forgotten.** When Dish was asking
   the host about itself at that moment, the host could come back to your
   list as paired.
+- **A Moonlight session takes its notification with it when it ends.** If the
+  host let go in the same moment, the notification could stay, and it could
+  not be swiped away.
 - **A phone set up from another phone's backup is a phone of its own.** It
   used to arrive with the first phone's identity, so a PC took the two for
   one device and pairing either ended the other's pairing. The new phone

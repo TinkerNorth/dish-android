@@ -16,15 +16,18 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MoonlightServiceBody
 import com.tinkernorth.dish.composer.moonlightServiceBodyFor
+import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.notification.MOONLIGHT_CHANNEL
 import com.tinkernorth.dish.source.notification.MOONLIGHT_NOTIFICATION_ID
 import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.plus
 import javax.inject.Inject
 
 /**
@@ -45,6 +48,9 @@ class MoonlightSessionService : Service() {
 
     @Inject lateinit var hub: ConnectionCoordinator
 
+    @Inject @MainDispatcher
+    lateinit var main: CoroutineDispatcher
+
     @Inject lateinit var processScope: CoroutineScope
 
     private var observerJob: Job? = null
@@ -57,12 +63,15 @@ class MoonlightSessionService : Service() {
         observerJob =
             moonlight.sessionHostIds
                 .onEach(::refresh)
-                .launchIn(processScope)
+                .launchIn(processScope + main)
     }
 
+    // Android took the service's notification down when it was told to stop. One this posted since then
+    // is nobody's, and nothing else would take it down.
     override fun onDestroy() {
         observerJob?.cancel()
         observerJob = null
+        notificationManager().cancel(MOONLIGHT_NOTIFICATION_ID)
         releaseLocks()
         super.onDestroy()
     }
@@ -83,9 +92,10 @@ class MoonlightSessionService : Service() {
     private fun startForegroundInitial(): Boolean = startInForeground(build(moonlight.sessionHostIds.value))
 
     private fun refresh(hostIds: Set<String>) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(MOONLIGHT_NOTIFICATION_ID, build(hostIds))
+        notificationManager().notify(MOONLIGHT_NOTIFICATION_ID, build(hostIds))
     }
+
+    private fun notificationManager(): NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private fun bodyFor(hostIds: Set<String>): String {
         val primary = hostIds.firstOrNull()
