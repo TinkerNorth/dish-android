@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.core.util.AtomicFile
 import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.di.IoDispatcher
@@ -119,21 +120,6 @@ internal interface AppArtMemoryCache<T : Any> {
     )
 
     fun clear()
-}
-
-internal class MapAppArtMemoryCache<T : Any>(
-    private val map: MutableMap<String, T>,
-) : AppArtMemoryCache<T> {
-    override fun read(key: String): T? = map[key]
-
-    override fun store(
-        key: String,
-        value: T,
-    ) {
-        map[key] = value
-    }
-
-    override fun clear() = map.clear()
 }
 
 internal class BitmapLruCache(
@@ -391,14 +377,17 @@ internal class AppArtCacheEngine<T : Any>(
         synchronized(diskLock) {
             val dataFile = File(cacheDir, "$diskKey.img")
             if (!dataFile.isFile || dataFile.length() !in 1L..MAX_ART_PAYLOAD_BYTES.toLong()) return@synchronized null
-            val bytes = runCatching { dataFile.readBytes() }.getOrNull() ?: return@synchronized null
+            val bytes = runCatching { AtomicFile(dataFile).readFully() }.getOrNull() ?: return@synchronized null
             if (!hasSupportedImageHeader(bytes)) {
-                dataFile.delete()
+                AtomicFile(dataFile).delete()
                 return@synchronized null
             }
             val lastModifiedMs = dataFile.lastModified()
             val etagFile = File(cacheDir, "$diskKey.etag")
-            val etag = runCatching { etagFile.takeIf(File::isFile)?.readText(Charsets.UTF_8)?.trim() }.getOrNull()
+            val etag =
+                runCatching {
+                    etagFile.takeIf(File::isFile)?.let { AtomicFile(it).readFully().toString(Charsets.UTF_8).trim() }
+                }.getOrNull()
             DiskEntry(bytes, etag?.takeIf(String::isNotBlank), lastModifiedMs)
         }
 
@@ -420,23 +409,34 @@ internal class AppArtCacheEngine<T : Any>(
         synchronized(diskLock) {
             if (!cacheDir.exists()) cacheDir.mkdirs()
             val target = File(cacheDir, "$diskKey.img")
-            val tmp = File(cacheDir, "$diskKey.img.tmp")
+            val etagFile = File(cacheDir, "$diskKey.etag")
             runCatching {
-                tmp.writeBytes(bytes)
-                if (!tmp.renameTo(target)) {
-                    target.writeBytes(bytes)
-                    tmp.delete()
-                }
+                writeAtomically(target, bytes)
                 val touched = target.setLastModified(nowMs())
                 if (touched) Unit
-                val etagFile = File(cacheDir, "$diskKey.etag")
                 if (!etag.isNullOrBlank()) {
-                    etagFile.writeText(etag, Charsets.UTF_8)
+                    writeAtomically(etagFile, etag.toByteArray(Charsets.UTF_8))
                 } else if (etagFile.exists()) {
-                    etagFile.delete()
+                    AtomicFile(etagFile).delete()
                 }
                 trimDiskCacheLocked()
             }
+        }
+    }
+
+    private fun writeAtomically(
+        target: File,
+        bytes: ByteArray,
+    ) {
+        val atomic = AtomicFile(target)
+        val stream = atomic.startWrite()
+        var finished = false
+        try {
+            stream.write(bytes)
+            atomic.finishWrite(stream)
+            finished = true
+        } finally {
+            if (!finished) atomic.failWrite(stream)
         }
     }
 
@@ -618,14 +618,4 @@ internal fun computeInSampleSize(
 
 private fun sha256Short(input: String): String = sha256ShortBytes(input.toByteArray(Charsets.UTF_8))
 
-private fun sha256ShortBytes(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-    val chars = CharArray(16)
-    val hex = "0123456789abcdef"
-    for (i in 0 until 8) {
-        val b = digest[i].toInt() and 0xFF
-        chars[i * 2] = hex[b ushr 4]
-        chars[i * 2 + 1] = hex[b and 0x0F]
-    }
-    return String(chars)
-}
+private fun sha256ShortBytes(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString(0, 8)

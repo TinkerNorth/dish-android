@@ -5,15 +5,6 @@ package com.tinkernorth.dish.runtime
 
 import android.os.Build
 
-// The type sets to declare, in order: the first the OS grants is the one held. A denied microphone
-// type falls back to the type this service can always hold rather than taking the session down.
-internal enum class ForegroundDeclaration(
-    val micArmed: Boolean,
-) {
-    CONNECTED_DEVICE_AND_MICROPHONE(true),
-    CONNECTED_DEVICE_ONLY(false),
-}
-
 // Which foreground service duties are active at once: controllers (connectedDevice, optionally with
 // microphone) and/or a PC's sound taken alone (mediaPlayback).
 internal data class ForegroundMode(
@@ -28,13 +19,8 @@ internal data class ForegroundMode(
     }
 }
 
-internal fun foregroundDeclarationsFor(micArmed: Boolean): List<ForegroundDeclaration> =
-    if (micArmed) {
-        listOf(ForegroundDeclaration.CONNECTED_DEVICE_AND_MICROPHONE, ForegroundDeclaration.CONNECTED_DEVICE_ONLY)
-    } else {
-        listOf(ForegroundDeclaration.CONNECTED_DEVICE_ONLY)
-    }
-
+// The type sets to declare, in order: the first the OS grants is the one held. A denied microphone
+// type falls back to the type this service can always hold rather than taking the session down.
 internal fun foregroundModesFor(desired: ForegroundMode): List<ForegroundMode> =
     if (desired.controllers && desired.micArmed) {
         listOf(desired, desired.copy(micArmed = false))

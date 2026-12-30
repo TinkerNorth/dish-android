@@ -6,9 +6,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.pathChoiceFromStorage
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -18,12 +19,11 @@ import javax.inject.Singleton
 class UsbPathPreferenceStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<Map<String, PathChoice>>(
-            initialState = readInitialPathChoices(context),
+            initialState = readInitialPathChoices(prefs),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun choiceFor(
             vendorId: Int,
@@ -59,7 +59,7 @@ class UsbPathPreferenceStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_CHOICES = "usb_path_choices"
         }
     }
@@ -70,8 +70,7 @@ private fun usbPathKeyFor(
 ): String = "%04x:%04x".format(vendorId and 0xFFFF, productId and 0xFFFF)
 
 // A value this build cannot read drops that one model's pick, and an unreadable blob drops them all.
-private fun readInitialPathChoices(context: Context): Map<String, PathChoice> {
-    val prefs = context.getSharedPreferences(UsbPathPreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
+private fun readInitialPathChoices(prefs: SharedPreferences): Map<String, PathChoice> {
     val raw = prefs.getString(UsbPathPreferenceStore.KEY_CHOICES, null) ?: return emptyMap()
     return runCatching {
         Json

@@ -13,13 +13,10 @@
     <string name="action_scanning">Suche läuft…</string>
     <string name="action_add">Hinzufügen</string>
 
-    <!-- row_connection.xml + dynamische Zeilenbeschriftungen in ConnectionsActivity. -->
+    <!-- Aktionswörter, die Dialoge, Bottom Sheets und Sitzungsaktionen gemeinsam nutzen. -->
     <string name="action_repair_short">Neu koppeln</string>
     <string name="action_cancel">Abbrechen</string>
     <string name="action_close">Schließen</string>
-    <string name="bt_row_pair_from_host">Vom Host koppeln</string>
-    <string name="bt_row_acquiring">Wird abgerufen…</string>
-    <string name="bt_row_waiting">Warten…</string>
 
     <!-- Bestätigungsdialog für das Entfernen eines Bluetooth-Hosts. -->
 
@@ -34,8 +31,6 @@
     <!-- Allgemeiner Fallback im „Server nicht erreichbar"-Banner, wenn noch
          kein Name vorliegt. -->
     <string name="satellite_fallback_name">Satellit</string>
-
-    <!-- item_controller-Karte (item_controller.xml). -->
 
     <!-- Touchpad-Modus-Picker. -->
     <string name="touchpad_mode_pad">Pad</string>
@@ -99,9 +94,6 @@
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">MOONLIGHT-HOSTS</string>
     <string name="moonlight_pin_title">Mit %1$s koppeln</string>
-    <string name="add_moonlight_error_host">Host-Adresse eingeben</string>
-    <string name="add_moonlight_error_port">Nach dem Doppelpunkt einen Port von 1 bis 65535 eingeben</string>
-    <string name="add_moonlight_error_ipv6">Verwende die IPv4-Adresse des Hosts (etwa 192.168.1.20) oder seinen Namen. Eine IPv6-Adresse funktioniert hier nicht.</string>
 
     <!-- Moonlight-Verknüpfungsablauf. Die Kopplung ist gemerktes Vertrauen, das nur
          auf Nachfrage geprüft wird, also behauptet hier nichts eine Live-Verbindung;
@@ -212,19 +204,12 @@
     <string name="battery_unknown_level">--</string>
 
     <!-- Dynamische Akku-Beschreibung für Screenreader. -->
-    <string name="battery_desc">Controller-Akku %1$s, %2$s</string>
-    <string name="battery_desc_level_unknown">Ladestand unbekannt</string>
     <string name="battery_state_charging">lädt</string>
     <string name="battery_state_low">niedrig, lädt nicht</string>
     <string name="battery_state_discharging">im Akkubetrieb</string>
 
     <!-- Untertitel der entdeckten Zeile und Status-Chip. -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-
-    <!-- Verbindungsliste: wie ein Satellit entdeckt wurde. -->
-    <string name="discovery_source_broadcast">UDP-Broadcast</string>
-    <string name="discovery_source_mdns">mDNS</string>
-    <string name="discovery_source_both">mDNS + Broadcast</string>
 
     <!-- Aktionsbeschriftungen der Dish-Benachrichtigungen. -->
     <string name="action_open_settings">Einstellungen</string>
@@ -239,7 +224,6 @@
     <string name="notif_steam_ble_permission_body">Dish braucht Bluetooth-Zugriff, um ihn als Controller zu nutzen. Erlaube ihn unter Verbindungen.</string>
     <string name="notif_bt_scan_permission_title">Bluetooth-Scannen erlauben</string>
     <string name="notif_bt_scan_permission_body">Erteile die Berechtigung für Geräte in der Nähe, um neue Hosts zu finden. Gekoppelte Geräte funktionieren auch ohne sie.</string>
-    <string name="discovery_source_manual">Manuell</string>
     <string name="add_satellite_error_host">IP-Adresse oder Hostname eingeben</string>
     <string name="add_satellite_error_port">Port von 1 bis 65535 eingeben</string>
     <string name="dialog_bt_device_title">Mit einem Gerät verbinden</string>
@@ -509,7 +493,6 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Nicht zugeordnet</string>
-    <string name="binding_action_configure">Zuordnung bearbeiten</string>
     <string name="binding_activity_title">Zuordnung bearbeiten</string>
     <string name="binding_activity_apply">Übernehmen</string>
     <string name="binding_apply_success_detail">%1$s ist auf %2$s aktiv.</string>
@@ -1043,4 +1026,7 @@
     <string name="conn_error_pairing_rate_limited_d">Zu viele Kopplungsversuche. Versuche es in %1$s Sekunden erneut.</string>
     <string name="overlay_back_again_to_leave">Zum Verlassen erneut Zurück drücken</string>
     <string name="settings_section_streaming">Streaming</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

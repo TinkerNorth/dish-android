@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.tinkernorth.dish.R
@@ -360,13 +361,14 @@ private fun TvCompactHeroHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val context = LocalContext.current
             val metaLine =
-                remember(focusedItem) {
+                remember(context, focusedItem) {
                     listOfNotNull(
                         focusedItem?.sourceLabel,
                         focusedItem?.releaseYear?.toString(),
-                        focusedItem?.playtimeMinutes?.let(::formatPlaytimeCompact)?.takeIf(String::isNotEmpty),
-                        focusedItem?.sizeOnDiskBytes?.let(::formatInstallSizeBytes)?.takeIf(String::isNotEmpty),
+                        focusedItem?.playtimeMinutes?.let { formatPlaytimeCompact(context, it) }?.takeIf(String::isNotEmpty),
+                        focusedItem?.sizeOnDiskBytes?.let { formatInstallSizeBytes(context, it) }?.takeIf(String::isNotEmpty),
                     ).joinToString(" · ")
                 }
             if (metaLine.isNotEmpty()) {

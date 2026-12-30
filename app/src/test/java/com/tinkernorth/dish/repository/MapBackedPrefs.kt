@@ -55,6 +55,7 @@ internal fun mapBackedPrefs(seed: MutableMap<String, Any?>? = null): Pair<Contex
     }
     every { prefs.edit() } returns editor
     every { prefs.all } answers { store.toMap() }
+    every { prefs.contains(any()) } answers { firstArg<String>() in store }
 
     val ctx = mockk<Context>(relaxed = true)
     every { ctx.getSharedPreferences(any(), any()) } returns prefs

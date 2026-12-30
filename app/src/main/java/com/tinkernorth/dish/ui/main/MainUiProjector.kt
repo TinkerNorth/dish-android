@@ -19,7 +19,6 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.inputrate.InputRateStore
 import com.tinkernorth.dish.source.inputrate.InputRates
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
-import com.tinkernorth.dish.source.inputrate.stripInputRateTimestamps
 import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import com.tinkernorth.dish.source.store.BatteryStatusStore
 import com.tinkernorth.dish.source.store.PadSkinPreferenceStore
@@ -325,8 +324,6 @@ internal fun batteryTelemetryOf(
     ControllerBatteryTelemetry(
         battery = samples[slotId]?.let { batteryUiFromWire(it.level, it.status) },
     )
-
-internal fun stripRateTimestamps(rates: InputRates): InputRates = stripInputRateTimestamps(rates)
 
 internal fun resolveComputeDispatcher(
     scope: CoroutineScope,

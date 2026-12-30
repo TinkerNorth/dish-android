@@ -311,6 +311,7 @@ diff <(jq -S . prev-release/<repo>.sbom.spdx.json) \
   but the manifest comes from the same host: whoever can present a
   trusted certificate for it can serve a different database.
 - **Backup is on, without the pairing keys.** Android backs up Dish's
-  settings. The one file that holds pairing keys is excluded from cloud
-  backup and from device transfer, so a restored or new phone pairs
-  again.
+  settings. The one file that holds pairing keys, and the ids a satellite
+  and a Moonlight host know this phone by, are excluded from cloud backup
+  and from device transfer, so a restored or new phone pairs again, as a
+  device of its own.

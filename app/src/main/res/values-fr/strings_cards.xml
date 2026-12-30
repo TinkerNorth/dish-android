@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_battery_full">Pleine</string>
 
     <string name="card_status_touchpad_needs_direct">Le pavé tactile nécessite Direct</string>
     <string name="card_status_motion_needs_direct">Le mouvement nécessite Direct</string>
     <string name="card_status_rumble_needs_direct">Les vibrations nécessitent Direct</string>
     <string name="card_status_haptics_not_playing">L\'audio haptique est muet</string>
 
-    <string name="card_label_sends_to">Envoie vers</string>
-    <string name="card_label_emulate_as">Émuler comme</string>
-    <string name="card_label_rates">Fréquences</string>
-    <string name="card_value_not_set">Non défini</string>
     <string name="card_value_not_available">Non disponible</string>
 
     <string name="card_action_open_mouse">Ouvrir la souris</string>
@@ -28,10 +23,7 @@
     <string name="pc_status_offline">Hors ligne</string>
     <string name="pc_status_needs_pairing">Association requise</string>
     <string name="pc_status_update_needed">Mise à jour requise</string>
-    <string name="pc_status_update_ready">Mise à jour prête</string>
 
-    <string name="pc_label_session">Session</string>
-    <string name="pc_label_pointer">Pointeur</string>
 
     <string name="pc_session_n_of_m_one">%1$d sur %2$d · %3$s</string>
     <string name="pc_session_bt_ready">Prêt pour une manette</string>
@@ -59,17 +51,7 @@
     <string name="pc_action_pair_again">Associer à nouveau</string>
     <string name="pc_action_how_to_update">Comment mettre à jour</string>
     <string name="pc_action_update_dish">Mettre à jour Dish</string>
-    <string name="pc_action_disabled_desc">%1$s, désactivé, %2$s</string>
 
-    <string name="pc_menu_inspect">Inspecter l\'hôte</string>
-    <string name="pc_menu_disconnect">Déconnecter</string>
-    <string name="pc_menu_quit_session">Quitter la session</string>
-    <string name="pc_menu_pair_again">Associer à nouveau</string>
-    <string name="pc_menu_forget">Oublier</string>
 
-    <string name="card_empty_controllers_title">Aucune manette</string>
 
-    <string name="card_a11y_for_target">%1$s pour %2$s</string>
-    <string name="card_a11y_rates_input">Entrée %1$s</string>
-    <string name="card_a11y_rates_motion">Mouvement %1$s</string>
 </resources>

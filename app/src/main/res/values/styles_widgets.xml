@@ -100,41 +100,6 @@
     </style>
 
     <!-- ============================================================
-         EMPTY STATE TEXT. Three-style ramp: base (geometry + text
-         appearance) plus two context variants. The base is never used
-         on its own; callsites pick either Picker or Section so the
-         empty-state row carries the right breathing room for its
-         surroundings.
-           - Picker: nested inside a slot card body. Small top margin
-             so it sits just under the prior picker row.
-           - Section: standalone empty-state row inside a section (no
-             surrounding card). Vertical padding so the section
-             divider above/below doesn't crowd it.
-         ============================================================ -->
-    <style name="Widget.Dish.EmptyStateText" parent="">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textAppearance">@style/TextAppearance.Dish.BodySmall</item>
-    </style>
-
-    <!-- Used by `picker_empty_label.xml`, inflated by ControllerAdapter
-         when the slot picker has no connections to show. -->
-
-    <!-- Used by `activity_connections.xml`'s tvSatelliteEmpty + tvBtEmpty.
-         Vertical padding (instead of margin) keeps the empty-state row's
-         click area the full height so the inter-section divider above/
-         below visually separates it from the section header / next
-         section, not from the text bounds.
-         paddingTop + paddingBottom (not paddingVertical) because
-         android:paddingVertical is API 26+ and style items can't carry
-         a tools:targetApi annotation: same rule that pinned autofill
-         attributes inline on `Widget.Dish.EditText.Pin`. -->
-    <style name="Widget.Dish.EmptyStateText.Section">
-        <item name="android:paddingTop">@dimen/spacing_xl</item>
-        <item name="android:paddingBottom">@dimen/spacing_xl</item>
-    </style>
-
-    <!-- ============================================================
          SWITCH: Material 3 MaterialSwitch with the empty-label /
          no-side-text configuration the design uses everywhere a
          switch shows up. Thumb + track colors are picked up from
@@ -275,22 +240,11 @@
     </style>
 
     <!-- ============================================================
-         ICONS: geometry-only styles for the section-header icons
-         and leading card glyphs.
-           - Icon.Section stays untinted so multi-tone artwork
-             (ic_satellite, ic_bluetooth) keeps its embedded palette.
-           - Icon.Card applies tint=colorPrimary; both current
-             leading card glyphs (ic_bug, ic_shield) render cyan,
-             matching the design.
+         ICONS: the leading card glyph, tinted colorPrimary.
          The trailing chevron on the privacy-policy card
          (ic_open_in_new) is intentionally muted and so does NOT
          adopt Icon.Card. It stays inline with no tint.
          ============================================================ -->
-    <style name="Widget.Dish.Icon.Section" parent="">
-        <item name="android:layout_width">@dimen/icon_section_header</item>
-        <item name="android:layout_height">@dimen/icon_section_header</item>
-    </style>
-
     <style name="Widget.Dish.Icon.Card" parent="">
         <item name="android:layout_width">@dimen/icon_card_glyph</item>
         <item name="android:layout_height">@dimen/icon_card_glyph</item>
@@ -304,30 +258,6 @@
          The back affordance is now the toolbar chevron, not an
          explicit BACK button. Re-introduce the style when an overlay
          button comes back. -->
-
-    <style name="Widget.Dish.Pill" parent="">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:orientation">horizontal</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:paddingStart">@dimen/binding_pill_padding_horizontal</item>
-        <item name="android:paddingEnd">@dimen/binding_pill_padding_horizontal</item>
-        <item name="android:paddingTop">@dimen/binding_pill_padding_vertical</item>
-        <item name="android:paddingBottom">@dimen/binding_pill_padding_vertical</item>
-    </style>
-
-    <!-- The pill itself when it is one view: the pill's box plus the label's type, and the
-         gap the glyph keeps from the text. -->
-    <style name="Widget.Dish.Pill.Label" parent="Widget.Dish.Pill">
-        <item name="android:textAppearance">@style/TextAppearance.Dish.BodySmall</item>
-        <item name="android:includeFontPadding">false</item>
-        <!-- Pills are one-line labels: a squeezed pill must trim, never wrap into a column. -->
-        <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
-        <item name="android:drawablePadding">@dimen/binding_pill_icon_gap</item>
-    </style>
-
-
 
     <!-- Borderless icon button in a header row: the donate heart and the settings cog are
          the same shape, and any future one should be too. -->

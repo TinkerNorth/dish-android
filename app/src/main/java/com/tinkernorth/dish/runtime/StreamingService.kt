@@ -34,6 +34,8 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
+import com.tinkernorth.dish.source.notification.SOUND_NOTIFICATION_ID
+import com.tinkernorth.dish.source.notification.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.isTelevision
@@ -196,7 +198,7 @@ class StreamingService : Service() {
         val nm = notificationManager()
         nm.cancel(STREAMING_NOTIFICATION_ID)
         if (soundAlone.state.value == SoundAloneState.Hidden) {
-            nm.cancel(SOUND_NOTIFICATION_ID)
+            nm.cancelSound()
         }
         foregroundNotificationId = null
         declaredMode = ForegroundMode.None
@@ -261,16 +263,19 @@ class StreamingService : Service() {
             nm.cancel(STREAMING_NOTIFICATION_ID)
             lastPostedControllerKey = null
         }
-        if (foregroundId == SOUND_NOTIFICATION_ID) return
+        if (foregroundId == SOUND_NOTIFICATION_ID) {
+            nm.cancel(POSTED_SOUND_TAG, SOUND_NOTIFICATION_ID)
+            return
+        }
         when (snapshot.soundAlone) {
             SoundAloneState.Hidden -> {
-                nm.cancel(SOUND_NOTIFICATION_ID)
+                nm.cancelSound()
                 lastPostedSoundKey = null
             }
             is SoundAloneState.Playing,
             is SoundAloneState.Paused,
             -> {
-                nm.notify(SOUND_NOTIFICATION_ID, soundNotification(this, snapshot.soundAlone, token))
+                nm.postSound(soundNotification(this, snapshot.soundAlone, token))
                 lastPostedSoundKey = snapshot.soundAlone to lastNotificationAccess
             }
         }
@@ -291,7 +296,7 @@ class StreamingService : Service() {
         when (snapshot.soundAlone) {
             SoundAloneState.Hidden -> {
                 if (lastPostedSoundKey != null) {
-                    nm.cancel(SOUND_NOTIFICATION_ID)
+                    nm.cancelSound()
                     lastPostedSoundKey = null
                 }
             }
@@ -301,7 +306,8 @@ class StreamingService : Service() {
                 val soundKey = snapshot.soundAlone to lastNotificationAccess
                 if (soundKey != lastPostedSoundKey) {
                     lastPostedSoundKey = soundKey
-                    nm.notify(SOUND_NOTIFICATION_ID, soundNotification(this, snapshot.soundAlone, token))
+                    val notification = soundNotification(this, snapshot.soundAlone, token)
+                    if (soundIsTheServices()) nm.notify(SOUND_NOTIFICATION_ID, notification) else nm.postSound(notification)
                 }
             }
         }
@@ -336,19 +342,23 @@ class StreamingService : Service() {
         phase = servicePhaseAfter(phase, ServiceEvent.STOP)
         watching.cancel()
         val nm = notificationManager()
-        if (foregroundNotificationId == SOUND_NOTIFICATION_ID) {
+        val notification = soundNotification(this, paused, soundAlone.syncSessionToken(paused))
+        // Letting go of its notification, Android posts it once more: by then it has to be the paused one.
+        val staysTheServices = soundIsTheServices() && startInForeground(SOUND_NOTIFICATION_ID, notification, declaredMode)
+        if (staysTheServices) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
         } else {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            nm.postSound(notification)
         }
         nm.cancel(STREAMING_NOTIFICATION_ID)
-        val token = soundAlone.syncSessionToken(paused)
-        nm.notify(SOUND_NOTIFICATION_ID, soundNotification(this, paused, token))
         foregroundNotificationId = null
         declaredMode = ForegroundMode.None
         lastPostedControllerKey = null
         lastPostedSoundKey = null
     }
+
+    private fun soundIsTheServices(): Boolean = foregroundNotificationId == SOUND_NOTIFICATION_ID
 
     private fun noticeFor(snapshot: StreamingSnapshot): StreamingNotice {
         awaySinceMs = awaySinceAfter(awaySinceMs, snapshot.away, System.currentTimeMillis())

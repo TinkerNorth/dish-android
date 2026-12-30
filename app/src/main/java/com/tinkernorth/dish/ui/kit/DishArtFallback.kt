@@ -30,6 +30,7 @@ import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
+import java.text.BreakIterator
 import java.util.Locale
 
 private const val FNV1A_64_OFFSET_BASIS: ULong = 0xCBF29CE484222325UL
@@ -64,42 +65,35 @@ fun fnv1a64AppId(appId: String): ULong {
 fun fallbackPaletteIndex(appId: String): Int = (fnv1a64AppId(appId) and FALLBACK_PALETTE_MASK).toInt()
 
 /**
- * Grapheme-safe 1-2 character monogram for art-less titles (`"The Witcher 3"` -> `"W3"`,
- * `"NieR:Automata"` -> `"NA"`).
+ * 1-2 character monogram for art-less titles (`"The Witcher 3"` -> `"W3"`, `"Half-Life 2"` -> `"H2"`,
+ * `"Cyberpunk"` -> `"CY"`), the same on every Dish client and in every language.
  */
 fun fallbackMonogramFor(title: String): String {
-    val words =
-        title
-            .trim()
-            .split(MONOGRAM_SPLIT_REGEX)
-            .filter(String::isNotBlank)
-    val meaningful =
-        if (words.size > 1 && words.first().lowercase(Locale.ROOT) in IGNORED_ARTICLES) {
-            words.drop(1)
-        } else {
-            words
-        }
-    return when {
-        meaningful.isEmpty() -> "?"
-        meaningful.size == 1 -> firstCodePointChars(meaningful.first(), 2).uppercase(Locale.ROOT)
-        else -> (firstCodePointChars(meaningful[0], 1) + firstCodePointChars(meaningful[1], 1)).uppercase(Locale.ROOT)
+    val words = wordsOf(title)
+    val startsWithAnArticle = words.size > 1 && words.first().lowercase(Locale.ROOT) in IGNORED_ARTICLES
+    val named = words.drop(if (startsWithAnArticle) 1 else 0).map { it.uppercase(Locale.ROOT) }
+    return when (named.size) {
+        0 -> "?"
+        1 -> firstGraphemes(named[0], 2)
+        else -> firstGraphemes(named[0], 1) + firstGraphemes(named[1], 1)
     }
 }
 
-private fun firstCodePointChars(
+// Not a Regex: its \s is ASCII alone on the JVM of the unit tests and all of Unicode on Android.
+private fun wordsOf(title: String): List<String> =
+    generateSequence(title.trimStart()) { rest -> rest.dropWhile { !it.isWhitespace() }.trimStart() }
+        .takeWhile(String::isNotEmpty)
+        .map { rest -> rest.takeWhile { !it.isWhitespace() } }
+        .toList()
+
+private fun firstGraphemes(
     word: String,
     count: Int,
 ): String {
-    val sb = StringBuilder(count * 2)
-    var index = 0
-    var taken = 0
-    while (index < word.length && taken < count) {
-        val cp = word.codePointAt(index)
-        sb.appendCodePoint(cp)
-        index += Character.charCount(cp)
-        taken += 1
-    }
-    return sb.toString()
+    val boundaries = BreakIterator.getCharacterInstance(Locale.ROOT)
+    boundaries.setText(word)
+    val end = boundaries.next(count)
+    return if (end == BreakIterator.DONE) word else word.substring(0, end)
 }
 
 /**
@@ -228,5 +222,4 @@ fun BoxScope.DishAspectFramedArt(
     Box(modifier = Modifier.matchParentSize().background(gradient))
 }
 
-private val MONOGRAM_SPLIT_REGEX = Regex("""[\s:_\-/]+""")
 private val IGNORED_ARTICLES = setOf("the", "a", "an")

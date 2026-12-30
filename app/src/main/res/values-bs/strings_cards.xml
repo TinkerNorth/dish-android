@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_battery_full">Puna</string>
 
     <string name="card_status_touchpad_needs_direct">Dodirna ploča traži Direct</string>
     <string name="card_status_motion_needs_direct">Pokret traži Direct</string>
     <string name="card_status_rumble_needs_direct">Vibracija traži Direct</string>
     <string name="card_status_haptics_not_playing">Haptički zvuk ne svira</string>
 
-    <string name="card_label_sends_to">Šalje na</string>
-    <string name="card_label_emulate_as">Emulira kao</string>
-    <string name="card_label_rates">Brzine</string>
-    <string name="card_value_not_set">Nije postavljeno</string>
     <string name="card_value_not_available">Nije dostupno</string>
 
     <string name="card_action_open_mouse">Otvori miš</string>
@@ -28,10 +23,7 @@
     <string name="pc_status_offline">Van mreže</string>
     <string name="pc_status_needs_pairing">Potrebno uparivanje</string>
     <string name="pc_status_update_needed">Potrebno ažuriranje</string>
-    <string name="pc_status_update_ready">Ažuriranje spremno</string>
 
-    <string name="pc_label_session">Sesija</string>
-    <string name="pc_label_pointer">Pokazivač</string>
 
     <string name="pc_session_n_of_m_one">%1$d od %2$d · %3$s</string>
     <string name="pc_session_bt_ready">Spreman za kontroler</string>
@@ -59,17 +51,7 @@
     <string name="pc_action_pair_again">Upari ponovo</string>
     <string name="pc_action_how_to_update">Kako ažurirati</string>
     <string name="pc_action_update_dish">Ažuriraj Dish</string>
-    <string name="pc_action_disabled_desc">%1$s, onemogućeno, %2$s</string>
 
-    <string name="pc_menu_inspect">Provjeri host</string>
-    <string name="pc_menu_disconnect">Prekini vezu</string>
-    <string name="pc_menu_quit_session">Zatvori sesiju</string>
-    <string name="pc_menu_pair_again">Upari ponovo</string>
-    <string name="pc_menu_forget">Zaboravi</string>
 
-    <string name="card_empty_controllers_title">Još nema kontrolera</string>
 
-    <string name="card_a11y_for_target">%1$s za %2$s</string>
-    <string name="card_a11y_rates_input">Ulaz %1$s</string>
-    <string name="card_a11y_rates_motion">Pokret %1$s</string>
 </resources>

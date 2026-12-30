@@ -66,6 +66,4 @@
     <string name="settings_help_body">Concepts, performance tips, and troubleshooting.</string>
 
     <string name="url_github" translatable="false">https://github.com/TinkerNorth</string>
-    <string name="dashboard_add_controller_title">Add a controller</string>
-    <string name="dashboard_add_controller_body">Wired, Bluetooth, or on-screen.</string>
 </resources>

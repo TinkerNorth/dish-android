@@ -206,6 +206,29 @@ class NothingHalfPublishedTest(unittest.TestCase):
         self.assertIn("needs.publish-amazon.result == 'success'", condition)
 
 
+class TheProfilesThatShipTest(unittest.TestCase):
+    """The Android plugin calls a generator run a success when its tests never started or the process
+    died between two journeys, and the profile plugin deletes a profile it then has no rules for. A
+    release built from that tree ships without its ART profiles, and no step of the run is red."""
+
+    GENERATE = "run: ./gradlew :app:generateBaselineProfile\n"
+    CHECK = "run: ./gradlew :app:testGithubDebugUnitTest --tests '*BaselineProfileFreshnessTest'\n"
+    BUILD = "./gradlew assembleGithubRelease"
+
+    def test_the_release_checks_the_generated_profiles_before_it_builds_what_ships(self):
+        steps = job(read(".github/workflows/release.yml"), "release")
+
+        for step in (self.GENERATE, self.CHECK, self.BUILD):
+            self.assertIn(step, steps)
+        self.assertLess(steps.index(self.GENERATE), steps.index(self.CHECK))
+        self.assertLess(steps.index(self.CHECK), steps.index(self.BUILD))
+
+    def test_a_generator_run_that_leaves_a_profile_out_fails_where_it_is_copied(self):
+        copy_hook = read("app/build.gradle.kts").split('it.name == "copyBaselineProfileIntoSrc"', 1)[1]
+
+        self.assertIn("check(file.isFile)", copy_hook.split("\n}\n", 1)[0])
+
+
 class EveryNeedIsDeclaredTest(unittest.TestCase):
     """`needs.x` in a job that does not list x under `needs` reads as empty: no error, the condition
     is false, the job is skipped and so is everything after it. Nothing but a tag runs release.yml,

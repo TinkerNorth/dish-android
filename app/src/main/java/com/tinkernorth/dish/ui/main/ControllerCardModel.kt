@@ -107,7 +107,6 @@ private fun resolvePluralSpec(
     }
 
 internal data class ControllerBatteryDisplay(
-    @param:DrawableRes val iconRes: Int,
     val percent: Int?,
     val showFullText: Boolean,
     val isLow: Boolean,
@@ -230,7 +229,6 @@ internal fun controllerBatteryDisplay(slot: ControllerSlot): ControllerBatteryDi
     val battery = slot.battery ?: return null
     val showFull = battery.charging && battery.level == BATTERY_FULL_PERCENT
     return ControllerBatteryDisplay(
-        iconRes = batteryIconRes(battery),
         percent = battery.level,
         showFullText = showFull,
         isLow = battery.isLow,

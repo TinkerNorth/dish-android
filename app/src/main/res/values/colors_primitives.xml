@@ -33,14 +33,12 @@
     <color name="signal_cyan_700">#FF2C93AD</color>
     <color name="signal_cyan_900">#FF0C3D48</color>
     <color name="signal_cyan_100">#0F4FE3FF</color>
-    <color name="signal_cyan_250">#244FE3FF</color>
     <color name="signal_cyan_300">#2E4FE3FF</color>
 
     <color name="teal_500">#FF2F7E96</color>
     <color name="teal_600">#FF0D748E</color>
     <color name="teal_700">#FF0A5E73</color>
     <color name="teal_600_a12">#1F0D748E</color>
-    <color name="teal_600_a14">#240D748E</color>
     <color name="teal_600_a20">#330D748E</color>
 
     <!-- ===== Navy: deep-space surface scale. =====
@@ -64,8 +62,6 @@
 
     <!-- ===== Slate: muted text + secondary chrome. ===== -->
     <color name="slate_300">#FF93A0C8</color>
-    <color name="slate_450">#FF8A93A6</color>
-    <color name="slate_550">#FF6C7799</color>
     <color name="slate_600">#FF5A6680</color>
 
     <!-- ===== Paper: high-contrast on-surface text. =====
@@ -75,7 +71,6 @@
          surface): the same pale blue-white role, just on the inverse
          side of the palette. -->
     <color name="paper_50">#FFE6ECFF</color>
-    <color name="paper_50_a12">#1FE6ECFF</color>
 
     <!-- ===== Cloud: light-theme surface ramp. ===== -->
     <color name="cloud_50">#FFFFFFFF</color>
@@ -97,19 +92,14 @@
     <color name="green_700_a16">#29197B39</color>
     <color name="green_300">#2E22C55E</color>
     <color name="red_400">#FFFF6B5C</color>
-    <color name="red_400_a16">#29FF6B5C</color>
     <color name="red_700">#FFC0392B</color>
-    <color name="red_700_a16">#29C0392B</color>
     <color name="red_900">#FF491614</color>
     <color name="amber_500">#FFF59E0B</color>
-    <color name="amber_500_a16">#29F59E0B</color>
     <color name="amber_700">#FF916019</color>
-    <color name="amber_700_a16">#29916019</color>
     <color name="amber_900">#FF3D2606</color>
 
     <!-- ===== Ink: black and dark light-mode ink. ===== -->
     <color name="ink_on_light">#FF0C1430</color>
-    <color name="ink_on_light_a12">#1F0C1430</color>
     <color name="ink_900">#FF000000</color>
     <color name="ink_900_a80">#CC000000</color>
 

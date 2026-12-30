@@ -10,13 +10,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-internal data class StickAxes(
-    val dx: Float,
-    val dy: Float,
-    val axisX: Short,
-    val axisY: Short,
-)
-
 // Mutable scratch populated on every ACTION_MOVE so stick tracking allocates nothing per event.
 internal class StickAxesScratch {
     var dx: Float = 0f
@@ -50,31 +43,6 @@ internal fun writeStickAxesAt(
     val fromCentreX = (x - stick.cx) / stick.radius
     val fromCentreY = (y - stick.cy) / stick.radius
     writeStickAxes(fromCentreX, fromCentreY, out)
-}
-
-internal fun computeStickAxes(
-    rawDx: Float,
-    rawDy: Float,
-): StickAxes {
-    val scratch = StickAxesScratch()
-    writeStickAxes(rawDx, rawDy, scratch)
-    return StickAxes(
-        dx = scratch.dx,
-        dy = scratch.dy,
-        axisX = scratch.axisX,
-        axisY = scratch.axisY,
-    )
-}
-
-// A finger at (x, y) on [stick], as the stick's own deflection.
-internal fun stickAxesAt(
-    x: Float,
-    y: Float,
-    stick: Circle,
-): StickAxes {
-    val fromCentreX = (x - stick.cx) / stick.radius
-    val fromCentreY = (y - stick.cy) / stick.radius
-    return computeStickAxes(fromCentreX, fromCentreY)
 }
 
 // Analog trigger rail value for a finger at [y]: the top TRIGGER_FULL_ZONE_FRACTION

@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -422,6 +423,7 @@ private fun GameMetadataFactsBlock(item: AppLibraryItemUi) {
 
 @Composable
 private fun rememberGameFactRows(item: AppLibraryItemUi): List<Pair<String, String>> {
+    val context = LocalContext.current
     val sourceLabel = stringResource(id = R.string.dish_source)
     val lastPlayedLabel = stringResource(id = R.string.dish_last_played)
     val playtimeLabel = stringResource(id = R.string.dish_playtime)
@@ -430,19 +432,19 @@ private fun rememberGameFactRows(item: AppLibraryItemUi): List<Pair<String, Stri
     val sizeLabel = stringResource(id = R.string.dish_install_size)
     val hdrLabel = stringResource(id = R.string.dish_hdr)
     val hdr10Value = stringResource(id = R.string.dish_hdr10)
-    return remember(item, sourceLabel, lastPlayedLabel, playtimeLabel, yearLabel, genresLabel, sizeLabel, hdrLabel, hdr10Value) {
+    return remember(context, item, sourceLabel, lastPlayedLabel, playtimeLabel, yearLabel, genresLabel, sizeLabel, hdrLabel, hdr10Value) {
         buildList {
             item.sourceLabel?.let { add(sourceLabel to it) }
             item.lastPlayed?.let { ts ->
                 val formatted = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ts * 1000L))
                 add(lastPlayedLabel to formatted)
             }
-            item.playtimeMinutes?.let(::formatPlaytimeCompact)?.takeIf(String::isNotEmpty)?.let {
+            item.playtimeMinutes?.let { formatPlaytimeCompact(context, it) }?.takeIf(String::isNotEmpty)?.let {
                 add(playtimeLabel to it)
             }
             item.releaseYear?.let { add(yearLabel to it.toString()) }
             if (item.genres.isNotEmpty()) add(genresLabel to item.genres.take(3).joinToString(", "))
-            item.sizeOnDiskBytes?.let(::formatInstallSizeBytes)?.takeIf(String::isNotEmpty)?.let {
+            item.sizeOnDiskBytes?.let { formatInstallSizeBytes(context, it) }?.takeIf(String::isNotEmpty)?.let {
                 add(sizeLabel to it)
             }
             if (item.hdrSupported) add(hdrLabel to hdr10Value)

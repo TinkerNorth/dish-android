@@ -26,21 +26,6 @@ class LinkTierBadgesTest {
     }
 
     @Test
-    fun `fastest tier wears the bolt, same glyph as the Direct path pill`() {
-        assertEquals(R.drawable.ic_bolt, tierIconRes(LinkTier.FASTEST))
-    }
-
-    @Test
-    fun `fast tier wears the wifi glyph`() {
-        assertEquals(R.drawable.ic_wifi, tierIconRes(LinkTier.FAST))
-    }
-
-    @Test
-    fun `basic tier wears the bluetooth glyph`() {
-        assertEquals(R.drawable.ic_bluetooth, tierIconRes(LinkTier.BASIC))
-    }
-
-    @Test
     fun `fastest tier lights up in the ON tone, same tone as the Direct path pill`() {
         assertEquals(PillTone.ON, tierTone(LinkTier.FASTEST))
     }
@@ -56,18 +41,16 @@ class LinkTierBadgesTest {
     }
 
     @Test
-    fun `every tier resolves to a non-zero label, icon, and tone`() {
+    fun `every tier resolves to a non-zero label and a tone`() {
         for (tier in LinkTier.entries) {
             assertTrue("missing label for $tier", tierLabelRes(tier) != 0)
-            assertTrue("missing icon for $tier", tierIconRes(tier) != 0)
             tierTone(tier)
         }
     }
 
     @Test
-    fun `each tier has a distinct label, icon, and tone`() {
+    fun `each tier has a distinct label and tone`() {
         assertEquals(LinkTier.entries.size, LinkTier.entries.mapTo(mutableSetOf()) { tierLabelRes(it) }.size)
-        assertEquals(LinkTier.entries.size, LinkTier.entries.mapTo(mutableSetOf()) { tierIconRes(it) }.size)
         assertEquals(LinkTier.entries.size, LinkTier.entries.mapTo(mutableSetOf()) { tierTone(it) }.size)
     }
 }

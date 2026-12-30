@@ -55,6 +55,7 @@ internal const val LABEL_CANCEL = "Cancel"
 internal const val LABEL_CONTINUE = "Continue"
 internal const val LABEL_PAIR_BLUETOOTH = "Pair Bluetooth"
 internal const val LABEL_CUSTOM_CONNECTION = "Custom connection"
+internal const val LABEL_ADVANCED = "Advanced"
 internal const val LABEL_CUSTOM_UDP_PORT = "Custom UDP port"
 internal const val LABEL_MOONLIGHT_HOST = "Moonlight host"
 internal const val LABEL_SATELLITE = "Satellite"
@@ -287,7 +288,9 @@ internal fun MacrobenchmarkScope.openAndDismissCustomConnectionSheet() {
             "$LABEL_CUSTOM_CONNECTION button disappeared"
         }
     customButton.click()
-    waitForObject(By.text(LABEL_CUSTOM_UDP_PORT), LABEL_CUSTOM_CONNECTION)
+    waitForObject(By.text(LABEL_ADVANCED), LABEL_CUSTOM_CONNECTION)
+    device.findObject(By.text(LABEL_ADVANCED))?.click()
+    waitForObject(By.text(LABEL_CUSTOM_UDP_PORT), LABEL_ADVANCED)
     device.findObject(By.text(LABEL_MOONLIGHT_HOST))?.click()
     device.waitForIdle()
     device.findObject(By.text(LABEL_SATELLITE))?.click()

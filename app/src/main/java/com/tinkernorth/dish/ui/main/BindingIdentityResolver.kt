@@ -147,11 +147,6 @@ internal fun LogicalControllerIdentity.refreshedWith(
         priorSlotIds = if (resolvedSlotId != slotId) priorSlotIds + slotId else priorSlotIds,
     )
 
-internal fun isDirectCapableUsb(
-    slotId: String,
-    device: PhysicalGamepadRegistry.Device?,
-): Boolean = slotId != VIRTUAL_SLOT_ID && device != null && device.transport != Transport.Bluetooth
-
 /**
  * Smart default PC pre-selection when an unbound controller opens binding (D-82):
  * auto-selects the sole ready/online destination so binding takes 1-2 taps while leaving

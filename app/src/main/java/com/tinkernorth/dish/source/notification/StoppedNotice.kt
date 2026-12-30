@@ -58,5 +58,3 @@ class StoppedNotice
             const val OPEN_REQUEST = 6
         }
     }
-
-const val STOPPED_NOTICE_ID = 0x1D18

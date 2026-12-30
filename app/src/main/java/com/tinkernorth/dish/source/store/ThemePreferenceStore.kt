@@ -8,7 +8,8 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.ThemeMode
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,12 +41,11 @@ internal fun themeModeFromStorage(value: String?): ThemeMode =
 class ThemePreferenceStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<ThemeMode>(
-            initialState = readInitialThemeMode(context),
+            initialState = themeModeFromStorage(prefs.getString(KEY_THEME_MODE, null)),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         // Thread-safe; AppCompatDelegate forces every live AppCompatActivity (including
         // GameActivity-derived MainActivity) to recreate with the new colour primitives.
@@ -60,12 +60,7 @@ class ThemePreferenceStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_THEME_MODE = "theme_mode"
         }
     }
-
-private fun readInitialThemeMode(context: Context): ThemeMode {
-    val prefs = context.getSharedPreferences(ThemePreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return themeModeFromStorage(prefs.getString(ThemePreferenceStore.KEY_THEME_MODE, null))
-}

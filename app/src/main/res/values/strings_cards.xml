@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_battery_full">Full</string>
 
     <string name="card_status_touchpad_needs_direct">Touchpad needs Direct</string>
     <string name="card_status_motion_needs_direct">Motion needs Direct</string>
     <string name="card_status_rumble_needs_direct">Rumble needs Direct</string>
     <string name="card_status_haptics_not_playing">Haptic audio isn\'t playing</string>
 
-    <string name="card_label_sends_to">Sends to</string>
-    <string name="card_label_emulate_as">Emulate as</string>
-    <string name="card_label_rates">Rates</string>
-    <string name="card_value_not_set">Not set</string>
     <string name="card_value_not_available">Not available</string>
 
     <string name="card_prefix_and_name" translatable="false">%1$s · %2$s</string>
@@ -30,11 +25,7 @@
     <string name="pc_status_offline">Offline</string>
     <string name="pc_status_needs_pairing">Needs pairing</string>
     <string name="pc_status_update_needed">Update needed</string>
-    <string name="pc_status_update_ready">Update ready</string>
-    <string name="pc_status_latency_ms" translatable="false">%1$d ms</string>
 
-    <string name="pc_label_session">Session</string>
-    <string name="pc_label_pointer">Pointer</string>
 
     <string name="pc_session_n_of_m_one">%1$d of %2$d · %3$s</string>
     <string name="pc_session_bt_ready">Ready for a pad</string>
@@ -61,17 +52,7 @@
     <string name="pc_action_pair_again">Pair again</string>
     <string name="pc_action_how_to_update">How to update</string>
     <string name="pc_action_update_dish">Update Dish</string>
-    <string name="pc_action_disabled_desc">%1$s, disabled, %2$s</string>
 
-    <string name="pc_menu_inspect">Inspect host</string>
-    <string name="pc_menu_disconnect">Disconnect</string>
-    <string name="pc_menu_quit_session">Quit session</string>
-    <string name="pc_menu_pair_again">Pair again</string>
-    <string name="pc_menu_forget">Forget</string>
 
-    <string name="card_empty_controllers_title">No controllers yet</string>
 
-    <string name="card_a11y_for_target">%1$s for %2$s</string>
-    <string name="card_a11y_rates_input">Input %1$s</string>
-    <string name="card_a11y_rates_motion">Motion %1$s</string>
 </resources>

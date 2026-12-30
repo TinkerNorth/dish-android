@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_battery_full">Cheia</string>
 
     <string name="card_status_touchpad_needs_direct">O touchpad precisa do Direto</string>
     <string name="card_status_motion_needs_direct">O movimento precisa do Direto</string>
     <string name="card_status_rumble_needs_direct">A vibração precisa do Direto</string>
     <string name="card_status_haptics_not_playing">O áudio háptico não toca</string>
 
-    <string name="card_label_sends_to">Envia para</string>
-    <string name="card_label_emulate_as">Emular como</string>
-    <string name="card_label_rates">Taxas</string>
-    <string name="card_value_not_set">Não definido</string>
     <string name="card_value_not_available">Indisponível</string>
 
     <string name="card_action_open_mouse">Abrir mouse</string>
@@ -28,10 +23,7 @@
     <string name="pc_status_offline">Offline</string>
     <string name="pc_status_needs_pairing">Precisa parear</string>
     <string name="pc_status_update_needed">Atualização necessária</string>
-    <string name="pc_status_update_ready">Atualização pronta</string>
 
-    <string name="pc_label_session">Sessão</string>
-    <string name="pc_label_pointer">Ponteiro</string>
 
     <string name="pc_session_n_of_m_one">%1$d de %2$d · %3$s</string>
     <string name="pc_session_bt_ready">Pronto para um controle</string>
@@ -59,17 +51,7 @@
     <string name="pc_action_pair_again">Parear novamente</string>
     <string name="pc_action_how_to_update">Como atualizar</string>
     <string name="pc_action_update_dish">Atualizar Dish</string>
-    <string name="pc_action_disabled_desc">%1$s, desativado, %2$s</string>
 
-    <string name="pc_menu_inspect">Inspecionar host</string>
-    <string name="pc_menu_disconnect">Desconectar</string>
-    <string name="pc_menu_quit_session">Encerrar sessão</string>
-    <string name="pc_menu_pair_again">Parear novamente</string>
-    <string name="pc_menu_forget">Esquecer</string>
 
-    <string name="card_empty_controllers_title">Nenhum controle ainda</string>
 
-    <string name="card_a11y_for_target">%1$s para %2$s</string>
-    <string name="card_a11y_rates_input">Entrada %1$s</string>
-    <string name="card_a11y_rates_motion">Movimento %1$s</string>
 </resources>

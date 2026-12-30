@@ -9,17 +9,3 @@ const val EXTRA_CONNECTION_ID = "extra_setup_connection_id"
 const val INPUT_USB = "usb"
 const val INPUT_BLUETOOTH = "bt_controller"
 const val INPUT_ONSCREEN = "onscreen"
-
-fun inputTypeOf(raw: String?): SetupInputType =
-    when (raw) {
-        INPUT_USB -> SetupInputType.USB
-        INPUT_BLUETOOTH -> SetupInputType.BLUETOOTH_CONTROLLER
-        else -> SetupInputType.ONSCREEN
-    }
-
-fun rawOf(type: SetupInputType): String =
-    when (type) {
-        SetupInputType.USB -> INPUT_USB
-        SetupInputType.BLUETOOTH_CONTROLLER -> INPUT_BLUETOOTH
-        SetupInputType.ONSCREEN -> INPUT_ONSCREEN
-    }

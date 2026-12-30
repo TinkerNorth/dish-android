@@ -39,7 +39,6 @@ import com.tinkernorth.dish.ui.common.paintTierBadge
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.common.toSetupBluetoothHost
 import com.tinkernorth.dish.ui.common.toSetupConfigure
-import com.tinkernorth.dish.ui.connections.MoonlightPinDialogHost
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishList

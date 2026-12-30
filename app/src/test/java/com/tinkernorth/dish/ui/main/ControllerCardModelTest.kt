@@ -305,6 +305,14 @@ class ControllerCardModelTest {
     }
 
     @Test
+    fun `the battery's spoken state is low, then charging, then discharging`() {
+        assertEquals(R.string.battery_state_low, batteryStateRes(BatteryUi(level = 5, charging = false)))
+        assertEquals(R.string.battery_state_charging, batteryStateRes(BatteryUi(level = 5, charging = true)))
+        assertEquals(R.string.battery_state_discharging, batteryStateRes(BatteryUi(level = 50, charging = false)))
+        assertEquals(R.string.battery_state_discharging, batteryStateRes(BatteryUi(level = null, charging = false)))
+    }
+
+    @Test
     fun `hardware failure outranks guessed layout and Direct warnings with error band`() {
         val row =
             ControllerRow(

@@ -65,6 +65,4 @@
     <string name="settings_setup_wizard_body">Recorre las opciones de conexión y mando. Repítela cuando quieras.</string>
     <string name="settings_help_title">Ayuda y preguntas frecuentes</string>
     <string name="settings_help_body">Conceptos, consejos de rendimiento y solución de problemas.</string>
-    <string name="dashboard_add_controller_title">Añadir un mando</string>
-    <string name="dashboard_add_controller_body">Por cable, Bluetooth o en pantalla.</string>
 </resources>

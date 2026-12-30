@@ -18,13 +18,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.core.model.DimTimeout
-import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.windowFedPadIds
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
@@ -38,8 +38,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
-// rootView must include @layout/overlay_low_power_chip; the host binds it for the pre-dim countdown
-// and the streaming pill. The dim itself is LowPowerDim's, which reads [lowPower].
+// rootView must include @layout/overlay_low_power_chip. LowPowerDim paints it from [lowPowerChrome]; the
+// host only anchors Dish's notices above its countdown.
 class GamepadActivityHost(
     private val activity: AppCompatActivity,
     private val rootView: View,
@@ -56,8 +56,8 @@ class GamepadActivityHost(
     // because it needs the same window this host reads gamepad events through.
     private val padTouchpad = PadTouchpadCapture(rootView, gamepadRegistry, reachability, capabilities, activity.lifecycleScope)
     private val lowPowerTouchGate = LowPowerTouchGate()
-    private val lowPowerManager: LowPowerManager
-    private val countdownBannerView: View
+    private val lowPowerManager = LowPowerManager(activity.lifecycleScope)
+    private val countdownBannerView: View = rootView.findViewById(R.id.llCountdownBanner)
     private var notificationsAttachment: DishNotifications.Attachment? = null
     private var snackbarAnchorJob: Job? = null
     private var unbufferedJoystickRequested = false
@@ -76,21 +76,7 @@ class GamepadActivityHost(
     private var pictureTargetHdr10: Boolean = false
     private var dims = false
 
-    init {
-        val chip = OverlayLowPowerChipBinding.bind(rootView)
-        countdownBannerView = chip.llCountdownBanner
-        lowPowerManager =
-            LowPowerManager(window).apply {
-                views =
-                    LowPowerManager.Views(
-                        llCountdownBanner = chip.llCountdownBanner,
-                        tvCountdownSeconds = chip.tvCountdownSeconds,
-                        llStreamingHint = chip.llStreamingHint,
-                    )
-            }
-    }
-
-    val lowPower: StateFlow<LowPowerManager.State> get() = lowPowerManager.state
+    val lowPowerChrome: StateFlow<LowPowerManager.ChromeState> get() = lowPowerManager.chrome
 
     /** Enables or disables steady sustained clocks; only full-screen play surfaces opt in (D-82). */
     fun setSustainedPerformance(enabled: Boolean) {

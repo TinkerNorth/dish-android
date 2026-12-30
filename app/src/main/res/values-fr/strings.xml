@@ -12,13 +12,10 @@
     <string name="action_scanning">Recherche…</string>
     <string name="action_add">Ajouter</string>
 
-    <!-- row_connection.xml + libellés dynamiques des lignes dans ConnectionsActivity. -->
+    <!-- Mots d'action communs aux boîtes de dialogue, aux feuilles et aux actions de session. -->
     <string name="action_repair_short">Réappairer</string>
     <string name="action_cancel">Annuler</string>
     <string name="action_close">Fermer</string>
-    <string name="bt_row_pair_from_host">Appairer depuis l\'hôte</string>
-    <string name="bt_row_acquiring">Acquisition…</string>
-    <string name="bt_row_waiting">En attente…</string>
 
     <!-- Boîte de dialogue de confirmation d\'oubli d\'un hôte Bluetooth. -->
 
@@ -33,8 +30,6 @@
     <!-- Repli générique utilisé dans la bannière « serveur injoignable » quand aucun
          nom n\'est encore disponible. -->
     <string name="satellite_fallback_name">satellite</string>
-
-    <!-- Carte item_controller (item_controller.xml). -->
 
     <!-- Sélecteur du mode pavé tactile. -->
     <string name="touchpad_mode_pad">Pavé</string>
@@ -98,9 +93,6 @@
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">HÔTES MOONLIGHT</string>
     <string name="moonlight_pin_title">Associer à %1$s</string>
-    <string name="add_moonlight_error_host">Saisissez l\'adresse de l\'hôte</string>
-    <string name="add_moonlight_error_port">Après les deux-points, saisissez un port de 1 à 65535</string>
-    <string name="add_moonlight_error_ipv6">Utilisez l\'adresse IPv4 de l\'hôte (par exemple 192.168.1.20) ou son nom. Une adresse IPv6 ne fonctionne pas ici.</string>
 
     <!-- Flux de liaison Moonlight. Un appairage est une confiance mémorisée vérifiée
          seulement quand nous la demandons, donc rien ici ne prétend à un lien en
@@ -212,19 +204,12 @@
     <string name="battery_unknown_level">--</string>
 
     <!-- Description dynamique de la batterie pour les lecteurs d\'écran. -->
-    <string name="battery_desc">Batterie manette %1$s, %2$s</string>
-    <string name="battery_desc_level_unknown">niveau inconnu</string>
     <string name="battery_state_charging">en charge</string>
     <string name="battery_state_low">faible, hors charge</string>
     <string name="battery_state_discharging">sur batterie</string>
 
     <!-- Sous-titre des lignes (« IP · UDP port ») et puce de statut (« Trouvé · <source> »). -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-
-    <!-- Liste des connexions : comment un satellite découvert a été repéré. -->
-    <string name="discovery_source_broadcast">Diffusion UDP</string>
-    <string name="discovery_source_mdns">mDNS</string>
-    <string name="discovery_source_both">mDNS + diffusion</string>
 
     <!-- Libellés d\'action des notifications Dish. -->
     <string name="action_open_settings">Paramètres</string>
@@ -239,7 +224,6 @@
     <string name="notif_steam_ble_permission_body">Dish a besoin de l\'accès Bluetooth pour l\'utiliser comme manette. Autorisez-le dans Connexions.</string>
     <string name="notif_bt_scan_permission_title">Autoriser l\'analyse Bluetooth</string>
     <string name="notif_bt_scan_permission_body">Accordez l\'autorisation Appareils à proximité pour trouver de nouveaux hôtes. Les appareils associés fonctionnent sans elle.</string>
-    <string name="discovery_source_manual">Manuel</string>
     <string name="add_satellite_error_host">Saisissez une adresse IP ou un nom d\'hôte</string>
     <string name="add_satellite_error_port">Saisissez un port de 1 à 65535</string>
     <string name="dialog_bt_device_title">Se connecter à un appareil</string>
@@ -516,7 +500,6 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Non liée</string>
-    <string name="binding_action_configure">Modifier la liaison</string>
     <string name="binding_activity_title">Modifier la liaison</string>
     <string name="binding_activity_apply">Appliquer</string>
     <string name="binding_apply_success_detail">%1$s est actif sur %2$s.</string>
@@ -1062,4 +1045,7 @@
     <string name="conn_error_pairing_rate_limited_d">Trop de tentatives d\'appairage. Réessayez dans %1$s secondes.</string>
     <string name="overlay_back_again_to_leave">Appuyez à nouveau sur Retour pour quitter</string>
     <string name="settings_section_streaming">Diffusion</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

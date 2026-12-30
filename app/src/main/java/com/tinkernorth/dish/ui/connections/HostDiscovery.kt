@@ -3,10 +3,8 @@
 
 package com.tinkernorth.dish.ui.connections
 
-import android.os.Build
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.source.system.BluetoothPermissionState
 
 /** How the Bluetooth host picker finds a device the phone has not paired with yet. */
 enum class HostDiscovery {
@@ -19,22 +17,7 @@ enum class HostDiscovery {
      * Bluetooth settings.
      */
     SystemSettings,
-    ;
-
-    val scansInApp: Boolean get() = this == InApp
-
-    val offersBluetoothSettings: Boolean get() = this == SystemSettings
 }
-
-internal fun hostDiscoveryFor(
-    sdkInt: Int,
-    permission: BluetoothPermissionState,
-): HostDiscovery =
-    when {
-        sdkInt < Build.VERSION_CODES.S -> HostDiscovery.SystemSettings
-        permission.scanMissing -> HostDiscovery.NeedsNearbyPermission
-        else -> HostDiscovery.InApp
-    }
 
 @StringRes
 internal fun hostDiscoveryNote(discovery: HostDiscovery): Int? =

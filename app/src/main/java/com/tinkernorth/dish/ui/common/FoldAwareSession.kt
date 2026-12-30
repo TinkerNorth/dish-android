@@ -84,14 +84,6 @@ fun Posture.hingeInsetsFor(view: View): HingeInsets {
     return tabletopHingeInsets(hingeBottom = hingeBounds.bottom, viewTop = loc[1])
 }
 
-internal fun Posture.hingeInsetsForViewTop(
-    hingeBottom: Int,
-    viewTop: Int,
-): HingeInsets {
-    if (this !is Posture.Tabletop || !isHalfOpened) return HingeInsets.NONE
-    return tabletopHingeInsets(hingeBottom = hingeBottom, viewTop = viewTop)
-}
-
 internal fun tabletopHingeInsets(
     hingeBottom: Int,
     viewTop: Int,

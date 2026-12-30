@@ -98,13 +98,14 @@ class ConnectionsBlockersTest {
         btBannerDismissed: Boolean,
         staleBt: Map<String, BtStaleReason>,
         rememberedBt: List<RememberedBt>,
-    ) = buildConnectionBlockerDescriptors(
+    ) = buildConnectionBlockerDescriptorsForPlatform(
         network = network,
         btAdapter = btAdapter,
         btPermission = btPermission,
         btBannerDismissed = btBannerDismissed,
         staleBt = staleBt,
         rememberedBt = rememberedBt,
+        includeBluetooth = true,
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)

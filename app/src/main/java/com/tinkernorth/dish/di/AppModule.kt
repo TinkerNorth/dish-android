@@ -4,6 +4,7 @@ package com.tinkernorth.dish.di
 
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
 import androidx.lifecycle.LifecycleRegistry
@@ -42,9 +43,22 @@ annotation class MainDispatcher
 @Retention(AnnotationRetention.BINARY)
 annotation class DefaultDispatcher
 
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class UserPrefs
+
+internal const val USER_PREFERENCES_NAME = "user_preferences"
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+    @Provides
+    @Singleton
+    @UserPrefs
+    fun provideUserPreferences(
+        @ApplicationContext context: Context,
+    ): SharedPreferences = context.getSharedPreferences(USER_PREFERENCES_NAME, Context.MODE_PRIVATE)
+
     // SupervisorJob + handler: one composer's combine throwing must not silently
     // kill its collection or cancel siblings.
     @Provides

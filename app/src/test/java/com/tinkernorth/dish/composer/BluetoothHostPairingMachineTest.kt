@@ -39,12 +39,23 @@ class BluetoothHostPairingMachineTest {
         assertEquals(BtPairingGate.NEEDS_PERMISSION, resolveBtGate(34, readyEnv.copy(anyPermissionMissing = true)))
         assertEquals(BtPairingGate.ADAPTER_OFF, resolveBtGate(34, readyEnv.copy(adapterOn = false)))
         assertEquals(BtPairingGate.READY, resolveBtGate(34, readyEnv))
-        assertEquals(BtHostDiscoveryMode.SYSTEM_SETTINGS, resolveBtDiscoveryMode(30, readyEnv))
-        assertEquals(BtHostDiscoveryMode.NEEDS_NEARBY_PERMISSION, resolveBtDiscoveryMode(34, readyEnv.copy(scanPermissionMissing = true)))
 
         val opened = api34.openSheet(BtPairingState(), readyEnv)
         assertTrue(opened.state.open)
         assertEquals(BtPairingStep.PROFILE_PICKER, opened.state.step)
+    }
+
+    @Test
+    fun `the app scans for a new host only from Android 12, and only with the Nearby devices grant`() {
+        for (sdk in listOf(24, 28, 30)) {
+            assertEquals("$sdk", BtHostDiscoveryMode.SYSTEM_SETTINGS, resolveBtDiscoveryMode(sdk, readyEnv))
+        }
+        for (sdk in listOf(31, 37)) {
+            val withoutGrant = readyEnv.copy(scanPermissionMissing = true)
+            assertEquals("$sdk", BtHostDiscoveryMode.IN_APP, resolveBtDiscoveryMode(sdk, readyEnv))
+            assertEquals("$sdk", BtHostDiscoveryMode.NEEDS_NEARBY_PERMISSION, resolveBtDiscoveryMode(sdk, withoutGrant))
+        }
+        assertEquals(listOf(BtHostDiscoveryMode.IN_APP), BtHostDiscoveryMode.entries.filter { it.scansInApp })
     }
 
     @Test

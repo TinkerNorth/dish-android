@@ -3,7 +3,11 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.content.Context
+import android.text.format.Formatter
+import com.tinkernorth.dish.R
 import java.util.Locale
+import kotlin.math.roundToInt
 
 fun formatAppSourceLabel(source: String?): String? {
     val clean = source?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) ?: return null
@@ -21,39 +25,26 @@ fun formatAppSourceLabel(source: String?): String? {
     }
 }
 
-fun formatInstallSizeBytes(bytes: Long): String {
-    if (bytes <= 0L) return ""
-    val gb = bytes / BYTES_PER_GB
-    return if (gb >= 1.0) {
-        String.format(Locale.US, "%.1f GB", gb)
-    } else {
-        val mb = (bytes / BYTES_PER_MB).coerceAtLeast(1L)
-        "$mb MB"
-    }
-}
+fun formatInstallSizeBytes(
+    context: Context,
+    bytes: Long,
+): String = if (bytes <= 0L) "" else Formatter.formatShortFileSize(context, bytes)
 
-fun formatPlaytimeCompact(minutes: Int): String {
+fun formatPlaytimeCompact(
+    context: Context,
+    minutes: Int,
+): String {
     if (minutes <= 0) return ""
-    return if (minutes >= 60) {
-        val hours = minutes / 60.0
-        if (hours >= 10.0) {
-            String.format(Locale.US, "%.0f h", hours)
-        } else {
-            String.format(Locale.US, "%.1f h", hours)
-        }
-    } else {
-        "$minutes min"
-    }
-}
-
-fun deterministicMonogramFor(title: String): String {
-    val words = title.trim().split(Regex("\\s+")).filter(String::isNotBlank)
     return when {
-        words.isEmpty() -> "?"
-        words.size == 1 -> words[0].take(2).uppercase(Locale.ROOT)
-        else -> (words[0].take(1) + words[1].take(1)).uppercase(Locale.ROOT)
+        minutes >= TEN_HOURS_IN_MINUTES ->
+            context.getString(R.string.app_playtime_hours_whole, (minutes / MINUTES_PER_HOUR).roundToInt())
+        minutes >= MINUTES_PER_HOUR_INT ->
+            context.getString(R.string.app_playtime_hours_decimal, minutes / MINUTES_PER_HOUR)
+        else ->
+            context.getString(R.string.app_playtime_minutes, minutes)
     }
 }
 
-private const val BYTES_PER_MB = 1024L * 1024L
-private const val BYTES_PER_GB = 1024.0 * 1024.0 * 1024.0
+private const val MINUTES_PER_HOUR_INT = 60
+private const val TEN_HOURS_IN_MINUTES = 600
+private const val MINUTES_PER_HOUR = 60.0

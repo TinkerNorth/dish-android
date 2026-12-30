@@ -212,20 +212,14 @@ class StreamingServiceDecisionsTest {
 
     @Test
     fun `an armed microphone is declared first and falls back to connected device only`() {
-        assertEquals(
-            listOf(ForegroundDeclaration.CONNECTED_DEVICE_AND_MICROPHONE, ForegroundDeclaration.CONNECTED_DEVICE_ONLY),
-            foregroundDeclarationsFor(micArmed = true),
-        )
+        val armed = ForegroundMode(controllers = true, micArmed = true)
+        assertEquals(listOf(armed, ForegroundMode(controllers = true)), foregroundModesFor(armed))
     }
 
     @Test
     fun `an unarmed microphone never asks for the mic type`() {
-        assertEquals(listOf(ForegroundDeclaration.CONNECTED_DEVICE_ONLY), foregroundDeclarationsFor(micArmed = false))
-    }
-
-    @Test
-    fun `the fallback declaration carries no microphone`() {
-        assertFalse(foregroundDeclarationsFor(micArmed = true).last().micArmed)
+        val unarmed = ForegroundMode(controllers = true)
+        assertEquals(listOf(unarmed), foregroundModesFor(unarmed))
     }
 
     @Test

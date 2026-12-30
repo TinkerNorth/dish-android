@@ -8,7 +8,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.LeaveBehavior
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,12 +40,11 @@ internal fun leaveBehaviorFromStorage(value: String?): LeaveBehavior =
 class LeaveBehaviorStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<LeaveBehavior>(
-            initialState = readInitialLeaveBehavior(context),
+            initialState = leaveBehaviorFromStorage(prefs.getString(KEY_LEAVE_BEHAVIOR, null)),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun setBehavior(behavior: LeaveBehavior) {
             prefs.edit { putString(KEY_LEAVE_BEHAVIOR, behavior.toStorageValue()) }
@@ -52,12 +52,7 @@ class LeaveBehaviorStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_LEAVE_BEHAVIOR = "leave_behavior"
         }
     }
-
-private fun readInitialLeaveBehavior(context: Context): LeaveBehavior {
-    val prefs = context.getSharedPreferences(LeaveBehaviorStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return leaveBehaviorFromStorage(prefs.getString(LeaveBehaviorStore.KEY_LEAVE_BEHAVIOR, null))
-}

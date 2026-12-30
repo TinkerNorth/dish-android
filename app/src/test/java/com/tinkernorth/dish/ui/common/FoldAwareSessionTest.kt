@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.common
 
 import android.graphics.Rect
+import android.view.View
 import androidx.window.layout.FoldingFeature
 import io.mockk.every
 import io.mockk.mockk
@@ -13,31 +14,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FoldAwareSessionTest {
+    private val hinge = Rect().also { it.bottom = 420 }
+
+    private fun viewAt(top: Int) = mockk<View> { every { getLocationInWindow(any()) } answers { firstArg<IntArray>()[1] = top } }
+
     @Test
     fun `flat unfolded foldable returns no hinge insets even when horizontal fold feature exists`() {
-        val flatTabletop = Posture.Tabletop(hingeBounds = mockk<Rect>(), isHalfOpened = false)
+        val flatTabletop = Posture.Tabletop(hinge, isHalfOpened = false)
 
-        assertEquals(HingeInsets.NONE, flatTabletop.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 0))
+        assertEquals(HingeInsets.NONE, flatTabletop.hingeInsetsFor(viewAt(top = 0)))
     }
 
     @Test
     fun `flat posture and book postures never apply vertical hinge split`() {
-        val bookHalfOpened = Posture.Book(hingeBounds = mockk<Rect>(), isHalfOpened = true)
-        val bookFlat = Posture.Book(hingeBounds = mockk<Rect>(), isHalfOpened = false)
-
-        assertEquals(HingeInsets.NONE, Posture.Flat.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 0))
-        assertEquals(HingeInsets.NONE, bookHalfOpened.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 0))
-        assertEquals(HingeInsets.NONE, bookFlat.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 0))
+        assertEquals(HingeInsets.NONE, Posture.Flat.hingeInsetsFor(viewAt(top = 0)))
+        assertEquals(HingeInsets.NONE, Posture.Book(hinge, isHalfOpened = true).hingeInsetsFor(viewAt(top = 0)))
+        assertEquals(HingeInsets.NONE, Posture.Book(hinge, isHalfOpened = false).hingeInsetsFor(viewAt(top = 0)))
     }
 
     @Test
     fun `half-opened tabletop posture splits content below the hinge`() {
-        val tabletop = Posture.Tabletop(hingeBounds = mockk<Rect>(), isHalfOpened = true)
+        val tabletop = Posture.Tabletop(hinge, isHalfOpened = true)
 
-        assertEquals(HingeInsets(top = 420), tabletop.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 0))
-        assertEquals(HingeInsets(top = 300), tabletop.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 120))
-        assertEquals(HingeInsets.NONE, tabletop.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 420))
-        assertEquals(HingeInsets.NONE, tabletop.hingeInsetsForViewTop(hingeBottom = 420, viewTop = 500))
+        assertEquals(HingeInsets(top = 420), tabletop.hingeInsetsFor(viewAt(top = 0)))
+        assertEquals(HingeInsets(top = 300), tabletop.hingeInsetsFor(viewAt(top = 120)))
+        assertEquals(HingeInsets.NONE, tabletop.hingeInsetsFor(viewAt(top = 420)))
+        assertEquals(HingeInsets.NONE, tabletop.hingeInsetsFor(viewAt(top = 500)))
     }
 
     @Test

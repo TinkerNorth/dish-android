@@ -65,6 +65,4 @@
     <string name="settings_setup_wizard_body">Prođite kroz opcije veze i kontrolera. Možete ponoviti u bilo kom trenutku.</string>
     <string name="settings_help_title">Pomoć i FAQ</string>
     <string name="settings_help_body">Koncepti, savjeti za performanse i rješavanje problema.</string>
-    <string name="dashboard_add_controller_title">Dodaj kontroler</string>
-    <string name="dashboard_add_controller_body">Žičano, Bluetooth ili na ekranu.</string>
 </resources>

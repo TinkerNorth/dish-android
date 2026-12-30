@@ -4,34 +4,9 @@ package com.tinkernorth.dish.ui.common
 
 import android.content.Context
 import androidx.annotation.ColorRes
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
-
-@DrawableRes
-fun glyphForConnection(
-    kind: ConnectionKind,
-    state: LinkState,
-): Int =
-    when (kind) {
-        ConnectionKind.SATELLITE ->
-            when (state) {
-                LinkState.Connected -> R.drawable.ic_satellite_connected
-                LinkState.Saved, LinkState.Stale -> R.drawable.ic_satellite_off
-                else -> R.drawable.ic_satellite
-            }
-        ConnectionKind.BLUETOOTH ->
-            when (state) {
-                LinkState.Connected -> R.drawable.ic_bluetooth_connected
-                LinkState.Connecting -> R.drawable.ic_bluetooth_searching
-                LinkState.Saved, LinkState.Stale -> R.drawable.ic_bluetooth_off
-                else -> R.drawable.ic_bluetooth
-            }
-        // The Moonlight host is a PC; one glyph across states (no per-state art yet).
-        ConnectionKind.MOONLIGHT -> R.drawable.ic_pc_monitor
-    }
 
 @ColorRes
 fun dotColorForState(state: LinkState): Int =

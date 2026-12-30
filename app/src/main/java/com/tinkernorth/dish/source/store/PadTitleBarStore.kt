@@ -7,7 +7,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,12 +17,11 @@ import javax.inject.Singleton
 class PadTitleBarStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<Boolean>(
-            initialState = readTitleBarShown(context),
+            initialState = prefs.getBoolean(KEY_TITLE_BAR_SHOWN, DEFAULT_SHOWN),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun setShown(shown: Boolean) {
             prefs.edit { putBoolean(KEY_TITLE_BAR_SHOWN, shown) }
@@ -29,13 +29,8 @@ class PadTitleBarStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_TITLE_BAR_SHOWN = "pad_title_bar_shown"
             const val DEFAULT_SHOWN = true
         }
     }
-
-private fun readTitleBarShown(context: Context): Boolean {
-    val prefs = context.getSharedPreferences(PadTitleBarStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getBoolean(PadTitleBarStore.KEY_TITLE_BAR_SHOWN, PadTitleBarStore.DEFAULT_SHOWN)
-}

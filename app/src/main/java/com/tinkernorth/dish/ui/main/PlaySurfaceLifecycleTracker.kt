@@ -3,14 +3,10 @@
 
 package com.tinkernorth.dish.ui.main
 
-import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlayEvent
 import com.tinkernorth.dish.composer.PlayOverlayFrame
 import com.tinkernorth.dish.composer.PlayOverlayStackState
-import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
-import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.StreamVideo
 
 internal enum class PlaySurfaceStopAction {
@@ -95,40 +91,3 @@ internal fun playOverlayEventForPeerOrPush(
     } else {
         PlayOverlayEvent.PushFromCommand(frame, action)
     }
-
-internal class PlayPillSheetActions(
-    val onOpenStreamQuality: () -> Unit = ::noopPillUnit,
-    val onOpenAudioStream: () -> Unit = ::noopPillUnit,
-    val onOpenMoveScreen: () -> Unit = ::noopPillUnit,
-    val onOpenViewers: () -> Unit = ::noopPillUnit,
-    val onOpenControlsStrip: () -> Unit = ::noopPillUnit,
-)
-
-internal class PlayPillActions(
-    val onLeaveStream: () -> Unit = ::noopPillUnit,
-    val onSelectLayer: (PlayLayer) -> Unit = ::noopPillLayer,
-    val onMuteSound: () -> Unit = ::noopPillUnit,
-    val onRestoreSound: () -> Unit = ::noopPillUnit,
-    val onCycleTelemetry: () -> PlayTelemetryHudMode = ::noopPillTelemetry,
-    val onCloseAppConfirmed: (ScreenApp, Boolean) -> Unit = ::noopPillCloseApp,
-    val onToggleSessionMode: () -> SessionMode = ::noopPillSessionMode,
-    val onOverlayDismissed: () -> Unit = ::noopPillUnit,
-    val sheets: PlayPillSheetActions = PlayPillSheetActions(),
-)
-
-private fun noopPillUnit() = Unit
-
-private fun noopPillLayer(layer: PlayLayer) {
-    if (layer == PlayLayer.NONE) return
-}
-
-private fun noopPillTelemetry(): PlayTelemetryHudMode = PlayTelemetryHudMode.OFF
-
-private fun noopPillCloseApp(
-    app: ScreenApp,
-    force: Boolean,
-) {
-    if (app.id.isEmpty() && force) return
-}
-
-private fun noopPillSessionMode(): SessionMode = SessionMode.GAME

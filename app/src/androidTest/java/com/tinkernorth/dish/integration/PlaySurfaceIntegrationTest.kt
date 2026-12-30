@@ -20,11 +20,11 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ServiceLife
 import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.LeaveBehavior
-import com.tinkernorth.dish.runtime.SOUND_NOTIFICATION_ID
-import com.tinkernorth.dish.runtime.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.runtime.StreamingService
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
+import com.tinkernorth.dish.source.notification.SOUND_NOTIFICATION_ID
+import com.tinkernorth.dish.source.notification.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.screen.refresh
@@ -67,6 +67,13 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
     private fun notifications(): NotificationManager = context.getSystemService(NotificationManager::class.java)
 
     private fun activeNotification(id: Int): Notification? = notifications().activeNotifications.firstOrNull { it.id == id }?.notification
+
+    // The service's own and the one Dish posts itself are two to Android, under one id.
+    private fun assertOneSoundNotification() {
+        val settled = await { notifications().activeNotifications.count { it.id == SOUND_NOTIFICATION_ID } == 1 }
+        val keys = notifications().activeNotifications.map { it.key }
+        assertTrue("the sound should have one notification, of $keys", settled)
+    }
 
     private fun pairScreenSatellite(): Triple<FakeSatellite, FakeScreenSession, String> {
         val satellite = FakeSatellite()
@@ -407,6 +414,7 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
                 n != null && (n.flags and Notification.FLAG_ONGOING_EVENT) == 0
             },
         )
+        assertOneSoundNotification()
 
         val writesBeforePlay = session.screenWrites.size
         triggerSoundPlay(media)
@@ -423,6 +431,7 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
                     AppSingletons.serviceLiveness.state.value == ServiceLife.LIVE
             },
         )
+        assertOneSoundNotification()
 
         // Bring Dish back on screen to bind a Direct controller, then verify both notifications coexist.
         verifyControllerCoexistence(id)
@@ -448,6 +457,7 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
                 "sound=${activeNotification(SOUND_NOTIFICATION_ID) != null})",
             await { activeNotification(STREAMING_NOTIFICATION_ID) != null && activeNotification(SOUND_NOTIFICATION_ID) != null },
         )
+        assertOneSoundNotification()
 
         sendSoundAction(StreamingService.ACTION_STOP_SOUND)
         assertTrue(

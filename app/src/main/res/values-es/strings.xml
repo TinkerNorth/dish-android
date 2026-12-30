@@ -13,13 +13,10 @@
     <string name="action_scanning">Buscando…</string>
     <string name="action_add">Añadir</string>
 
-    <!-- row_connection.xml + etiquetas dinámicas de fila en ConnectionsActivity. -->
+    <!-- Palabras de acción que comparten los diálogos, las hojas y las acciones de sesión. -->
     <string name="action_repair_short">Reemparejar</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_close">Cerrar</string>
-    <string name="bt_row_pair_from_host">Emparejar desde el host</string>
-    <string name="bt_row_acquiring">Adquiriendo…</string>
-    <string name="bt_row_waiting">Esperando…</string>
 
     <!-- Diálogo de confirmación de olvidar host Bluetooth. -->
 
@@ -34,8 +31,6 @@
     <!-- Texto genérico usado en el banner «servidor no responde» cuando aún
          no hay nombre disponible. -->
     <string name="satellite_fallback_name">satélite</string>
-
-    <!-- Tarjeta item_controller (item_controller.xml). -->
 
     <!-- Selector de modo del panel táctil. -->
     <string name="touchpad_mode_pad">Pad</string>
@@ -99,9 +94,6 @@
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">HOSTS MOONLIGHT</string>
     <string name="moonlight_pin_title">Emparejar con %1$s</string>
-    <string name="add_moonlight_error_host">Introduce la dirección del host</string>
-    <string name="add_moonlight_error_port">Tras los dos puntos, introduce un puerto del 1 al 65535</string>
-    <string name="add_moonlight_error_ipv6">Usa la dirección IPv4 del host (por ejemplo, 192.168.1.20) o su nombre. Una dirección IPv6 no funciona aquí.</string>
 
     <!-- Flujo de vinculación de Moonlight. El emparejamiento es confianza recordada
          que solo se comprueba cuando preguntamos, así que aquí nada afirma un enlace
@@ -213,19 +205,12 @@
     <string name="battery_unknown_level">--</string>
 
     <!-- Descripción dinámica de la batería para lectores de pantalla. -->
-    <string name="battery_desc">Batería del mando %1$s, %2$s</string>
-    <string name="battery_desc_level_unknown">nivel desconocido</string>
     <string name="battery_state_charging">cargando</string>
     <string name="battery_state_low">baja, sin cargar</string>
     <string name="battery_state_discharging">con batería</string>
 
     <!-- Subtítulo de fila descubierta y chip de estado. -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-
-    <!-- Lista de conexiones: cómo se detectó un satélite. -->
-    <string name="discovery_source_broadcast">Difusión UDP</string>
-    <string name="discovery_source_mdns">mDNS</string>
-    <string name="discovery_source_both">mDNS + difusión</string>
 
     <!-- Etiquetas de acción de las notificaciones Dish. -->
     <string name="action_open_settings">Ajustes</string>
@@ -240,7 +225,6 @@
     <string name="notif_steam_ble_permission_body">Dish necesita acceso a Bluetooth para usarlo como mando. Permítelo en Conexiones.</string>
     <string name="notif_bt_scan_permission_title">Permitir el escaneo Bluetooth</string>
     <string name="notif_bt_scan_permission_body">Concede el permiso de dispositivos cercanos para encontrar nuevos hosts. Los dispositivos vinculados siguen funcionando sin él.</string>
-    <string name="discovery_source_manual">Manual</string>
     <string name="add_satellite_error_host">Introduce una dirección IP o un nombre de host</string>
     <string name="add_satellite_error_port">Introduce un puerto del 1 al 65535</string>
     <string name="dialog_bt_device_title">Conectar a un dispositivo</string>
@@ -517,7 +501,6 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Sin vincular</string>
-    <string name="binding_action_configure">Editar vinculación</string>
     <string name="binding_activity_title">Editar vinculación</string>
     <string name="binding_activity_apply">Aplicar</string>
     <string name="binding_apply_success_detail">%1$s está activo en %2$s.</string>
@@ -1063,4 +1046,7 @@
     <string name="conn_error_pairing_rate_limited_d">Demasiados intentos de emparejamiento. Inténtalo de nuevo en %1$s segundos.</string>
     <string name="overlay_back_again_to_leave">Pulsa Atrás otra vez para salir</string>
     <string name="settings_section_streaming">Transmisión</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

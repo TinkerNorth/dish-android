@@ -8,9 +8,10 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import com.tinkernorth.dish.repository.gamepadSkinFromStorage
 import com.tinkernorth.dish.repository.toStorageValue
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,13 +23,11 @@ import javax.inject.Singleton
  */
 @Singleton
 class PadSkinPreferenceStore
-    internal constructor(
-        private val prefs: SharedPreferences?,
+    @Inject
+    constructor(
+        @UserPrefs private val prefs: SharedPreferences?,
     ) : AbstractStateSource<GamepadSkin?>(initialState = readPreferredPadSkin(prefs)) {
-        @Inject
-        constructor(
-            @ApplicationContext context: Context,
-        ) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         val preferredSkin: GamepadSkin? get() = state.value
 
@@ -44,7 +43,7 @@ class PadSkinPreferenceStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_PREFERRED_SKIN = "pad_skin_override"
         }
     }

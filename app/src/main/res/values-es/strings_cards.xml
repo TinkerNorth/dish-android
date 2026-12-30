@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_battery_full">Completa</string>
 
     <string name="card_status_touchpad_needs_direct">El panel táctil necesita Directo</string>
     <string name="card_status_motion_needs_direct">El movimiento necesita Directo</string>
     <string name="card_status_rumble_needs_direct">La vibración necesita Directo</string>
     <string name="card_status_haptics_not_playing">El audio háptico no suena</string>
 
-    <string name="card_label_sends_to">Envía a</string>
-    <string name="card_label_emulate_as">Emular como</string>
-    <string name="card_label_rates">Tasas</string>
-    <string name="card_value_not_set">Sin definir</string>
     <string name="card_value_not_available">No disponible</string>
 
     <string name="card_action_open_mouse">Abrir ratón</string>
@@ -28,10 +23,7 @@
     <string name="pc_status_offline">Sin conexión</string>
     <string name="pc_status_needs_pairing">Necesita emparejarse</string>
     <string name="pc_status_update_needed">Actualización necesaria</string>
-    <string name="pc_status_update_ready">Actualización lista</string>
 
-    <string name="pc_label_session">Sesión</string>
-    <string name="pc_label_pointer">Puntero</string>
 
     <string name="pc_session_n_of_m_one">%1$d de %2$d · %3$s</string>
     <string name="pc_session_bt_ready">Listo para un mando</string>
@@ -59,17 +51,7 @@
     <string name="pc_action_pair_again">Emparejar de nuevo</string>
     <string name="pc_action_how_to_update">Cómo actualizar</string>
     <string name="pc_action_update_dish">Actualizar Dish</string>
-    <string name="pc_action_disabled_desc">%1$s, desactivado, %2$s</string>
 
-    <string name="pc_menu_inspect">Inspeccionar host</string>
-    <string name="pc_menu_disconnect">Desconectar</string>
-    <string name="pc_menu_quit_session">Cerrar sesión</string>
-    <string name="pc_menu_pair_again">Emparejar de nuevo</string>
-    <string name="pc_menu_forget">Olvidar</string>
 
-    <string name="card_empty_controllers_title">Aún no hay mandos</string>
 
-    <string name="card_a11y_for_target">%1$s para %2$s</string>
-    <string name="card_a11y_rates_input">Entrada %1$s</string>
-    <string name="card_a11y_rates_motion">Movimiento %1$s</string>
 </resources>

@@ -50,6 +50,28 @@ class HostAddressParserTest {
     }
 
     @Test
+    fun `either end of the port range is a port, and spaces around the colon belong to neither side`() {
+        for ((typed, port) in listOf("pc:1" to 1, "pc:65535" to 65535, " pc : 48000 " to 48000)) {
+            assertEquals(typed, HostPortResult.Accepted(ParsedHostPort("pc", port, isIpv6 = false)), parseHostPort(typed, 9443))
+        }
+    }
+
+    @Test
+    fun `a typed address is rejected for the part that is wrong`() {
+        val problems =
+            listOf(
+                null to HostPortProblem.HOST_MISSING,
+                ":48000" to HostPortProblem.HOST_MISSING,
+                "fe80::1::47989" to HostPortProblem.HOST_INVALID,
+                "pc:" to HostPortProblem.PORT_INVALID,
+                "pc:sunshine" to HostPortProblem.PORT_INVALID,
+                "pc:0" to HostPortProblem.PORT_INVALID,
+                "pc:65536" to HostPortProblem.PORT_INVALID,
+            )
+        for ((typed, problem) in problems) assertEquals(typed, HostPortResult.Rejected(problem), parseHostPort(typed, 9443))
+    }
+
+    @Test
     fun `satellite parser supports optional custom UDP port`() {
         val defaultUdp = parseSatelliteAddress("[fd00::1]:9555", udpPortRaw = "") as SatelliteAddressResult.Accepted
         assertEquals("fd00::1", defaultUdp.value.host)
@@ -64,6 +86,11 @@ class HostAddressParserTest {
 
         val badUdp = parseSatelliteAddress("10.0.0.5", udpPortRaw = "0") as SatelliteAddressResult.Rejected
         assertTrue(badUdp.udpPortInvalid)
+
+        assertEquals(
+            SatelliteAddressResult.Rejected(hostProblem = HostPortProblem.HOST_MISSING, udpPortInvalid = true),
+            parseSatelliteAddress("", udpPortRaw = "nine"),
+        )
     }
 
     @Test

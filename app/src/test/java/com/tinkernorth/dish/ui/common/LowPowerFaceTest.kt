@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.common
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.source.audio.MicIndicatorState
+import com.tinkernorth.dish.source.lowpower.LowPowerManager
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.TileSupport
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,6 +25,22 @@ import org.junit.Test
  * leaving Dish would cost the pads that play shows for as long as the dim lasts.
  */
 class LowPowerFaceTest {
+    @Test
+    fun `the chip counts the seconds down only until the dim`() {
+        val counting = LowPowerManager.ChromeState(phase = LowPowerManager.State.COUNTDOWN, countdownSeconds = 3)
+        val dimmed = LowPowerManager.ChromeState(phase = LowPowerManager.State.ACTIVE)
+
+        assertEquals(ChipFace(secondsUntilDim = 3, showsPill = false), chipFaceFor(counting))
+        assertEquals(ChipFace(secondsUntilDim = null, showsPill = false), chipFaceFor(dimmed))
+    }
+
+    @Test
+    fun `the chip shows the pill while a lit screen streams`() {
+        val streaming = LowPowerManager.ChromeState(showStreamingHint = true)
+
+        assertEquals(ChipFace(secondsUntilDim = null, showsPill = true), chipFaceFor(streaming))
+    }
+
     @Test
     fun `the dim says what the tile says`() {
         val face = lowPowerFaceFor(STREAMING, ON_SCREEN_PAD_PLAYING, hintsShown = true)

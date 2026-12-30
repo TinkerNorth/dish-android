@@ -3,7 +3,6 @@
 package com.tinkernorth.dish.ui.common
 
 import android.graphics.drawable.Animatable
-import android.view.View
 import com.google.android.material.button.MaterialButton
 
 // The one alpha for anything drawn but not live: a disabled control, a card whose pad is
@@ -47,8 +46,4 @@ private fun MaterialButton.showResting(restingText: String) {
     icon = null
     text = restingText
     setEnabledDimmed(true)
-}
-
-fun View.applyDishDisabledAlpha() {
-    alpha = if (isEnabled) 1f else DIMMED_ALPHA
 }

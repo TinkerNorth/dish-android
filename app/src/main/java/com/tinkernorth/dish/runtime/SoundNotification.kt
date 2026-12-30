@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.runtime
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.graphics.drawable.Icon
 import android.media.session.MediaSession
@@ -15,15 +16,28 @@ import androidx.core.app.NotificationCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.SoundAloneState
 import com.tinkernorth.dish.source.notification.SOUND_CHANNEL
+import com.tinkernorth.dish.source.notification.SOUND_NOTIFICATION_ID
 import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
 
-internal const val SOUND_NOTIFICATION_ID = 0x1D16
+// Android posts and takes down a service's own notification late, under its bare id, over whatever is
+// there by then. The sound's notification that Dish posts itself has this tag too, out of its reach.
+internal const val POSTED_SOUND_TAG = "dish.sound.posted"
 
 private const val SOUND_NOTIFICATION_GROUP = "dish.sound"
 private const val SOUND_OPEN_REQUEST = 10
 private const val SOUND_TOGGLE_REQUEST = 11
 private const val SOUND_STOP_REQUEST = 12
 private const val SOUND_DISMISS_REQUEST = 13
+
+internal fun NotificationManager.postSound(notification: Notification) {
+    notify(POSTED_SOUND_TAG, SOUND_NOTIFICATION_ID, notification)
+    cancel(SOUND_NOTIFICATION_ID)
+}
+
+internal fun NotificationManager.cancelSound() {
+    cancel(POSTED_SOUND_TAG, SOUND_NOTIFICATION_ID)
+    cancel(SOUND_NOTIFICATION_ID)
+}
 
 // Android 13+ (API 33+) builds the system media control directly from MediaSession.PlaybackState;
 // Android 7-12 (API 24-32) draws MediaStyle from the notification's own actions (Pause/Play in

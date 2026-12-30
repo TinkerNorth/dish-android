@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,12 +16,11 @@ import javax.inject.Singleton
 class CrashReportingStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<Boolean>(
-            initialState = readCrashReportingEnabled(context),
+            initialState = prefs.getBoolean(KEY_COLLECTION_ENABLED, DEFAULT_ENABLED),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun setEnabled(enabled: Boolean) {
             prefs.edit { putBoolean(KEY_COLLECTION_ENABLED, enabled) }
@@ -28,13 +28,8 @@ class CrashReportingStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_COLLECTION_ENABLED = "crashlytics_collection_enabled"
             const val DEFAULT_ENABLED = false
         }
     }
-
-private fun readCrashReportingEnabled(context: Context): Boolean {
-    val prefs = context.getSharedPreferences(CrashReportingStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getBoolean(CrashReportingStore.KEY_COLLECTION_ENABLED, CrashReportingStore.DEFAULT_ENABLED)
-}

@@ -120,7 +120,7 @@ class LeaveAnnouncer
         }
 
         private fun notifyInstead(words: String) {
-            notifications.notify(FALLBACK_NOTIFICATION_ID, fallbackNotification(words))
+            notifications.notify(LEAVING_NOTIFICATION_ID, fallbackNotification(words))
         }
 
         private fun fallbackNotification(words: String): Notification =
@@ -145,13 +145,12 @@ class LeaveAnnouncer
             private val notifications: NotificationManager,
         ) : Toast.Callback() {
             override fun onToastShown() {
-                notifications.cancel(FALLBACK_NOTIFICATION_ID)
+                notifications.cancel(LEAVING_NOTIFICATION_ID)
                 shown.complete(Unit)
             }
         }
 
         private companion object {
-            const val FALLBACK_NOTIFICATION_ID = 0x1D17
             const val OPEN_REQUEST = 4
             const val TOAST_GRACE_MS = 2_000L
             const val FALLBACK_SHOWN_MS = 8_000L

@@ -18,13 +18,10 @@
     <string name="action_scanning">Scanning…</string>
     <string name="action_add">Add</string>
 
-    <!-- row_connection.xml + ConnectionsActivity dynamic row labels. -->
+    <!-- Action words that dialogs, sheets and session actions share. -->
     <string name="action_repair_short">Re-pair</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
-    <string name="bt_row_pair_from_host">Pair from host</string>
-    <string name="bt_row_acquiring">Acquiring…</string>
-    <string name="bt_row_waiting">Waiting…</string>
 
     <!-- Confirm-forget Bluetooth host dialog. -->
 
@@ -52,8 +49,6 @@
     <!-- Generic fallback used in the server-unreachable banner when no name
          is in hand yet. -->
     <string name="satellite_fallback_name">satellite</string>
-
-    <!-- Item controller card (item_controller.xml). -->
 
     <!-- Touchpad routing values, client-side. Wire values match satellite/src/core/types.h. -->
     <string name="touchpad_mode_pad">Pad</string>
@@ -135,9 +130,6 @@
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">MOONLIGHT HOSTS</string>
     <string name="moonlight_pin_title">Pair with %1$s</string>
-    <string name="add_moonlight_error_host">Enter the host address</string>
-    <string name="add_moonlight_error_port">After the colon, enter a port from 1 to 65535</string>
-    <string name="add_moonlight_error_ipv6">Use the host\'s IPv4 address (such as 192.168.1.20) or its name. An IPv6 address does not work here.</string>
 
     <!-- Moonlight binding flow. Pairing is host-level trust checked only when we
          ask, so these never claim a live link; the session lives in the binding
@@ -266,8 +258,6 @@
          actual level + charging state so the icon is not announced as a static
          "battery level" with no value. %1$s is a localised level (a percentage
          or "unknown"); %2$s is a localised charging-state phrase below. -->
-    <string name="battery_desc">Controller battery %1$s, %2$s</string>
-    <string name="battery_desc_level_unknown">level unknown</string>
     <string name="battery_state_charging">charging</string>
     <string name="battery_state_low">low, not charging</string>
     <string name="battery_state_discharging">on battery</string>
@@ -275,13 +265,6 @@
     <!-- Discovered-satellite row: subtitle ("IP · UDP port") and status chip
          ("Found · <source>"). -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-
-    <!-- Connections list: how a discovered satellite was found. Shown in the
-         row subtitle after "Found · ". -->
-    <string name="discovery_source_broadcast">UDP broadcast</string>
-    <string name="discovery_source_mdns">mDNS</string>
-    <string name="discovery_source_both">mDNS + broadcast</string>
-    <string name="discovery_source_manual">Manual</string>
 
     <!-- DishNotification action labels. Short, imperative, sentence-case
          to match the modern (M3) button label convention. -->
@@ -959,7 +942,6 @@
 
     <string name="binding_card_not_bound">Not bound</string>
 
-    <string name="binding_action_configure">Edit binding</string>
 
     <string name="binding_activity_title">Edit binding</string>
     <string name="binding_activity_apply">Apply</string>
@@ -1186,4 +1168,8 @@
     <string name="conn_error_pairing_rate_limited_d">Too many pairing attempts. Try again in %1$s seconds.</string>
     <string name="overlay_back_again_to_leave">Press Back again to leave</string>
     <string name="settings_section_streaming">Streaming</string>
+    <!-- App library compact playtime formatting. -->
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

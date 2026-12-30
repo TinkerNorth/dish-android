@@ -8,7 +8,10 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.URLConnection
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import javax.net.ssl.HostnameVerifier
@@ -81,20 +84,33 @@ data class RequestOptions(
     val pinPolicy: PinPolicy = PinPolicy.Standard(unpinned),
 )
 
-// One budget the connect and the read draw from. remainingMs never reaches zero, because a zero
-// socket timeout means wait forever.
+// One budget for a whole exchange. The connection's own timeouts each bound one wait, every read of a slow
+// answer anew, and Android ignores one set after it has connected, so they never add up to a budget. What
+// is not over at the deadline is closed, whatever it is waiting for.
 internal class RequestDeadline(
-    private val totalMs: Int,
-    private val nowMs: () -> Long = { System.nanoTime() / NANOS_PER_MS },
-) {
-    private val startedMs = nowMs()
+    val totalMs: Int,
+    private val conn: HttpURLConnection,
+) : Runnable,
+    AutoCloseable {
+    private val over = CountDownLatch(1)
 
-    fun expired(): Boolean = nowMs() - startedMs >= totalMs
+    @Volatile
+    var passed = false
+        private set
 
-    fun remainingMs(): Int = (totalMs - (nowMs() - startedMs)).coerceIn(1L, totalMs.toLong()).toInt()
+    override fun run() {
+        if (!over.await(totalMs.toLong(), TimeUnit.MILLISECONDS)) hangUp()
+    }
+
+    fun hangUp() {
+        passed = true
+        conn.disconnect()
+    }
+
+    override fun close() = over.countDown()
 }
 
-private const val NANOS_PER_MS = 1_000_000L
+private fun watchOnAThread(deadline: RequestDeadline) = Thread(deadline, "dish-request-deadline").apply { isDaemon = true }.start()
 
 private const val DEFAULT_TIMEOUT_MS = 5_000
 
@@ -106,11 +122,15 @@ private const val DEFAULT_TIMEOUT_MS = 5_000
 // All methods BLOCK. Call from Dispatchers.IO.
 @Singleton
 class SatelliteHttpClient
-    @Inject
-    constructor(
+    internal constructor(
         private val pins: HostPinStore,
         private val log: CoreLogSink,
+        private val watch: (RequestDeadline) -> Unit,
+        private val dial: (URL) -> URLConnection,
     ) {
+        @Inject
+        constructor(pins: HostPinStore, log: CoreLogSink) : this(pins, log, ::watchOnAThread, URL::openConnection)
+
         constructor(pins: HostPinStore) : this(pins, NoOpCoreLogSink())
 
         @Volatile private var defaultClientFormFactor: String? = null
@@ -488,7 +508,7 @@ class SatelliteHttpClient
             var conn: HttpsURLConnection? = null
             var pooled = false
             val pinMismatch = PinMismatchRecorder()
-            val deadline = if (options.singleDeadline) RequestDeadline(options.timeoutMs) else null
+            var deadline: RequestDeadline? = null
             return try {
                 conn =
                     openConnection(
@@ -500,7 +520,7 @@ class SatelliteHttpClient
                         timeoutMs = options.timeoutMs,
                     )
                 conn.applyHeaders(deviceId, hmacProof, options.headers)
-                if (deadline != null) conn.holdToDeadline(deadline)
+                if (options.singleDeadline) deadline = RequestDeadline(options.timeoutMs, conn).also(watch)
                 if (body != null) conn.writeBody(body)
                 val status = conn.responseCode
                 val succeeded = status in SUCCESS_STATUSES
@@ -511,7 +531,7 @@ class SatelliteHttpClient
                 pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe
                 HttpReply(status, text, conn.getHeaderField(HEADER_ETAG))
             } catch (e: IOException) {
-                val timedOut = isTimeoutCause(e)
+                val timedOut = deadline?.passed == true || isTimeoutCause(e)
                 if (timedOut) {
                     log.error(TAG, "$method $path timed out: ${e.message}")
                 } else {
@@ -519,6 +539,7 @@ class SatelliteHttpClient
                 }
                 HttpReply(0, requestFailedBody(e.message), null, pinMismatch.mismatched, timedOut = timedOut)
             } finally {
+                deadline?.close()
                 if (!pooled) conn?.disconnect()
             }
         }
@@ -630,7 +651,7 @@ class SatelliteHttpClient
             timeoutMs: Int = READ_TIMEOUT_MS,
         ): HttpsURLConnection {
             val trust = TofuTrustManager(address, pins, pinPolicy, onMismatch, log)
-            return (url.openConnection() as HttpsURLConnection).apply {
+            return (dial(url) as HttpsURLConnection).apply {
                 sslSocketFactory = socketFactoryOver(trust)
                 hostnameVerifier = sessionVerifierOver(trust)
                 requestMethod = method
@@ -648,14 +669,6 @@ class SatelliteHttpClient
             if (deviceId != null) setRequestProperty(HEADER_DEVICE_ID, deviceId)
             if (hmacProof != null) setRequestProperty(HEADER_HMAC_PROOF, hmacProof)
             for ((k, v) in extraHeaders) setRequestProperty(k, v)
-        }
-
-        // Connects now, with the whole budget for it, then leaves the read only what is left.
-        private fun HttpsURLConnection.holdToDeadline(deadline: RequestDeadline) {
-            connectTimeout = deadline.remainingMs()
-            connect()
-            if (deadline.expired()) throw SocketTimeoutException("deadline spent connecting")
-            readTimeout = deadline.remainingMs()
         }
 
         private fun HttpsURLConnection.writeBody(body: String) {

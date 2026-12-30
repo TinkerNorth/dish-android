@@ -12,13 +12,10 @@
     <string name="action_scanning">Skeniranje…</string>
     <string name="action_add">Dodaj</string>
 
-    <!-- row_connection.xml + dinamičke oznake redova u ConnectionsActivity. -->
+    <!-- Radnje koje dijele dijalozi, donje ploče i radnje sesije. -->
     <string name="action_repair_short">Ponovo upari</string>
     <string name="action_cancel">Otkaži</string>
     <string name="action_close">Zatvori</string>
-    <string name="bt_row_pair_from_host">Upari sa hosta</string>
-    <string name="bt_row_acquiring">Preuzimanje…</string>
-    <string name="bt_row_waiting">Čekanje…</string>
 
     <!-- Dijalog potvrde za zaboravljanje Bluetooth hosta. -->
 
@@ -33,8 +30,6 @@
     <!-- Generička zamjena u baneru „server nedostupan" kad ime nije
          dostupno. -->
     <string name="satellite_fallback_name">satelit</string>
-
-    <!-- Kartica item_controller (item_controller.xml). -->
 
     <!-- Birač režima dodirne ploče. -->
     <string name="touchpad_mode_pad">Pad</string>
@@ -97,9 +92,6 @@
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">MOONLIGHT HOSTOVI</string>
     <string name="moonlight_pin_title">Upari s %1$s</string>
-    <string name="add_moonlight_error_host">Unesite adresu hosta</string>
-    <string name="add_moonlight_error_port">Iza dvotačke unesite port od 1 do 65535</string>
-    <string name="add_moonlight_error_ipv6">Koristite IPv4 adresu hosta (npr. 192.168.1.20) ili njegov naziv. IPv6 adresa ovdje ne radi.</string>
 
     <!-- Moonlight tok povezivanja. Uparivanje je zapamćeno povjerenje koje se
          provjerava tek kada pitamo, pa ovdje nema "na vezi" lampice; sesija
@@ -210,19 +202,12 @@
     <string name="battery_unknown_level">--</string>
 
     <!-- Dinamički opis baterije za čitače ekrana. -->
-    <string name="battery_desc">Baterija kontrolera %1$s, %2$s</string>
-    <string name="battery_desc_level_unknown">nepoznat nivo</string>
     <string name="battery_state_charging">puni se</string>
     <string name="battery_state_low">slaba, ne puni se</string>
     <string name="battery_state_discharging">na bateriji</string>
 
     <!-- Podnaslov pronađenog reda i čip statusa. -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-
-    <!-- Lista veza: kako je satelit otkriven. -->
-    <string name="discovery_source_broadcast">UDP emitovanje</string>
-    <string name="discovery_source_mdns">mDNS</string>
-    <string name="discovery_source_both">mDNS + emitovanje</string>
 
     <!-- Oznake akcija Dish obavještenja. -->
     <string name="action_open_settings">Podešavanja</string>
@@ -237,7 +222,6 @@
     <string name="notif_steam_ble_permission_body">Dish-u treba pristup Bluetooth-u da ga koristi kao kontroler. Dozvolite ga u Vezama.</string>
     <string name="notif_bt_scan_permission_title">Dozvoli Bluetooth skeniranje</string>
     <string name="notif_bt_scan_permission_body">Dodijelite dozvolu za uređaje u blizini da pronađete nove hostove. Upareni uređaji rade i bez nje.</string>
-    <string name="discovery_source_manual">Ručno</string>
     <string name="add_satellite_error_host">Unesite IP adresu ili naziv hosta</string>
     <string name="add_satellite_error_port">Unesite port od 1 do 65535</string>
     <string name="dialog_bt_device_title">Poveži se s uređajem</string>
@@ -514,7 +498,6 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Nije povezano</string>
-    <string name="binding_action_configure">Uredi povezivanje</string>
     <string name="binding_activity_title">Uredi povezivanje</string>
     <string name="binding_activity_apply">Primijeni</string>
     <string name="binding_apply_success_detail">%1$s je aktivan na %2$s.</string>
@@ -1060,4 +1043,7 @@
     <string name="conn_error_pairing_rate_limited_d">Previše pokušaja uparivanja. Pokušajte ponovo za %1$s sekundi.</string>
     <string name="overlay_back_again_to_leave">Pritisnite Nazad ponovo za izlaz</string>
     <string name="settings_section_streaming">Prijenos</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

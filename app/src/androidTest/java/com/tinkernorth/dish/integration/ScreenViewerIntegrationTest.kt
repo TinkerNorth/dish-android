@@ -257,7 +257,8 @@ class ScreenViewerIntegrationTest {
         val decodesOld = mutableListOf<Int>()
         val fast = HostPace(FASTEST_INTERVAL_US).also { host.pace = it }
         var next = 0
-        repeat(LARGE_FRAMES) {
+        repeat(LARGE_FRAMES) { sent ->
+            if (sent == FRAMES_AT_A_START) waitForTheFirstPicture(host, fast)
             waitUntilDue(host, fast)
             if (host.isKeyframeAsked) {
                 keyframesAsked++
@@ -268,6 +269,16 @@ class ScreenViewerIntegrationTest {
             if (!fast.isStarting && host.reports.any { it.isBehind }) decodesOld += host.newestFrame - host.reports.last().ackFrame
         }
         return decodesOld
+    }
+
+    // The viewer has room for the frames of a start, but not for every one the PC may add to them while
+    // a busy machine's decoder is still at its first picture.
+    private fun waitForTheFirstPicture(
+        host: FakeScreenHost,
+        pace: HostPace,
+    ) {
+        val hasStarted = eventually { host.listenFor(5).let { !pace.isStarting || host.isKeyframeAsked } }
+        assertTrue("the decoder never showed its first picture: ${viewer.status()}", hasStarted)
     }
 
     @Test

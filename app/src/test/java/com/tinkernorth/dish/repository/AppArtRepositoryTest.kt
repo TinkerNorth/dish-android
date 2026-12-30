@@ -19,7 +19,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import java.net.HttpURLConnection
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
@@ -93,7 +95,7 @@ class AppArtRepositoryTest {
                 val offline = engine.load("pc-1", "game-1", "cover", expectedEtag = null)
                 assertArrayEquals(fakePng, offline)
 
-                // Updated ETag replaces cached bytes.
+                // Updated ETag fetches the newer picture.
                 mem.clear()
                 transport.reply = AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePngV2, "\"v2\"")
                 val refreshed = engine.load("pc-1", "game-1", "cover", expectedEtag = "\"v2\"")
@@ -103,6 +105,39 @@ class AppArtRepositoryTest {
                 engine.evictHost("pc-1")
                 transport.reply = AppArtFetchResult(0, ByteArray(0), null)
                 assertNull(engine.load("pc-1", "game-1", "cover", expectedEtag = null))
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun `a newer picture replaces the one on disk with its ETag and leaves nothing beside them`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("dish-art-replace").toFile()
+            try {
+                assumeTrue("this JVM cannot rename over a file", renamesOverAFile(dir))
+                val transport = FakeArtTransport(AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePng, "\"v1\""))
+                val mem = LinkedHashMap<String, ByteArray>()
+                val engine =
+                    AppArtCacheEngine(
+                        cacheDir = dir,
+                        transport = transport,
+                        decoder = FakeArtDecoder(validateHeader = true),
+                        ioDispatcher = Dispatchers.IO,
+                        memoryCache = MapAppArtMemoryCache(mem),
+                    )
+                engine.load("pc-1", "game-1", "cover", expectedEtag = "\"v1\"")
+                transport.reply = AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePngV2, "\"v2\"")
+                engine.load("pc-1", "game-1", "cover", expectedEtag = "\"v2\"")
+
+                mem.clear()
+                transport.reply = AppArtFetchResult(0, ByteArray(0), null)
+                val fromDisk = engine.load("pc-1", "game-1", "cover", expectedEtag = "\"v2\"")
+
+                assertArrayEquals(fakePngV2, fromDisk)
+                assertEquals("the ETag on disk matched, so the PC was not asked again", 2, transport.calls.get())
+                val kept = dir.listFiles().orEmpty().map(File::extension)
+                assertEquals(listOf("etag", "img"), kept.sorted())
             } finally {
                 dir.deleteRecursively()
             }
