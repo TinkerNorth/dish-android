@@ -38,8 +38,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
-// rootView must include @layout/overlay_low_power_chip; the host binds it for the pre-dim countdown
-// and the streaming pill. The dim itself is LowPowerDim's, which reads [lowPower].
+// rootView must include @layout/overlay_low_power_chip. LowPowerDim paints it from [lowPowerChrome]; the
+// host only anchors Dish's notices above its countdown.
 class GamepadActivityHost(
     private val activity: AppCompatActivity,
     private val rootView: View,
@@ -76,7 +76,6 @@ class GamepadActivityHost(
     private var pictureTargetHdr10: Boolean = false
     private var dims = false
 
-    val lowPower: StateFlow<LowPowerManager.State> get() = lowPowerManager.state
     val lowPowerChrome: StateFlow<LowPowerManager.ChromeState> get() = lowPowerManager.chrome
 
     /** Enables or disables steady sustained clocks; only full-screen play surfaces opt in (D-82). */

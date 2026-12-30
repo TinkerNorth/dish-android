@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Streaming pill + pre-dim countdown chip. View IDs preserved for
-     LowPowerManager. The pill says what going home does; while a Direct pad
+<!-- Streaming pill + pre-dim countdown chip, which LowPowerDim shows and
+     hides. The pill says what going home does; while a Direct pad
      plays its second row offers the two ways to leave it playing, each a
      button of its own, so the words between them pass touches through to the
      screen below. -->

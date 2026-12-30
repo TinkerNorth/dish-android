@@ -28,7 +28,7 @@ fun formatAppSourceLabel(source: String?): String? {
 fun formatInstallSizeBytes(
     context: Context,
     bytes: Long,
-): String = if (bytes <= 0L) "" else Formatter.formatShortFileSize(context, bytes).orEmpty()
+): String = if (bytes <= 0L) "" else Formatter.formatShortFileSize(context, bytes)
 
 fun formatPlaytimeCompact(
     context: Context,

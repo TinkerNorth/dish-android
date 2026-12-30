@@ -7,8 +7,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 // Process-wide mirror of the foreground overlay's LowPowerManager ACTIVE state. LowPowerManager is
-// per-window (it owns that window's brightness), so singletons that must pause while the screen is
-// dimmed observe this instead.
+// per-window, so singletons that must pause while the screen is dimmed observe this instead.
 @Singleton
 class LowPowerSignal
     @Inject
