@@ -110,17 +110,6 @@ class AppArtRepositoryTest {
             }
         }
 
-    // AtomicFile swaps a file in by renaming it over the old one. Android always can; a JVM that cannot
-    // has nothing to show here.
-    private fun renamesOverAFile(dir: File): Boolean {
-        val newer = File(dir, "probe.new").apply { writeText("new") }
-        val older = File(dir, "probe").apply { writeText("old") }
-        val swapped = newer.renameTo(older) && older.readText() == "new"
-        newer.delete()
-        older.delete()
-        return swapped
-    }
-
     @Test
     fun `a newer picture replaces the one on disk with its ETag and leaves nothing beside them`() =
         runBlocking {

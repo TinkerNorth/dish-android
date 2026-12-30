@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -107,6 +108,7 @@ class AppArtCacheEngineTest {
             assertEquals(2, transport.fetchCount)
 
             // Subsequent load sees updated v2 bytes from disk/RAM.
+            assumeTrue("this JVM cannot rename over a file", renamesOverAFile(tempFolder.root))
             memory.clear()
             val refreshed = engine.load("moonlight:host-1", "100", ScreenRoute.ART_VARIANT_HERO)
             assertEquals(pngBytes("v2").decodeToString(), refreshed)
