@@ -6,12 +6,17 @@ package com.tinkernorth.dish.integration
 import android.app.Activity
 import android.app.UiAutomation
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.SystemClock
+import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,13 +49,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * The on-screen pad's arranger (#225), end to end on a device: a finger in the arranger moves and
  * hides a control and the pad then plays that way, the arranger's tools stay buttons and a drag
  * stays kept when its window changes shape, the arranger and the pad keep the whole screen through
- * a menu or a dialog, the pad's own menu hides its title bar and Settings brings it back, and
- * Settings opens the arranger on the style the pad last played as.
+ * a menu or a dialog, both turn with the phone, the pad's own menu hides its title bar and Settings
+ * brings it back, and Settings opens the arranger on the style the pad last played as.
  */
 @RunWith(AndroidJUnit4::class)
 class PadArrangeIntegrationTest {
@@ -63,13 +69,12 @@ class PadArrangeIntegrationTest {
     private lateinit var titleBar: PadTitleBarStore
     private var satellite: FakeSatellite? = null
     private lateinit var connectionId: String
-    private var landscapeRotation = UiAutomation.ROTATION_FREEZE_90
-    private var portraitRotation = UiAutomation.ROTATION_FREEZE_0
 
     // The stores are the app's own singletons, reached through the pad's injected fields: the
     // suite runs production wiring and has no test component to ask.
     @Before
     fun setUp() {
+        setRotation(UiAutomation.ROTATION_FREEZE_0)
         AppSingletons.grab()
         val liveSatellite = FakeSatellite()
         satellite = liveSatellite
@@ -93,9 +98,6 @@ class PadArrangeIntegrationTest {
             arrangements = scenario.read { it.padArrangements }
             titleBar = scenario.read { it.padTitleBar }
         }
-        ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
-            detectDisplayRotations(scenario)
-        }
         putEverythingBack()
     }
 
@@ -107,7 +109,8 @@ class PadArrangeIntegrationTest {
             AppSingletons.resetConnections()
             satellite?.close()
             satellite = null
-            unfreezeRotation()
+            shell("wm size reset")
+            setRotation(UiAutomation.ROTATION_UNFREEZE)
         }
     }
 
@@ -133,7 +136,7 @@ class PadArrangeIntegrationTest {
             }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            ensureActivityOrientation(scenario, landscapeRotation, ::readLandscapeLayout)
+            awaitShape(scenario, landscapeDisplay(), ::readLandscapeLayout)
             val placed =
                 await {
                     orientedLayout(scenario, ::readLandscapeLayout)?.leftStick.let {
@@ -159,7 +162,7 @@ class PadArrangeIntegrationTest {
         }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            ensureActivityOrientation(scenario, landscapeRotation, ::readLandscapeLayout)
+            awaitShape(scenario, landscapeDisplay(), ::readLandscapeLayout)
             assertTrue(
                 "the pad should leave the d-pad off",
                 await { orientedLayout(scenario, ::readLandscapeLayout)?.shows(PadControl.DPAD) == false },
@@ -172,25 +175,21 @@ class PadArrangeIntegrationTest {
     // under it, so its tools must still be buttons once its window has grown.
     @Test
     fun theArrangersToolsAreButtonsOnceItsWindowHasGrown() {
-        try {
-            shell("wm size $NARROW_DISPLAY")
-            ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
-                settledLayout(scenario)
-                val narrowWidth = scenario.read { pad(it).width }
-                assertTrue("the arranger's menu should form", await { scenario.readNow { arrangerToolbar(it).menu.size() > 0 } })
+        shell("wm size $NARROW_DISPLAY")
+        ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
+            settledLayout(scenario, NARROW_DISPLAY)
+            val narrowWidth = scenario.read { pad(it).width }
+            assertTrue("the arranger's menu should form", await { scenario.readNow { arrangerToolbar(it).menu.size() > 0 } })
 
-                shell("wm size reset")
-                assertTrue("the arranger should grow with the display", await { scenario.read { pad(it).width > narrowWidth } })
-                val dpad = settledLayout(scenario).dpadRect
-                tap(scenario, dpad.centerX, dpad.centerY)
+            shell("wm size ${landscapeDisplay()}")
+            assertTrue("the arranger should grow with the display", await { scenario.read { pad(it).width > narrowWidth } })
+            val dpad = settledLayout(scenario).dpadRect
+            tap(scenario, dpad.centerX, dpad.centerY)
 
-                val allButtons = await { scenario.readNow(::toolsShownAsButtons).size == TOOLS.size }
-                val buttons = scenario.readNow(::toolsShownAsButtons)
-                val says = arrangerSubtitle()
-                assertTrue("picking the d-pad should make every tool a button, not only $buttons; the arranger says \"$says\"", allButtons)
-            }
-        } finally {
-            shell("wm size reset")
+            val allButtons = await { scenario.readNow(::toolsShownAsButtons).size == TOOLS.size }
+            val buttons = scenario.readNow(::toolsShownAsButtons)
+            val says = arrangerSubtitle()
+            assertTrue("picking the d-pad should make every tool a button, not only $buttons; the arranger says \"$says\"", allButtons)
         }
     }
 
@@ -198,22 +197,18 @@ class PadArrangeIntegrationTest {
     // stays where the finger had taken it, as if the finger had lifted there.
     @Test
     fun aDragCutShortByTheWindowChangingShapeIsKept() {
-        try {
-            ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
-                val stick = settledLayout(scenario).leftStick
-                val origin = scenario.read { onScreen(pad(it)) }
-                val x = origin.left + stick.cx
-                val y = origin.top + stick.cy
-                val downAt = SystemClock.uptimeMillis()
-                send(MotionEvent.ACTION_DOWN, downAt, x, y)
-                repeat(RESTING_SAMPLES) { send(MotionEvent.ACTION_MOVE, downAt, x + TRAVEL_PX, y) }
+        ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
+            val stick = settledLayout(scenario).leftStick
+            val origin = scenario.read { onScreen(pad(it)) }
+            val x = origin.left + stick.cx
+            val y = origin.top + stick.cy
+            val downAt = SystemClock.uptimeMillis()
+            send(MotionEvent.ACTION_DOWN, downAt, x, y)
+            repeat(RESTING_SAMPLES) { send(MotionEvent.ACTION_MOVE, downAt, x + TRAVEL_PX, y) }
 
-                shell("wm size $NARROW_DISPLAY")
+            shell("wm size $NARROW_DISPLAY")
 
-                assertTrue("the move should be kept though the finger never lifted", await { keptCentreOf(PadControl.LEFT_STICK) })
-            }
-        } finally {
-            shell("wm size reset")
+            assertTrue("the move should be kept though the finger never lifted", await { keptCentreOf(PadControl.LEFT_STICK) })
         }
     }
 
@@ -273,7 +268,7 @@ class PadArrangeIntegrationTest {
             }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            ensureActivityOrientation(scenario, portraitRotation, ::readUprightLayout)
+            awaitShape(scenario, uprightDisplay(), ::readUprightLayout)
             val placed =
                 await {
                     orientedLayout(scenario, ::readUprightLayout)?.leftStick.let {
@@ -287,6 +282,14 @@ class PadArrangeIntegrationTest {
             val placed = settledLayout(scenario).leftStick
             assertEquals("landscape pad should keep its untouched layout", untouchedLandscape, placed)
         }
+    }
+
+    // The other tests shape the display without turning it, so what has these two screens turn with
+    // the phone is checked on its own.
+    @Test
+    fun thePadAndItsArrangerTurnWithThePhone() {
+        ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use(::assertTurnsWithThePhone)
+        ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use(::assertTurnsWithThePhone)
     }
 
     @Test
@@ -380,6 +383,11 @@ class PadArrangeIntegrationTest {
 
     private fun hasFocus(activity: Activity): Boolean = activity.window.decorView.hasWindowFocus()
 
+    private fun <A : Activity> assertTurnsWithThePhone(scenario: ActivityScenario<A>) {
+        val asked = scenario.read { it.requestedOrientation }
+        assertEquals("the screen should turn as the person has the phone turn", ActivityInfo.SCREEN_ORIENTATION_FULL_USER, asked)
+    }
+
     private fun keptCentreOf(
         control: PadControl,
         orientation: PadOrientation = PadOrientation.LANDSCAPE,
@@ -389,41 +397,22 @@ class PadArrangeIntegrationTest {
             .placementOf(control)
             .centre != null
 
-    private fun detectDisplayRotations(scenario: ActivityScenario<PadArrangeActivity>) {
-        applyDisplayRotation(scenario, UiAutomation.ROTATION_FREEZE_90)
-        val settled90 =
-            await(ROTATION_PROBE_TIMEOUT_MS) {
-                scenario.read { hasFocus(it) && readLandscapeLayout(it) != null }
-            }
-        if (settled90) {
-            landscapeRotation = UiAutomation.ROTATION_FREEZE_90
-            portraitRotation = UiAutomation.ROTATION_FREEZE_0
-            return
-        }
-        applyDisplayRotation(scenario, UiAutomation.ROTATION_FREEZE_0)
-        val settled0 =
-            await(ROTATION_PROBE_TIMEOUT_MS) {
-                scenario.read { hasFocus(it) && readLandscapeLayout(it) != null }
-            }
-        assertTrue("device should reach landscape orientation", settled0)
-        landscapeRotation = UiAutomation.ROTATION_FREEZE_0
-        portraitRotation = UiAutomation.ROTATION_FREEZE_90
+    // The tests shape the display by its size and never turn it. Between two screens the home app
+    // takes a turned display back to its natural rotation, and since Android 9 the navigation bar
+    // then locks it there, however late it gets to it: a pad the test had turned by then turned
+    // back. At the natural rotation the same lock changes nothing.
+    private fun landscapeDisplay(): String = panelSides().let { (short, long) -> "${long}x$short" }
+
+    private fun uprightDisplay(): String = panelSides().let { (short, long) -> "${short}x$long" }
+
+    private fun panelSides(): List<Int> {
+        val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        return listOf(display.mode.physicalWidth, display.mode.physicalHeight).sorted()
     }
 
-    private fun <A : Activity> applyDisplayRotation(
-        scenario: ActivityScenario<A>,
-        rotation: Int,
-    ) {
-        // Pixel Launcher locks the display to portrait between launches. A new activity can still
-        // report its previous orientation until the launcher hands it the window.
-        assertTrue("the pad should have focus before rotation", await(QUIET_TIMEOUT_MS) { scenario.read(::hasFocus) })
+    private fun setRotation(rotation: Int) {
         val applied = instrumentation.uiAutomation.setRotation(rotation)
         assertTrue("uiAutomation should apply rotation $rotation", applied)
-    }
-
-    private fun unfreezeRotation() {
-        val unfrozen = instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
-        assertTrue("uiAutomation should unfreeze rotation", unfrozen)
     }
 
     private fun <A : Activity> laidOutNow(scenario: ActivityScenario<A>): GamepadLayout? {
@@ -432,11 +421,14 @@ class PadArrangeIntegrationTest {
         return seen.get()
     }
 
-    // The pad as it rests once the screen has turned to landscape: the same layout twice running.
-    private fun <A : Activity> settledLayout(scenario: ActivityScenario<A>): GamepadLayout =
+    // The pad as it rests once the screen has taken a landscape shape: the same layout twice running.
+    private fun <A : Activity> settledLayout(
+        scenario: ActivityScenario<A>,
+        display: String = landscapeDisplay(),
+    ): GamepadLayout =
         settledOrientedLayout(
             scenario = scenario,
-            rotation = landscapeRotation,
+            display = display,
             message = "the pad should lay itself out in landscape",
             reader = ::readLandscapeLayout,
         )
@@ -444,18 +436,18 @@ class PadArrangeIntegrationTest {
     private fun <A : Activity> settledUprightLayout(scenario: ActivityScenario<A>): GamepadLayout =
         settledOrientedLayout(
             scenario = scenario,
-            rotation = portraitRotation,
+            display = uprightDisplay(),
             message = "the pad should lay itself out in upright",
             reader = ::readUprightLayout,
         )
 
     private fun <A : Activity> settledOrientedLayout(
         scenario: ActivityScenario<A>,
-        rotation: Int,
+        display: String,
         message: String,
         reader: (Activity) -> GamepadLayout?,
     ): GamepadLayout {
-        ensureActivityOrientation(scenario, rotation, reader)
+        awaitShape(scenario, display, reader)
         var last: GamepadLayout? = null
         val settled =
             await {
@@ -469,17 +461,23 @@ class PadArrangeIntegrationTest {
         return checkNotNull(last)
     }
 
-    private fun <A : Activity> ensureActivityOrientation(
+    private fun <A : Activity> awaitShape(
         scenario: ActivityScenario<A>,
-        rotation: Int,
+        display: String,
         reader: (Activity) -> GamepadLayout?,
     ) {
-        applyDisplayRotation(scenario, rotation)
-        val reached =
-            await(QUIET_TIMEOUT_MS) {
-                scenario.read { hasFocus(it) && reader(it) != null }
-            }
-        assertTrue("the focused pad should match display rotation $rotation", reached)
+        shell("wm size $display")
+        // Android gives a change of screens that is stuck 5 s of its own before it lets it go on, so
+        // a limit of 5 s here would end just before the focus comes.
+        val reached = await { scenario.read { hasFocus(it) && reader(it) != null } }
+        val standing = scenario.read(::standing)
+        assertTrue("the pad should have the focus and the whole of a $display display; $standing", reached)
+    }
+
+    private fun standing(activity: Activity): String {
+        val view = pad(activity)
+        val whole = hasTheWholeScreen(activity)
+        return "it is ${view.width}x${view.height}, has the focus: ${hasFocus(activity)}, has the whole screen: $whole"
     }
 
     private fun <A : Activity> orientedLayout(
@@ -494,13 +492,26 @@ class PadArrangeIntegrationTest {
     private fun readLandscapeLayout(activity: Activity): GamepadLayout? {
         val view = pad(activity)
         val isLandscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        return if (isLandscape && view.width > view.height) view.laidOut else null
+        return if (isLandscape && view.width > view.height && hasTheWholeScreen(activity)) view.laidOut else null
     }
 
     private fun readUprightLayout(activity: Activity): GamepadLayout? {
         val view = pad(activity)
         val isPortrait = activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        return if (isPortrait && view.height > view.width) view.laidOut else null
+        return if (isPortrait && view.height > view.width && hasTheWholeScreen(activity)) view.laidOut else null
+    }
+
+    // Android takes the system bars away some time after a screen has asked. Until then the screen
+    // keeps their room free and the pad is smaller: it has the whole screen once the toolbar and
+    // the pad under it reach from edge to edge, but for a cutout.
+    private fun hasTheWholeScreen(activity: Activity): Boolean {
+        val held = activity.findViewById<View>(R.id.overlayContentFrame).parent as View
+        val insets = held.rootWindowInsets ?: return false
+        val cutout = WindowInsetsCompat.toWindowInsetsCompat(insets, held).getInsets(WindowInsetsCompat.Type.displayCutout())
+        val side = max(cutout.left, cutout.right)
+        val edges = onScreen(activity.window.decorView)
+        val whole = Rect(edges.left + side, edges.top + cutout.top, edges.right - side, edges.bottom - cutout.bottom)
+        return onScreen(held) == whole
     }
 
     private fun near(
@@ -575,8 +586,8 @@ class PadArrangeIntegrationTest {
         const val DRAG_STEPS = 10
         const val RESTING_SAMPLES = 2
 
-        // A display this size is under 500 dp wide in landscape, where a toolbar keeps fewer slots.
-        const val NARROW_DISPLAY = "600x1250"
+        // A display this size is under 500 dp wide, where a toolbar keeps fewer slots.
+        const val NARROW_DISPLAY = "1250x600"
         val TOOLS = listOf(R.id.action_smaller, R.id.action_larger, R.id.action_toggle_hidden)
         const val STEP_MS = 16L
         const val SETTLE_MS = 200L
@@ -585,6 +596,5 @@ class PadArrangeIntegrationTest {
         // a test gives it to.
         const val QUIET_MS = 500L
         const val QUIET_TIMEOUT_MS = 5_000L
-        const val ROTATION_PROBE_TIMEOUT_MS = 4_000L
     }
 }
