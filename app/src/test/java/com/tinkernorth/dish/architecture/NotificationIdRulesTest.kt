@@ -47,6 +47,21 @@ class NotificationIdRulesTest {
         assertEquals(emptySet<String>(), elsewhere.keys)
     }
 
+    // Android has one notification for two services under one id.
+    @Test
+    fun `an id is one service's alone`() {
+        assertTrue("the scan found the services ${services.keys}", services.size > 1)
+        assertEquals(emptyList<String>(), sharedBetween(services.values, names))
+    }
+
+    @Test
+    fun `an id two services use is caught, whether named in the call or handed to it`() {
+        val named = "ServiceCompat.startForeground(this, SOUND_ID, built(), type)\n"
+        val handed = "fun declare(id: Int) = startForeground(id, built())\nval primary = if (sound) SOUND_ID else OTHER_ID\n"
+
+        assertEquals(listOf("SOUND_ID"), sharedBetween(listOf(named, handed), setOf("SOUND_ID", "OTHER_ID")))
+    }
+
     @Test
     fun `a notification left up is caught`() {
         val source = "nm.notify(SOUND_ID, built())\nnm.cancel(OTHER_ID)\n"
@@ -148,6 +163,15 @@ private fun leftUpIn(
     val posted = callsIn(source, setOf("notify")).flatMap(Call::words)
     val takenDown = callsIn(source, setOf("cancel")).flatMap(Call::words)
     return names.intersect(posted.toSet()) - takenDown.toSet()
+}
+
+// A service that is handed an id names it elsewhere in its file, so any mention counts.
+private fun sharedBetween(
+    services: Collection<String>,
+    names: Set<String>,
+): List<String> {
+    val mentioned = services.map { source -> tokenizeKotlin(source).map(Tok::text).toSet() }
+    return names.filter { name -> mentioned.count { name in it } > 1 }
 }
 
 // Dish has a notify() of its own, for what it says on its screens.
