@@ -15,8 +15,8 @@ import org.junit.Test
 import java.io.File
 
 // What a backup carries to another phone. Some files describe this phone alone: the satellite keys,
-// what Android here has been asked about notifications, which a restore would claim was asked on the
-// new phone too, and the ids a PC knows this phone by.
+// what Android here has been asked about notifications and the local network, which a restore would
+// claim was asked on the new phone too, and the ids a PC knows this phone by.
 class BackupRulesTest {
     private val xmlDir: File =
         generateSequence(File(checkNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }
@@ -165,7 +165,14 @@ class BackupRulesTest {
             )
 
         // What is true of this phone alone.
-        val STAYS = setOf(CONNECTION_STORE_FILE, NOTIFICATION_ASKS_FILE, SATELLITE_IDENTITY_FILE, MOONLIGHT_IDENTITY_FILE)
+        val STAYS =
+            setOf(
+                CONNECTION_STORE_FILE,
+                NOTIFICATION_ASKS_FILE,
+                LOCAL_NETWORK_ASKS_FILE,
+                SATELLITE_IDENTITY_FILE,
+                MOONLIGHT_IDENTITY_FILE,
+            )
     }
 }
 

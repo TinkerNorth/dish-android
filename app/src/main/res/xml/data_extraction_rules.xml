@@ -9,7 +9,8 @@
     NotificationAskStore's file says what Android on this phone was asked about
     notifications. Restored onto another phone it would claim Android there had
     been asked, and Dish would send a person to Android's settings instead of
-    showing its prompt.
+    showing its prompt. What Android was asked about the local network
+    (ForegroundDiscoveryCoordinator) has a file of its own for the same reason.
 
     SatelliteDeviceIdentity and MoonlightDeviceIdentity each keep the id this
     install goes by with a PC. Restored onto another phone, the two phones would
@@ -19,12 +20,14 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="connection_store.xml" />
         <exclude domain="sharedpref" path="notification_asks.xml" />
+        <exclude domain="sharedpref" path="local_network_asks.xml" />
         <exclude domain="sharedpref" path="satellite.xml" />
         <exclude domain="sharedpref" path="moonlight.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="connection_store.xml" />
         <exclude domain="sharedpref" path="notification_asks.xml" />
+        <exclude domain="sharedpref" path="local_network_asks.xml" />
         <exclude domain="sharedpref" path="satellite.xml" />
         <exclude domain="sharedpref" path="moonlight.xml" />
     </device-transfer>

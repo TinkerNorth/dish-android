@@ -81,7 +81,9 @@ lockstep, and do not share a version number.
 - **A phone set up from another phone's backup is a phone of its own.** It
   used to arrive with the first phone's identity, so a PC took the two for
   one device and pairing either ended the other's pairing. The new phone
-  pairs once, and both stay paired.
+  pairs once, and both stay paired. On Android 17 it also gets Android's
+  local network prompt, where Dish could send you to Android's settings
+  over an answer you gave on the first phone.
 - **Add a binding stays beside DISH** as soon as Home has equipment or
   bindings. When the label needs more room, use the plus button. In a
   narrow split screen, the update notice moves into the list so each

@@ -47,10 +47,33 @@ internal interface LocalNetworkProbe {
     fun setDenied(denied: Boolean) = Unit
 }
 
-private class AndroidLocalNetworkProbe(
+// What Android on this phone was asked about the local network, in a file of its own, which every backup
+// leaves out (backup_rules.xml, data_extraction_rules.xml): restored onto another phone it would say
+// Android there had been asked.
+internal class AndroidLocalNetworkProbe(
     private val context: Context,
-    private val prefs: SharedPreferences,
+    shared: SharedPreferences,
 ) : LocalNetworkProbe {
+    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        takeAnswersFrom(shared)
+    }
+
+    // The answers used to be in the file the stores share, which backups carry. An update finds this
+    // phone's there. A fresh install finds what a backup brought, and Android has asked it nothing.
+    private fun takeAnswersFrom(shared: SharedPreferences) {
+        val answered = listOf(KEY_REQUESTED, KEY_DENIED).filter(shared::contains)
+        if (answered.isEmpty()) return
+        if (cameByUpdate()) prefs.edit { answered.forEach { putBoolean(it, shared.getBoolean(it, false)) } }
+        shared.edit { answered.forEach { remove(it) } }
+    }
+
+    private fun cameByUpdate(): Boolean {
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        return installed.lastUpdateTime > installed.firstInstallTime
+    }
+
     override fun isGranted(): Boolean = isGranted(context)
 
     override fun wasRequested(): Boolean = prefs.getBoolean(KEY_REQUESTED, false)
@@ -66,6 +89,7 @@ private class AndroidLocalNetworkProbe(
     }
 
     private companion object {
+        const val PREFS_NAME = "local_network_asks"
         const val KEY_REQUESTED = "local_network_permission_requested"
         const val KEY_DENIED = "local_network_permission_denied"
     }
@@ -127,7 +151,7 @@ class ForegroundDiscoveryCoordinator
         @Inject
         constructor(
             @ApplicationContext context: Context,
-            @UserPrefs prefs: SharedPreferences,
+            @UserPrefs shared: SharedPreferences,
             scope: CoroutineScope,
             satellite: SatelliteConnectionManager,
             moonlight: MoonlightConnectionManager,
@@ -140,7 +164,7 @@ class ForegroundDiscoveryCoordinator
             moonlight = moonlight,
             play = play,
             lowPowerSignal = lowPowerSignal,
-            localNetworkProbe = AndroidLocalNetworkProbe(context, prefs),
+            localNetworkProbe = AndroidLocalNetworkProbe(context, shared),
             tvFormFactor = tvFormFactor,
         )
 
