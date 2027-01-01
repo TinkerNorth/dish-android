@@ -188,40 +188,6 @@ fun dishGridColumnsFor(
     return raw.coerceIn(1, maxColumns.coerceAtLeast(1))
 }
 
-/**
- * Deterministic non-scrolling vertical chrome height for the D-080 Law 2 `<= 28%` budget check.
- * In `CompactHeight`, `DishUpdateChip` folds into the scrolling top header row (`0 dp` pinned),
- * phone landscape (`width >= 600 dp`) uses a side `NavigationRail` (`0 dp` vertical), and
- * `CompactWidth × CompactHeight` uses the `56 dp` compact bottom bar.
- */
-fun dishNonScrollingVerticalChromeHeight(
-    metrics: DishWindowMetrics,
-    sessionBarVisible: Boolean,
-    updateChipVisible: Boolean,
-): Dp {
-    val navBarHeight =
-        when (metrics.navChromeKind) {
-            DishNavChromeKind.NAVIGATION_RAIL -> 0.dp
-            DishNavChromeKind.COMPACT_BOTTOM_BAR -> COMPACT_BOTTOM_BAR_HEIGHT
-            DishNavChromeKind.BOTTOM_BAR -> STANDARD_BOTTOM_BAR_HEIGHT
-        }
-    val sessionHeight =
-        if (!sessionBarVisible) {
-            0.dp
-        } else if (metrics.isCompactHeight) {
-            COMPACT_SESSION_BAR_HEIGHT + COMPACT_DOCK_VERTICAL_PADDING
-        } else {
-            REGULAR_SESSION_BAR_HEIGHT + REGULAR_DOCK_VERTICAL_PADDING
-        }
-    val pinnedUpdateHeight =
-        if (updateChipVisible && !metrics.isCompactHeight) {
-            REGULAR_UPDATE_CHIP_HEIGHT
-        } else {
-            0.dp
-        }
-    return navBarHeight + sessionHeight + pinnedUpdateHeight
-}
-
 @Composable
 fun currentDishWindowMetrics(
     fallbackWidth: Dp,
@@ -350,9 +316,3 @@ val SHEET_DRAG_HANDLE_HEIGHT: Dp = 48.dp
 
 val COMPACT_BOTTOM_BAR_HEIGHT: Dp = 56.dp
 val STANDARD_BOTTOM_BAR_HEIGHT: Dp = 80.dp
-val COMPACT_SESSION_BAR_HEIGHT: Dp = 44.dp
-val COMPACT_DOCK_VERTICAL_PADDING: Dp = 4.dp
-val REGULAR_SESSION_BAR_HEIGHT: Dp = 72.dp
-val REGULAR_DOCK_VERTICAL_PADDING: Dp = 16.dp
-val REGULAR_UPDATE_CHIP_HEIGHT: Dp = 64.dp
-const val COMPACT_HEIGHT_CHROME_BUDGET_RATIO: Float = 0.28f

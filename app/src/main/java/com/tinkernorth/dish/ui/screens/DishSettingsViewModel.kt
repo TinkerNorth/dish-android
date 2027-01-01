@@ -33,7 +33,6 @@ import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
-import com.tinkernorth.dish.source.store.NotificationAskStore
 import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
@@ -123,7 +122,6 @@ class SettingsPlatformServices
     @Inject
     constructor(
         val notificationAccess: NotificationAccessSource,
-        val notificationAsks: NotificationAskStore,
         val updateNotices: UpdateNotices,
         val controllerDbUpdater: ControllerDbUpdater,
         val capabilityComposer: CapabilityComposer,

@@ -54,6 +54,13 @@ class PhysicalReachabilityTest {
         return conn
     }
 
+    private fun satelliteSinkFor(
+        slotId: String,
+        bindings: Map<String, String>,
+        summariesById: Map<String, ConnectionSummary>,
+        connections: Map<String, SatelliteConnection>,
+    ): SatelliteConnection? = telemetrySinkFor(slotId, bindings, summariesById, connections) as? SatelliteConnection
+
     @Test
     fun `satelliteSinkFor returns the connection for a bound, connected, registered slot`() {
         val conn = connection(MutableStateFlow(mapOf("9" to slot(registered = true))))

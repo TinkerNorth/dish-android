@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -28,35 +27,6 @@ import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-
-/**
- * Legacy-compatible entry point rendering the full D-103 10-knob Stream Settings panel directly
- * over a concrete [StreamQuickSettings].
- */
-@Composable
-fun StreamQuickSettingsPanel(
-    settings: StreamQuickSettings,
-    onChange: (StreamQuickSettings) -> Unit,
-    onReset: () -> Unit,
-    modifier: Modifier = Modifier,
-    autoDisplaySummary: String = "",
-) {
-    val ui =
-        remember(settings, autoDisplaySummary) {
-            StreamSettingsEditorUi(
-                effective = settings,
-                autoDisplaySummary = autoDisplaySummary,
-                showResetAll = !settings.isAllAuto,
-            )
-        }
-    StreamSettingsEditorPanel(
-        ui = ui,
-        onEffectiveChange = onChange,
-        onOverrideChange = null,
-        onResetAll = onReset,
-        modifier = modifier,
-    )
-}
 
 /**
  * Full 10-knob D-103 Stream Settings editor supporting Tier 1 Global defaults, Tier 2 Per-PC

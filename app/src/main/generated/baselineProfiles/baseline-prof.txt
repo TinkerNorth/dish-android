@@ -27933,12 +27933,7 @@ Lcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_BindsModule_Binds_La
 HSPLcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_BindsModule_Binds_LazyMapKey;-><clinit>()V
 Lcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_KeyModule_Provide_LazyMapKey;
 HSPLcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_KeyModule_Provide_LazyMapKey;-><clinit>()V
-Lcom/tinkernorth/dish/ui/donate/HiltWrapper_TipJarEntryPoint;
-PLcom/tinkernorth/dish/ui/donate/SupporterStatus;-><clinit>()V
-PLcom/tinkernorth/dish/ui/donate/SupporterStatus;-><init>()V
-Lcom/tinkernorth/dish/ui/donate/TipJarEntryPoint;
 PLcom/tinkernorth/dish/ui/donate/TipOffer$Ask;-><clinit>()V
-PLcom/tinkernorth/dish/ui/donate/TipOffer$Ask;-><init>(ILcom/tinkernorth/dish/ui/donate/SupporterCheck;)V
 PLcom/tinkernorth/dish/ui/donate/TipOffer$Ask;->getSettingsBody()I
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentGeometry;-><init>(Z)V
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentGeometry;->getClipPath()Landroidx/compose/ui/graphics/Path;
@@ -27954,7 +27949,6 @@ PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentGeometry;->getVisualMinHeightPx()F
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentGeometry;->hasVisibleSegments()Z
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentGeometry;->update(Lcom/tinkernorth/dish/ui/kit/AdaptiveSegmentPlan;IFI)V
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentMeasurePolicy;-><init>(Lcom/tinkernorth/dish/ui/kit/AdaptiveSegmentGeometry;)V
-PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentMeasurePolicy;->buildPlan-L1NQ6kE(Landroidx/compose/ui/layout/MeasureScope;[Landroidx/compose/ui/layout/Placeable;JZI)Lcom/tinkernorth/dish/ui/kit/AdaptiveSegmentPlan;
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentMeasurePolicy;->measure-3p2s80s(Landroidx/compose/ui/layout/MeasureScope;Ljava/util/List;J)Landroidx/compose/ui/layout/MeasureResult;
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentMeasurePolicy;->measureChildren-_EkL_-Y(Ljava/util/List;JZI)[Landroidx/compose/ui/layout/Placeable;
 PLcom/tinkernorth/dish/ui/kit/AdaptiveSegmentMeasurePolicy;->measure_3p2s80s$lambda$1(I[Landroidx/compose/ui/layout/Placeable;Lcom/tinkernorth/dish/ui/kit/AdaptiveSegmentPlan;Landroidx/compose/ui/layout/Placeable$PlacementScope;)Lkotlin/Unit;

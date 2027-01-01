@@ -464,7 +464,7 @@ in-app callback (`DishNavigator.toConnectionsForPairing`), not a deep
 link, so the lint check stays clean.
 
 **`DonateActivity` is in the graph** (`donateActivity`, reached through
-`DishNavigator.toDonate()` from `ui/donate/DonationSurface.kt`). Every
+`DishNavigator.toDonate()`). Every
 flavor supplies a class by that name, which is what makes it safe:
 `NavInflater` resolves every `android:name` when the graph inflates, so a
 destination pointing at a class one flavor lacks would break navigation on
@@ -792,13 +792,8 @@ no donation surface shows, and its `DonateActivity` closes as it opens,
 since the manifest and the nav graph in `src/main` name the class. No
 payment link, billing client or update check compiles into that artifact.
 
-Both github and play also supply `ui/donate/SupporterStatus.kt`, whose
-`Context.isSupporter()` is the `SupporterCheck` their `Ask` carries:
-`src/github` answers false, `src/play` reads the cached answer and asks the
-tip jar to re-verify it.
-
 Adding a donation touchpoint means adding it to `src/main`, showing it only
-for an `Ask`, and letting it call `openDonateScreen()`; adding a payment
+for an `Ask`, and letting it call `DishNavigator.toDonate()`; adding a payment
 path means changing one flavor's `DonateActivity` only.
 
 Gradle task names carry the flavor: `assembleGithubDebug`,

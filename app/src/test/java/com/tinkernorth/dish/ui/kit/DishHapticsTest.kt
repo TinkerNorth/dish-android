@@ -27,8 +27,6 @@ class DishHapticsTest {
         haptics.dishSegmentFrequentTick()
         haptics.dishConfirm()
         haptics.dishReject()
-        haptics.dishContextClick()
-        haptics.dishLongPress()
 
         assertEquals(
             listOf(
@@ -38,8 +36,6 @@ class DishHapticsTest {
                 HapticFeedbackType.SegmentFrequentTick,
                 HapticFeedbackType.Confirm,
                 HapticFeedbackType.Reject,
-                HapticFeedbackType.ContextClick,
-                HapticFeedbackType.LongPress,
             ),
             haptics.events,
         )

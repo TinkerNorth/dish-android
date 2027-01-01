@@ -130,16 +130,6 @@ data class AudioStreamOverride(
     }
 }
 
-data class StreamDomainConfig(
-    val video: VideoStreamConfig = VideoStreamConfig(),
-    val audio: AudioStreamConfig = AudioStreamConfig(),
-)
-
-data class StreamDomainOverride(
-    val video: VideoStreamOverride = VideoStreamOverride.EMPTY,
-    val audio: AudioStreamOverride = AudioStreamOverride.EMPTY,
-)
-
 fun StreamQuickSettings.toVideoConfig(): VideoStreamConfig =
     VideoStreamConfig(
         resolution = resolution,

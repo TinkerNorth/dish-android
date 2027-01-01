@@ -24,7 +24,6 @@ import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
-import com.tinkernorth.dish.source.store.NotificationAskStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.system.tileSupportFor
@@ -101,7 +100,6 @@ class DishSettingsViewModelTest {
                     mockk<NotificationAccessSource>(relaxed = true) {
                         every { state } returns MutableStateFlow(NotificationAccess.ALLOWED)
                     },
-                notificationAsks = mockk<NotificationAskStore>(relaxed = true),
                 updateNotices =
                     mockk<UpdateNotices>(relaxed = true) {
                         every { supported } returns true

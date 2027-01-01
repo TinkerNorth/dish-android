@@ -5,12 +5,10 @@ package com.tinkernorth.dish.tv
 
 import android.view.InputDevice
 import android.view.KeyEvent
-import android.view.MotionEvent
 import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlayPillInput
-import com.tinkernorth.dish.composer.PlayPillMenuSpec
 import com.tinkernorth.dish.composer.PlayPillMessageKind
 import com.tinkernorth.dish.composer.PlayPillTone
 import com.tinkernorth.dish.composer.PlaySoundActionState
@@ -18,19 +16,14 @@ import com.tinkernorth.dish.composer.playPillStatusFor
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ViewerPhase
-import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
 import com.tinkernorth.dish.ui.tv.TvMenuKeyAction
 import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
-import com.tinkernorth.dish.ui.tv.TvPlayMenuRow
 import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
 import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
 import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
-import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
 import com.tinkernorth.dish.ui.tv.isTvRemoteControlKey
 import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
-import com.tinkernorth.dish.ui.tv.reconcileTvMenuFocus
 import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
-import com.tinkernorth.dish.ui.tv.tvPlayMenuRowsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -150,19 +143,7 @@ class TvPlaySurfaceKeysAndMenuTest {
     }
 
     @Test
-    fun `pointer hover events are detected cleanly without intercepting joystick motion`() {
-        assertTrue(isTvPointerHoverEvent(InputDevice.SOURCE_MOUSE, MotionEvent.ACTION_HOVER_MOVE))
-        assertTrue(isTvPointerHoverEvent(InputDevice.SOURCE_MOUSE, MotionEvent.ACTION_HOVER_ENTER))
-        assertFalse(isTvPointerHoverEvent(InputDevice.SOURCE_JOYSTICK, MotionEvent.ACTION_MOVE))
-    }
-
-    @Test
-    fun `gamepad notice shows once per viewing and yields to higher priority banner statuses`() {
-        val gate = TvGamepadNoticeGate()
-        assertTrue(gate.consumeFirstNotice())
-        assertFalse(gate.consumeFirstNotice())
-        assertFalse(gate.consumeFirstNotice())
-
+    fun `gamepad notice yields to higher priority banner statuses`() {
         val noticeStatus =
             playPillStatusFor(
                 PlayPillInput(
@@ -236,25 +217,5 @@ class TvPlaySurfaceKeysAndMenuTest {
         assertEquals(PlayOverlayAction.QUALITY, nextTvOverlayAction(actions, PlayOverlayAction.SOUND, KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(PlayOverlayAction.MODE, nextTvOverlayAction(actions, PlayOverlayAction.QUALITY, KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(PlayOverlayAction.MODE, nextTvOverlayAction(actions, PlayOverlayAction.MODE, KeyEvent.KEYCODE_DPAD_RIGHT))
-    }
-
-    @Test
-    fun `legacy TV menu focus reconciliation remains deterministic`() {
-        val steamApp = ScreenApp("bp", ScreenAppKind.STEAM_BIG_PICTURE, "Steam Big Picture", running = true)
-        val fullSpec =
-            PlayPillMenuSpec(
-                activeLayer = PlayLayer.NONE,
-                showSoundHere = true,
-                soundHereEnabled = true,
-                soundHereNotSupported = false,
-                pictureFigures = "1920 × 1080 · 60 fps · 14 ms",
-                closeableApp = steamApp,
-            )
-        val before = tvPlayMenuRowsFor(fullSpec)
-        val afterSoundReturns = tvPlayMenuRowsFor(fullSpec.copy(showSoundHere = false))
-        assertEquals(
-            TvPlayMenuRow.PICTURE_FIGURES,
-            reconcileTvMenuFocus(before, afterSoundReturns, TvPlayMenuRow.SOUND_HERE),
-        )
     }
 }

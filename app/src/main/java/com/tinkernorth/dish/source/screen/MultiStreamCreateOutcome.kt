@@ -10,14 +10,12 @@ import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
-import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamAudioRequestDto
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
 import com.tinkernorth.dish.core.model.StreamCreateRequestDto
 import com.tinkernorth.dish.core.model.StreamPatchRequestDto
 import com.tinkernorth.dish.core.model.StreamSessionModePreference
 import com.tinkernorth.dish.core.model.ViewerDto
-import com.tinkernorth.dish.core.model.soundRouteToV8AudioRoute
 import com.tinkernorth.dish.core.model.toWireQuickSettings
 import com.tinkernorth.dish.core.net.ScreenAnswer
 
@@ -67,9 +65,6 @@ internal fun buildStreamPatchRequest(
         sessionMode = resolved?.effective?.sessionMode?.wire,
         quickSettings = resolved?.toWireQuickSettings(includeAutoResets = true),
     )
-
-internal fun currentV8AudioRoute(state: ScreenState?): StreamAudioRouteV8 =
-    soundRouteToV8AudioRoute(state?.audio?.route ?: SoundRoute.WITH_THE_PICTURE)
 
 internal fun screenResultForFailure(answer: ScreenAnswer<*>): ScreenResult =
     when (answer) {

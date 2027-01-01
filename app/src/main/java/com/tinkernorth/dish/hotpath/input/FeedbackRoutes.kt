@@ -19,9 +19,9 @@ class FeedbackRoute(
 
 /**
  * Every bound (session handle, controller index) pair's route, built from one look at the
- * sessions by the rules [resolveRumble] applies, and the inputs it was built from, so a reader
- * can tell whether any has changed. Immutable: the session receive threads read it per feedback
- * datagram, and a lookup scans two int arrays without allocating.
+ * sessions by [connectionForHandle] and [classifyTarget], and the inputs it was built from, so a
+ * reader can tell whether any has changed. Immutable: the session receive threads read it per
+ * feedback datagram, and a lookup scans two int arrays without allocating.
  */
 class FeedbackRoutes internal constructor(
     private val sessions: Map<String, SatelliteConnection>,

@@ -3,11 +3,8 @@
 
 package com.tinkernorth.dish.ui.donate
 
-import android.content.Context
 import com.tinkernorth.dish.R
-import io.mockk.mockk
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 
 // Runs for both flavors with a donate screen, github and play, against each one's own copy.
@@ -22,12 +19,5 @@ class BuildTipOfferTest {
     @Test
     fun `the settings card names the flavor's own way to tip`() {
         assertEquals(R.string.settings_support_body, ask.settingsBody)
-    }
-
-    @Test
-    fun `a fresh install is not a supporter yet`() {
-        val freshInstall = mockk<Context>(relaxed = true)
-
-        assertFalse(ask.supporters.isSupporter(freshInstall))
     }
 }

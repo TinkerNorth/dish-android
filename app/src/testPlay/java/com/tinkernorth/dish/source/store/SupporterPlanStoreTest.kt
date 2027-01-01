@@ -3,60 +3,53 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
 import com.tinkernorth.dish.repository.mapBackedPrefs
+import com.tinkernorth.dish.source.billing.ExpectedPlan
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * The donate pill's direct read of the supporter flag and the store agree on the file and the key,
- * and both are the backup schema's own spelling: a renamed file or key would orphan every supporter.
- */
 class SupporterPlanStoreTest {
-    @Test
-    fun `a fresh install is not a supporter`() {
-        val (ctx, _) = mapBackedPrefs()
-
-        assertFalse(storedSupporterActive(ctx))
-    }
-
-    @Test
-    fun `the flag the store records is the one the startup read sees`() {
-        val (ctx, _) = mapBackedPrefs()
-        val store = SupporterPlanStore(ctx)
-
-        store.supporterActive = true
-
-        assertTrue(storedSupporterActive(ctx))
-    }
-
-    @Test
-    fun `the flag lives under the backed-up key in the user preferences file`() {
+    private fun newStore(): Pair<SupporterPlanStore, MutableMap<String, Any?>> {
         val (ctx, backing) = mapBackedPrefs()
-
-        SupporterPlanStore(ctx).supporterActive = true
-
-        assertEquals(true, backing["supporter_active"])
-        verifyOnlyPrefsFile(ctx, USER_PREFERENCES_FILE)
+        val prefs = ctx.getSharedPreferences(USER_PREFERENCES_NAME, 0)
+        return SupporterPlanStore(prefs) to backing
     }
 
     @Test
-    fun `the startup read looks under the backed-up key`() {
-        val (ctx, _) = mapBackedPrefs(mutableMapOf("supporter_active" to true))
+    fun `planFor returns null until a matching purchase token is remembered`() {
+        val (store, _) = newStore()
+        assertNull(store.planFor("token-a"))
 
-        assertTrue(storedSupporterActive(ctx))
-        verifyOnlyPrefsFile(ctx, USER_PREFERENCES_FILE)
+        store.remember(purchaseToken = "token-a", basePlanId = "monthly-5")
+
+        assertEquals("monthly-5", store.planFor("token-a"))
+        assertNull(store.planFor("token-b"))
     }
 
     @Test
-    fun `a lapsed supporter reads as not supporting`() {
-        val (ctx, _) = mapBackedPrefs()
-        val store = SupporterPlanStore(ctx)
-        store.supporterActive = true
+    fun `remember overwrites the previous token and plan cleanly`() {
+        val (store, _) = newStore()
+        store.remember(purchaseToken = "token-old", basePlanId = "monthly-1")
+        store.remember(purchaseToken = "token-new", basePlanId = "monthly-10")
 
-        store.supporterActive = false
+        assertNull(store.planFor("token-old"))
+        assertEquals("monthly-10", store.planFor("token-new"))
+    }
 
-        assertFalse(storedSupporterActive(ctx))
+    @Test
+    fun `expect, expected, and forgetExpected round-trip pending plan changes`() {
+        val (store, _) = newStore()
+        assertNull(store.expected())
+
+        store.expect(basePlanId = "monthly-25", replacingToken = "token-old")
+        assertEquals(ExpectedPlan(basePlanId = "monthly-25", replacingToken = "token-old"), store.expected())
+
+        store.expect(basePlanId = "monthly-5", replacingToken = null)
+        assertEquals(ExpectedPlan(basePlanId = "monthly-5", replacingToken = null), store.expected())
+
+        store.forgetExpected()
+        assertNull(store.expected())
     }
 }

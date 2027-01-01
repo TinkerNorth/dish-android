@@ -33,7 +33,7 @@ import com.tinkernorth.dish.ui.main.ConfigureBindingsApplier
 import com.tinkernorth.dish.ui.screens.hostDestinationMetaMap
 import com.tinkernorth.dish.ui.screens.mapSessionBar
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
-import com.tinkernorth.dish.ui.screens.satelliteKnownCardUi
+import com.tinkernorth.dish.ui.screens.satelliteKnownCardUiForPlatform
 import com.tinkernorth.dish.ui.screens.sessionBarStringsFrom
 import io.mockk.coEvery
 import io.mockk.every
@@ -203,14 +203,14 @@ class PcBindingRegistrationTest : SatelliteConnectionManagerFixture() {
             val peers = SatelliteLiveOccupancy(2, 0, true, false)
             val occupied = row(hub, SatelliteRowsContext(occupancyById = mapOf(serverId to peers)))
             assertEquals(2, occupied.otherSlots)
-            assertEquals(0, satelliteKnownCardUi(context, occupied).ownSlots)
+            assertEquals(0, satelliteKnownCardUiForPlatform(context, occupied).ownSlots)
 
             hub.bind("pad", serverId, CONTROLLER_TYPE_XBOX)
             scope.testScheduler.runCurrent()
             val names = mapOf(VIRTUAL_SLOT_ID to "Phone", "pad" to "Pad")
             val mixed = row(hub, SatelliteRowsContext(padNames = names))
             assertEquals(2, mixed.summary.boundSlotIds.size)
-            assertEquals(1, satelliteKnownCardUi(context, mixed).ownSlots)
+            assertEquals(1, satelliteKnownCardUiForPlatform(context, mixed).ownSlots)
             assertEquals("Pad", mapSatelliteKnownCard(mixed).session.text?.stringArg)
         }
 

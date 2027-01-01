@@ -37,10 +37,6 @@ value class DishMap<K, out V>(
     val entriesMap: Map<K, V>,
 ) : Map<K, V> by entriesMap
 
-fun <K, V> emptyDishMap(): DishMap<K, V> = DishMap(emptyMap())
-
-fun <K, V> dishMapOf(vararg pairs: Pair<K, V>): DishMap<K, V> = DishMap(pairs.toMap())
-
 fun <K, V> Map<K, V>.toDishMap(): DishMap<K, V> =
     when (this) {
         is DishMap<K, V> -> this

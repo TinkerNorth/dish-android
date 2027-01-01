@@ -77,51 +77,6 @@ class RumbleRouterTest {
         assertEquals(RumbleTarget.None, classifyTarget(""))
     }
 
-    @Test
-    fun `combinedRumblePlan separates strong and weak across two actuators`() {
-        assertEquals(listOf(0 to 200, 1 to 100), combinedRumblePlan(vibratorCount = 2, strongAmp = 200, weakAmp = 100))
-    }
-
-    @Test
-    fun `combinedRumblePlan drops a zero-strong actuator on a dual target`() {
-        assertEquals(listOf(1 to 100), combinedRumblePlan(vibratorCount = 2, strongAmp = 0, weakAmp = 100))
-    }
-
-    @Test
-    fun `combinedRumblePlan drops a zero-weak actuator on a dual target`() {
-        assertEquals(listOf(0 to 200), combinedRumblePlan(vibratorCount = 2, strongAmp = 200, weakAmp = 0))
-    }
-
-    @Test
-    fun `combinedRumblePlan yields nothing when both amplitudes are zero on a dual target`() {
-        assertEquals(emptyList<Pair<Int, Int>>(), combinedRumblePlan(vibratorCount = 2, strongAmp = 0, weakAmp = 0))
-    }
-
-    @Test
-    fun `combinedRumblePlan folds a strong-dominant effect onto a single actuator`() {
-        assertEquals(listOf(0 to 200), combinedRumblePlan(vibratorCount = 1, strongAmp = 200, weakAmp = 50))
-    }
-
-    @Test
-    fun `combinedRumblePlan folds a weak-dominant effect onto a single actuator`() {
-        assertEquals(listOf(0 to 180), combinedRumblePlan(vibratorCount = 1, strongAmp = 40, weakAmp = 180))
-    }
-
-    @Test
-    fun `combinedRumblePlan drives the single actuator when only weak is set`() {
-        assertEquals(listOf(0 to 90), combinedRumblePlan(vibratorCount = 1, strongAmp = 0, weakAmp = 90))
-    }
-
-    @Test
-    fun `combinedRumblePlan yields nothing for a single actuator with no amplitude`() {
-        assertEquals(emptyList<Pair<Int, Int>>(), combinedRumblePlan(vibratorCount = 1, strongAmp = 0, weakAmp = 0))
-    }
-
-    @Test
-    fun `combinedRumblePlan yields nothing when there are no actuators`() {
-        assertEquals(emptyList<Pair<Int, Int>>(), combinedRumblePlan(vibratorCount = 0, strongAmp = 200, weakAmp = 100))
-    }
-
     private fun conn(
         handle: Int,
         connected: Boolean = true,
@@ -129,56 +84,27 @@ class RumbleRouterTest {
     ) = RumbleConnectionSnapshot(connectionId = "c$handle", handle = handle, connected = connected, slots = slots)
 
     @Test
-    fun `resolveRumble routes to the framework slot bound at the controller index`() {
+    fun `connectionForHandle matches the session handle and ignores negative or missing handles`() {
         val snapshot = listOf(conn(handle = 7, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.Framework(1234), resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 0))
+        assertEquals(snapshot.single(), connectionForHandle(snapshot, sessionHandle = 7))
+        assertNull(connectionForHandle(snapshot, sessionHandle = 99))
+        assertNull(connectionForHandle(emptyList(), sessionHandle = 7))
+        assertNull(connectionForHandle(snapshot, sessionHandle = -1))
     }
 
     @Test
-    fun `resolveRumble routes the virtual slot to the phone`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf(VIRTUAL_SLOT_ID to slot(0))))
-        assertEquals(RumbleTarget.Phone, resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 0))
-    }
-
-    @Test
-    fun `resolveRumble routes a synthetic slot to the USB-direct path`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf("-1000" to slot(2))))
-        assertEquals(RumbleTarget.DirectUsb(-1000), resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 2))
-    }
-
-    @Test
-    fun `resolveRumble yields None when no connection has the session handle`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.None, resolveRumble(snapshot, sessionHandle = 99, controllerIndex = 0))
-        assertEquals(RumbleTarget.None, resolveRumble(emptyList(), sessionHandle = 7, controllerIndex = 0))
-    }
-
-    @Test
-    fun `resolveRumble yields None for a negative session handle`() {
-        val snapshot = listOf(conn(handle = -1, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.None, resolveRumble(snapshot, sessionHandle = -1, controllerIndex = 0))
-    }
-
-    @Test
-    fun `resolveRumble yields None when the matched connection has no slot at the index`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.None, resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 5))
-    }
-
-    @Test
-    fun `resolveRumble prefers the connected connection when two share a handle`() {
+    fun `connectionForHandle prefers the connected connection when two share a handle`() {
         val stale = conn(handle = 7, connected = false, slots = mapOf("1111" to slot(0)))
         val live = conn(handle = 7, connected = true, slots = mapOf("2222" to slot(0)))
-        // Stale listed first: the connected match must still win, not first-match.
-        assertEquals(RumbleTarget.Framework(2222), resolveRumble(listOf(stale, live), sessionHandle = 7, controllerIndex = 0))
-        assertEquals(RumbleTarget.Framework(2222), resolveRumble(listOf(live, stale), sessionHandle = 7, controllerIndex = 0))
+        assertEquals(live, connectionForHandle(listOf(stale, live), sessionHandle = 7))
+        assertEquals(live, connectionForHandle(listOf(live, stale), sessionHandle = 7))
     }
 
     @Test
-    fun `resolveRumble falls back to the first match when no sharing connection is connected`() {
+    fun `connectionForHandle falls back to the first match when no sharing connection is connected`() {
         val first = conn(handle = 7, connected = false, slots = mapOf("1111" to slot(0)))
         val second = conn(handle = 7, connected = false, slots = mapOf("2222" to slot(0)))
-        assertEquals(RumbleTarget.Framework(1111), resolveRumble(listOf(first, second), sessionHandle = 7, controllerIndex = 0))
+        assertEquals(first, connectionForHandle(listOf(first, second), sessionHandle = 7))
     }
 
     @Test

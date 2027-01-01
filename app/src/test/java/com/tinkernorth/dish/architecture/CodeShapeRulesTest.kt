@@ -788,7 +788,6 @@ private val FRAMEWORK_EXTENSION_RECEIVERS =
  */
 private val N7_LEGACY_FILE_LOC_ALLOWLIST =
     setOf(
-        "app/src/main/java/com/tinkernorth/dish/core/model/ScreenV8Models.kt",
         "app/src/main/java/com/tinkernorth/dish/core/net/SatelliteHttpClient.kt",
         "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlSession.kt",
         "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/enet/EnetClient.kt",

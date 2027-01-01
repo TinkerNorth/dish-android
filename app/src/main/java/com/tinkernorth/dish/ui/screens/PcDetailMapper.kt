@@ -12,7 +12,6 @@ import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.ui.connections.BtRowUi
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.MoonlightRow
-import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.MainUiState
@@ -47,16 +46,6 @@ internal fun partitionedPcCardsFrom(
     includeLiveTelemetry: Boolean = true,
 ): PartitionedPcCards = partitionedPcCardsForPlatform(context, state, selectedId, includeLiveTelemetry, isTelevision = false)
 
-internal fun allPcCardsFrom(
-    context: Context,
-    state: ConnectionsUiState,
-    selectedId: String? = null,
-    includeLiveTelemetry: Boolean = true,
-): List<DishPcCardUi> {
-    val partitioned = partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry)
-    return partitioned.paired + partitioned.found
-}
-
 internal fun pcDetailUiFor(
     context: Context,
     state: ConnectionsUiState,
@@ -83,14 +72,6 @@ internal fun discoveredPcDetailUi(card: DishPcCardUi): PcDetailUi =
         canDisconnect = false,
         canForget = false,
     )
-
-internal fun satelliteDetailUi(
-    context: Context,
-    row: SatelliteRow.Known,
-    padNames: Map<String, String>,
-    fingerprint: String?,
-    canPinShortcut: Boolean,
-): PcDetailUi = satelliteDetailUiForPhone(context, row, padNames, fingerprint, canPinShortcut)
 
 internal fun moonlightDetailUi(
     context: Context,

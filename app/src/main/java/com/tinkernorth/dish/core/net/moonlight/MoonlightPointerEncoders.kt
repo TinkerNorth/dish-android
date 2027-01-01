@@ -38,32 +38,6 @@ internal fun writeTouchEvent(
     dst.flip()
 }
 
-/** Multi-touch contact event (0x55000001). */
-fun touchEvent(
-    eventType: Int,
-    pointerId: Int,
-    x: Float,
-    y: Float,
-    pressureOrDistance: Float,
-    contactAreaMajor: Float = 0f,
-    contactAreaMinor: Float = 0f,
-    rotationDeg: Int = 0xFFFF,
-): ByteArray {
-    val buf = ByteBuffer.allocate(TOUCH_EVENT_LEN)
-    writeTouchEvent(
-        buf,
-        eventType,
-        pointerId,
-        x,
-        y,
-        pressureOrDistance,
-        contactAreaMajor,
-        contactAreaMinor,
-        rotationDeg,
-    )
-    return buf.toByteArray()
-}
-
 internal fun writePenEvent(
     dst: ByteBuffer,
     eventType: Int,
@@ -94,20 +68,4 @@ internal fun writePenEvent(
     dst.put((tiltDeg and 0xFF).toByte())
     dst.put(0)
     dst.flip()
-}
-
-/** Stylus / S-Pen event (0x55000002). */
-fun penEvent(
-    eventType: Int,
-    toolType: Int,
-    penButtons: Int,
-    x: Float,
-    y: Float,
-    pressureOrDistance: Float,
-    rotationDeg: Int = 0xFFFF,
-    tiltDeg: Int = 0xFF,
-): ByteArray {
-    val buf = ByteBuffer.allocate(PEN_EVENT_LEN)
-    writePenEvent(buf, eventType, toolType, penButtons, x, y, pressureOrDistance, rotationDeg, tiltDeg)
-    return buf.toByteArray()
 }

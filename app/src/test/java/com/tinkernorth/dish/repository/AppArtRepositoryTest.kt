@@ -279,7 +279,7 @@ class AppArtRepositoryTest {
                 val transport =
                     FakeArtTransport(
                         AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePng, null),
-                        onFetch = { call -> if (call == 2) refreshedSignal.complete(Unit) },
+                        secondFetchSignal = refreshedSignal,
                     )
                 val mem = Collections.synchronizedMap(LinkedHashMap<String, ByteArray>())
                 val engine =
@@ -343,7 +343,7 @@ private class CancellableArtTransport(
 private class FakeArtTransport(
     var reply: AppArtFetchResult,
     private val delayMs: Long = 0L,
-    private val onFetch: (Int) -> Unit = {},
+    private val secondFetchSignal: CompletableDeferred<Unit>? = null,
 ) : AppArtTransport {
     val calls = AtomicInteger(0)
     val seenEtags = mutableListOf<String?>()
@@ -358,7 +358,7 @@ private class FakeArtTransport(
         seenEtags.add(etag)
         if (delayMs > 0L) delay(delayMs)
         val result = reply
-        onFetch(call)
+        if (call == 2) secondFetchSignal?.complete(Unit)
         return result
     }
 }

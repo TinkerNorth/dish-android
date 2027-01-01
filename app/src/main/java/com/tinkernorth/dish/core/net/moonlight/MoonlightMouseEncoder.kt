@@ -30,15 +30,6 @@ internal fun writeMouseMoveRel(
     dst.flip()
 }
 
-fun mouseMoveRel(
-    deltaX: Int,
-    deltaY: Int,
-): ByteArray {
-    val buf = ByteBuffer.allocate(MOUSE_MOVE_REL_LEN)
-    writeMouseMoveRel(buf, deltaX, deltaY)
-    return buf.toByteArray()
-}
-
 /** MOUSE_BUTTON_DOWN/UP: one u8 button id after the wrapper (Wolf control.hpp). */
 internal fun writeMouseButton(
     dst: ByteBuffer,
@@ -56,15 +47,6 @@ internal fun writeMouseButton(
     dst.flip()
 }
 
-fun mouseButton(
-    down: Boolean,
-    button: Int,
-): ByteArray {
-    val buf = ByteBuffer.allocate(MOUSE_BUTTON_LEN)
-    writeMouseButton(buf, down, button)
-    return buf.toByteArray()
-}
-
 /**
  * MOUSE_SCROLL: big-endian scroll_amt1 duplicated as scroll_amt2 plus a zero
  * i16 (Wolf control.hpp MOUSE_SCROLL_PACKET). 120 per wheel notch, sign = up.
@@ -78,12 +60,6 @@ internal fun writeMouseScroll(
     putShortBE(dst, amount)
     putShortBE(dst, 0)
     dst.flip()
-}
-
-fun mouseScroll(amount: Int): ByteArray {
-    val buf = ByteBuffer.allocate(MOUSE_SCROLL_LEN)
-    writeMouseScroll(buf, amount)
-    return buf.toByteArray()
 }
 
 // The control header and the INPUT wrapper every mouse message starts with: little-endian but

@@ -26,22 +26,6 @@ class DishTransitionsTest {
     }
 
     @Test
-    fun `shell place transitions drill forward when leaving Home for detail and peer otherwise`() {
-        assertEquals(
-            DishTransitionDirection.FORWARD,
-            classifyShellPlaceTransition(leavingHome = true, enteringDetail = true),
-        )
-        assertEquals(
-            DishTransitionDirection.PEER,
-            classifyShellPlaceTransition(leavingHome = true, enteringDetail = false),
-        )
-        assertEquals(
-            DishTransitionDirection.PEER,
-            classifyShellPlaceTransition(leavingHome = false, enteringDetail = true),
-        )
-    }
-
-    @Test
     fun `dishContentTransform builds valid transforms for every direction and motion mode`() {
         for (direction in DishTransitionDirection.entries) {
             assertNotNull(dishContentTransform(direction = direction, reduceMotion = false))

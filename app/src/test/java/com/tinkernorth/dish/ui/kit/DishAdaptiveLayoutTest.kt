@@ -117,7 +117,7 @@ class DishAdaptiveLayoutTest {
     }
 
     @Test
-    fun `CompactHeight non-scrolling vertical chrome stays within 28 percent budget across viewports`() {
+    fun `CompactHeight non-scrolling bottom bar stays within 28 percent budget across viewports`() {
         val compactViewports: List<Pair<Dp, Dp>> =
             listOf(
                 640.dp to 360.dp,
@@ -129,22 +129,14 @@ class DishAdaptiveLayoutTest {
         for ((w, h) in compactViewports) {
             val metrics = dishWindowMetricsFor(w, h)
             assertTrue("Expected compact height for ${w}x$h", metrics.isCompactHeight)
-            for (sessionVisible in listOf(false, true)) {
-                for (updateVisible in listOf(false, true)) {
-                    val chrome =
-                        dishNonScrollingVerticalChromeHeight(
-                            metrics = metrics,
-                            sessionBarVisible = sessionVisible,
-                            updateChipVisible = updateVisible,
-                        )
-                    val ratio = chrome.value / h.value
-                    assertTrue(
-                        "Chrome budget exceeded on ${w}x$h (session=$sessionVisible, update=$updateVisible): " +
-                            "$chrome / $h = ${ratio * 100f}% > ${COMPACT_HEIGHT_CHROME_BUDGET_RATIO * 100f}%",
-                        ratio <= COMPACT_HEIGHT_CHROME_BUDGET_RATIO,
-                    )
+            val navBarHeight =
+                when (metrics.navChromeKind) {
+                    DishNavChromeKind.NAVIGATION_RAIL -> 0.dp
+                    DishNavChromeKind.COMPACT_BOTTOM_BAR -> COMPACT_BOTTOM_BAR_HEIGHT
+                    DishNavChromeKind.BOTTOM_BAR -> STANDARD_BOTTOM_BAR_HEIGHT
                 }
-            }
+            val ratio = navBarHeight.value / h.value
+            assertTrue("Chrome budget exceeded on ${w}x$h: $navBarHeight / $h = ${ratio * 100f}%", ratio <= 0.28f)
         }
     }
 

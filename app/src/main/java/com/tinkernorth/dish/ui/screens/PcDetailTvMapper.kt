@@ -157,37 +157,6 @@ internal fun pcDetailUiForPlatform(
     }
 }
 
-internal fun satelliteDetailUiForTv(
-    context: Context,
-    row: SatelliteRow.Known,
-    fingerprint: String?,
-    padNames: Map<String, String> = emptyMap(),
-): PcDetailUi =
-    satelliteDetailUiForPlatform(
-        context = context,
-        row = row,
-        padNames = padNames,
-        fingerprint = fingerprint,
-        canPinShortcut = false,
-        policy = DishPlatformPolicy.Television,
-    )
-
-internal fun satelliteDetailUiForPhone(
-    context: Context,
-    row: SatelliteRow.Known,
-    padNames: Map<String, String>,
-    fingerprint: String?,
-    canPinShortcut: Boolean,
-): PcDetailUi =
-    satelliteDetailUiForPlatform(
-        context = context,
-        row = row,
-        padNames = padNames,
-        fingerprint = fingerprint,
-        canPinShortcut = canPinShortcut,
-        policy = DishPlatformPolicy.Phone,
-    )
-
 internal fun satelliteDetailUiForPlatform(
     context: Context,
     row: SatelliteRow.Known,

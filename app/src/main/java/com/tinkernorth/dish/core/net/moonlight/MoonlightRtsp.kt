@@ -150,21 +150,6 @@ internal fun play(
     cseq: Int,
 ): Request = Request("PLAY", target, cseq, listOf("Session" to "DEADBEEFCAFE"))
 
-private class RawResponse(
-    val headerLines: List<String>,
-    val payload: String,
-)
-
-// RTSP is a CRLF protocol, but a host that sends bare LF still has to parse; the blank line
-// separates the headers from the payload.
-private fun splitHeadersAndPayload(raw: String): RawResponse {
-    val normalized = raw.replace("\r\n", "\n")
-    val headerEnd = normalized.indexOf("\n\n")
-    val headerBlock = if (headerEnd >= 0) normalized.substring(0, headerEnd) else normalized
-    val payload = if (headerEnd >= 0) normalized.substring(headerEnd + 2) else ""
-    return RawResponse(headerBlock.split('\n').filter { it.isNotEmpty() }, payload)
-}
-
 private class StatusLine(
     val code: Int,
     val message: String,
@@ -211,16 +196,6 @@ internal fun parseResponseHead(
     val status = parseStatusLine(first) ?: return null
     val headers = parseHeaders(headerLines.drop(1))
     return Response(status.code, status.message, headers.cseq, headers.options, payload)
-}
-
-/**
- * Parse an RTSP response. Returns null when the first line is not an
- * `RTSP/1.0`-style status line, so a truncated or non-RTSP reply is
- * rejected rather than misparsed.
- */
-internal fun parseResponse(raw: String): Response? {
-    val split = splitHeadersAndPayload(raw)
-    return parseResponseHead(split.headerLines, split.payload)
 }
 
 internal const val CONNECT_DATA = "x-ss-connect-data"

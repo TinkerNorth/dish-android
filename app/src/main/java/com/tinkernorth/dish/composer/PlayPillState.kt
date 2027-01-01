@@ -6,9 +6,6 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
-import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.core.model.PcScreen
-import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.ViewerPhase
 import kotlin.math.roundToInt
@@ -54,15 +51,6 @@ data class PlayPillInput(
     val gamepadNoticeVisible: Boolean = false,
 )
 
-data class PlayPillMenuSpec(
-    val activeLayer: PlayLayer,
-    val showSoundHere: Boolean,
-    val soundHereEnabled: Boolean,
-    val soundHereNotSupported: Boolean,
-    val pictureFigures: String?,
-    val closeableApp: ScreenApp?,
-)
-
 data class FittedPictureSize(
     val width: Int,
     val height: Int,
@@ -70,9 +58,7 @@ data class FittedPictureSize(
 
 const val PLAY_OVERLAY_AUTO_HIDE_MS = 4_000L
 const val PLAY_CLOSE_GRACE_MS = 8_000L
-const val PLAY_PILL_AUTO_HIDE_MS = PLAY_OVERLAY_AUTO_HIDE_MS
 const val PLAY_PILL_TRANSIENT_STATUS_MS = 3_000L
-const val PLAY_PILL_CLOSING_TIMEOUT_MS = PLAY_CLOSE_GRACE_MS
 const val STILL_PICTURE_SLEEP_MS = 10 * 60 * 1_000L
 
 /**
@@ -99,36 +85,6 @@ fun playPillStatusFor(input: PlayPillInput): PlayPillStatus? =
             PlayPillStatus(PlayPillMessageKind.GAMEPAD_NOTICE, PlayPillTone.MUTED)
         else -> null
     }
-
-/**
- * Over a picture, transient status banners stay visible while active, while the Command Overlay
- * pauses its 4 s auto-hide when pointer-hovered, keyboard-focused (non-TV), confirmation dialog
- * open, or a screen reader is active (D-96).
- */
-fun playPillStaysVisible(
-    hasStatus: Boolean,
-    menuOpen: Boolean,
-    screenReaderOn: Boolean,
-): Boolean = hasStatus || menuOpen || screenReaderOn
-
-fun playPillMenuFor(
-    layer: PlayLayer,
-    screen: PcScreen?,
-    hostFeatures: HostFeatureSet?,
-    pictureFigures: String?,
-): PlayPillMenuSpec {
-    val viewingSoundHere = screen?.viewing?.sound == true
-    val soundSupported = hostFeatures?.sound != false
-    val currentApp = closeableAppFor(screen)
-    return PlayPillMenuSpec(
-        activeLayer = layer,
-        showSoundHere = !viewingSoundHere,
-        soundHereEnabled = soundSupported,
-        soundHereNotSupported = !soundSupported,
-        pictureFigures = pictureFigures,
-        closeableApp = currentApp,
-    )
-}
 
 /**
  * Fits a video frame of [videoWidth] x [videoHeight] inside [containerWidth] x [containerHeight]

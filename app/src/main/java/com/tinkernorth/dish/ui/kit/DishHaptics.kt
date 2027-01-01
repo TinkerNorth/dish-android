@@ -30,14 +30,6 @@ fun HapticFeedback.dishReject() {
     performHapticFeedback(HapticFeedbackType.Reject)
 }
 
-fun HapticFeedback.dishContextClick() {
-    performHapticFeedback(HapticFeedbackType.ContextClick)
-}
-
-fun HapticFeedback.dishLongPress() {
-    performHapticFeedback(HapticFeedbackType.LongPress)
-}
-
 /**
  * Fires a subtle [HapticFeedbackType.SegmentFrequentTick] strictly when a slider crosses a new
  * integer percentage step, avoiding redundant haptic bursts on sub-percent pointer jitter.

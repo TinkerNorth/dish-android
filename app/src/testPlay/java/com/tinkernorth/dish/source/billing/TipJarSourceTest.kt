@@ -10,7 +10,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -161,34 +160,6 @@ class TipJarSourceTest {
         }
 
     @Test
-    fun `opening records whether a subscription is active`() =
-        runTest {
-            memory.supporterActive = true
-            val source = source()
-            source.open()
-            runCurrent()
-            assertFalse(memory.supporterActive)
-
-            gateway.owned = listOf(ownedPlan("plan-token", acknowledged = true))
-            source.open()
-            runCurrent()
-            assertTrue(memory.supporterActive)
-        }
-
-    @Test
-    fun `verifying a supporter refreshes the cache without loading the catalog`() =
-        runTest {
-            memory.supporterActive = true
-            val source = source()
-            source.verifySupporter()
-            runCurrent()
-
-            assertFalse(memory.supporterActive)
-            assertEquals(0, gateway.catalogQueries)
-            assertEquals(BillingAvailability.IDLE, source.state.value.availability)
-        }
-
-    @Test
     fun `a completed tip is consumed and thanked`() =
         runTest {
             val source = source()
@@ -212,7 +183,6 @@ class TipJarSourceTest {
 
             assertEquals(listOf("plan-token"), gateway.acknowledged)
             assertEquals(TipJarNotice.ThankedForMonthly, source.state.value.notice)
-            assertTrue(memory.supporterActive)
             assertEquals(
                 "plan-token",
                 source.state.value.supporter

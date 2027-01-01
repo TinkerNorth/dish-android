@@ -9,8 +9,6 @@ data class ExpectedPlan(
 )
 
 interface SupporterPlanMemory {
-    var supporterActive: Boolean
-
     fun planFor(purchaseToken: String): String?
 
     fun remember(

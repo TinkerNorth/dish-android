@@ -416,7 +416,7 @@ private class AdaptiveSegmentMeasurePolicy(
             count in MIN_SEGMENT_OPTIONS..MAX_SEGMENT_OPTIONS &&
                 (!constraints.hasBoundedWidth || maxNatural * count <= constraints.maxWidth)
         val placeables = measureChildren(measurables, constraints, canJoin, maxNatural)
-        val plan = buildPlan(placeables, constraints, canJoin, maxNatural)
+        val plan = buildPlan(naturalWidths, placeables, constraints, canJoin)
         geometry.update(plan, count, SEGMENT_VISUAL_MIN_HEIGHT.toPx(), DishSize.target.roundToPx())
         val layoutWidth = plan.width.coerceIn(constraints.minWidth, constraints.maxWidth)
         val layoutHeight = plan.height.coerceIn(constraints.minHeight, constraints.maxHeight)
@@ -449,29 +449,20 @@ private class AdaptiveSegmentMeasurePolicy(
     }
 
     private fun MeasureScope.buildPlan(
+        naturalWidths: IntArray,
         placeables: Array<Placeable>,
         constraints: Constraints,
         canJoin: Boolean,
-        maxNatural: Int,
     ): AdaptiveSegmentPlan {
-        val widths = IntArray(placeables.size) { i -> placeables[i].width }
+        val widths = if (canJoin) naturalWidths else IntArray(placeables.size) { i -> placeables[i].width }
         val heights = IntArray(placeables.size) { i -> placeables[i].height }
-        return if (canJoin) {
-            solveJoinedSegments(
-                count = placeables.size,
-                maxNatural = maxNatural,
-                itemHeights = heights,
-                totalWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else widths.sum(),
-            )
-        } else {
-            solveWrappedSegments(
-                naturalWidths = widths,
-                itemHeights = heights,
-                maxWidthPx = constraints.maxWidth,
-                chipHGapPx = DishSpace.s3.roundToPx(),
-                chipVGapPx = DishSpace.s2.roundToPx(),
-            )
-        }
+        return dishSolveAdaptiveSegments(
+            naturalWidths = widths,
+            itemHeights = heights,
+            maxWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else Constraints.Infinity,
+            chipHGapPx = DishSpace.s3.roundToPx(),
+            chipVGapPx = DishSpace.s2.roundToPx(),
+        )
     }
 }
 

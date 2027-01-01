@@ -307,18 +307,6 @@ internal class PlaySurfaceMediaAdapter(
         applyWindowColorMode(video.isHdr10)
     }
 
-    fun closeMoonlightAppIfNeeded(): Boolean {
-        if (!backend.isMoonlight) return false
-        backend.quitMoonlightApp(connectionId)
-        return true
-    }
-
-    fun setMoonlightSoundIfNeeded(enabled: Boolean): Boolean {
-        if (!backend.isMoonlight) return false
-        backend.setMoonlightSound(connectionId, enabled)
-        return true
-    }
-
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (surfaceClosed || connectionId.isEmpty()) return
         attachedSurface = holder.surface

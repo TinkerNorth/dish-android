@@ -8,5 +8,4 @@ import com.tinkernorth.dish.R
 internal val TIP_OFFER: TipOffer =
     TipOffer.Ask(
         settingsBody = R.string.settings_support_body,
-        supporters = SupporterStatus(),
     )
