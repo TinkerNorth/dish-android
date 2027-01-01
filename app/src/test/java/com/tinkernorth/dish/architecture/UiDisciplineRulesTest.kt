@@ -176,6 +176,45 @@ class UiDisciplineRulesTest {
         )
     }
 
+    @Test
+    fun `fixed-offset removeViews and diagnostics card syncLinePrefix are caught`() {
+        val badOffset =
+            """
+            fun update(group: ChipGroup) {
+                group.removeViews(1, group.childCount - 1)
+            }
+            """.trimIndent()
+        assertEquals(
+            listOf(UiViolationKind.CHILD_OFFSET_BOOKKEEPING),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/diagnostics/SupportReportActivity.kt", badOffset)
+                .map(UiFinding::kind),
+        )
+
+        val badCardSync =
+            """
+            fun updateCard(column: LinearLayout, lines: List<String>) {
+                column.syncLinePrefix(lines, column.childCount, false)
+            }
+            """.trimIndent()
+        assertEquals(
+            listOf(UiViolationKind.CHILD_OFFSET_BOOKKEEPING),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/diagnostics/DiagnosticsCardRows.kt", badCardSync)
+                .map(UiFinding::kind),
+        )
+
+        val good =
+            """
+            fun clear(group: ViewGroup, views: List<View>) {
+                views.forEach(group::removeView)
+                group.removeViews(0, group.childCount)
+            }
+            """.trimIndent()
+        assertEquals(
+            emptyList<UiFinding>(),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/diagnostics/DiagnosticsRows.kt", good),
+        )
+    }
+
     private fun uiFindingsInFile(file: File): List<String> {
         val path = layout.relativePath(file)
         return scanUiDiscipline(path, file.readText()).map { finding ->
@@ -208,6 +247,7 @@ internal enum class UiViolationKind {
     DIRECT_ACTIVITY_NAV,
     REVERSED_WIDTH_CAP,
     ACTIVITY_PARAM_ON_CONTROLLER,
+    CHILD_OFFSET_BOOKKEEPING,
 }
 
 internal data class UiFinding(
@@ -228,6 +268,7 @@ internal fun scanUiDiscipline(
     val findings = mutableListOf<UiFinding>()
     scanProgrammaticViews(tokens, usesComposeButton, findings)
     scanReversedWidthCaps(tokens, findings)
+    scanChildOffsetBookkeeping(relativePath, tokens, findings)
     if (relativePath !in CANVAS_VIEW_DENSITY_ALLOWLIST) {
         scanDensityMath(tokens, findings)
     }
@@ -440,6 +481,37 @@ private fun skipCallParens(
 }
 
 private val FULL_WIDTH_MODIFIERS = setOf("fillMaxSize", "fillMaxWidth")
+
+private fun scanChildOffsetBookkeeping(
+    relativePath: String,
+    tokens: List<Tok>,
+    out: MutableList<UiFinding>,
+) {
+    val isDiagCardRows = relativePath.endsWith("/ui/diagnostics/DiagnosticsCardRows.kt")
+    for (i in tokens.indices) {
+        inspectChildOffsetAt(isDiagCardRows, tokens, i, out)
+    }
+}
+
+private fun inspectChildOffsetAt(
+    isDiagCardRows: Boolean,
+    tokens: List<Tok>,
+    index: Int,
+    out: MutableList<UiFinding>,
+) {
+    val tok = tokens[index]
+    if (tok.kind != TokKind.WORD) return
+    if (tok.text == "removeViews") {
+        val open = nextSignificant(tokens, index + 1) ?: return
+        val firstArg = nextSignificant(tokens, open + 1) ?: return
+        val offset = tokens[firstArg].text.toIntOrNull()
+        if (tokens[open].kind == TokKind.LPAREN && offset != null && offset > 0) {
+            out.add(UiFinding(tok.line, UiViolationKind.CHILD_OFFSET_BOOKKEEPING, "removeViews($offset, ...)"))
+        }
+    } else if (isDiagCardRows && tok.text == "syncLinePrefix") {
+        out.add(UiFinding(tok.line, UiViolationKind.CHILD_OFFSET_BOOKKEEPING, "syncLinePrefix(...) in DiagnosticsCardRows"))
+    }
+}
 
 private val FORBIDDEN_VIEW_CONSTRUCTORS =
     setOf(
