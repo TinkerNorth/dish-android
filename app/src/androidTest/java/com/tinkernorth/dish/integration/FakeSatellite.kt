@@ -20,6 +20,7 @@ import java.io.Closeable
 import java.io.InputStreamReader
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
 import java.net.SocketException
@@ -55,8 +56,11 @@ class FakeSatellite(
     private val operatorPin: String = "1234",
 ) : Closeable {
     private val instanceId = INSTANCES.incrementAndGet()
+
+    // Explicit IPv4 loopback: on Android, InetAddress.getLoopbackAddress() returns IPv6 ::1.
+    private val loopback: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
     private val https: SSLServerSocket
-    private val udp = DatagramSocket(0)
+    private val udp = DatagramSocket(0, loopback)
     private val threads = mutableListOf<Thread>()
 
     @Volatile private var running = true
@@ -153,7 +157,7 @@ class FakeSatellite(
                 init(keyStore, CharArray(0))
             }
         val ssl = SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, SecureRandom()) }
-        https = ssl.serverSocketFactory.createServerSocket(0) as SSLServerSocket
+        https = ssl.serverSocketFactory.createServerSocket(0, HTTPS_BACKLOG, loopback) as SSLServerSocket
         thread("fake-sat-https") { acceptLoop() }
         thread("fake-sat-udp") { udpLoop() }
     }
@@ -853,6 +857,7 @@ class FakeSatellite(
 
 // Numbers every fake this process starts, so no two share a machineId.
 private val INSTANCES = AtomicInteger(0)
+private const val HTTPS_BACKLOG = 50
 
 private fun randomHex(bytes: Int): String {
     val raw = ByteArray(bytes).also { SecureRandom().nextBytes(it) }

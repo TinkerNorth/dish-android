@@ -114,9 +114,11 @@ class UdpMediaPinger(
      * an ephemeral port when it is taken (the payload path does not care).
      */
     private fun bind(port: Int): DatagramSocket =
-        runCatching { DatagramSocket(port) }.getOrElse {
+        runCatching {
+            if (host.isLoopbackAddress) DatagramSocket(port, host) else DatagramSocket(port)
+        }.getOrElse {
             Log.i(TAG, "local port $port unavailable, using an ephemeral one")
-            DatagramSocket()
+            if (host.isLoopbackAddress) DatagramSocket(0, host) else DatagramSocket()
         }
 
     private companion object {

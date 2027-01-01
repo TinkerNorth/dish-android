@@ -511,6 +511,14 @@ class DeviceLaneExecutionGuardWorkflowTest(unittest.TestCase):
         capture = (ROOT / "scripts/ci_capture_screenshots.sh").read_text(encoding="utf-8")
         self.assertIn('grep -qE "OK \\([1-9][0-9]* tests?\\)"', capture)
 
+    def test_hermetic_device_runner_is_default_in_orchestrator_gradle_and_screenshots(self):
+        expected_runner = "com.tinkernorth.dish.integration.DishHermeticTestRunner"
+        self.assertEqual(expected_runner, orch.DEFAULT_RUNNER)
+        gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn(f'testInstrumentationRunner = "{expected_runner}"', gradle)
+        capture = (ROOT / "scripts/ci_capture_screenshots.sh").read_text(encoding="utf-8")
+        self.assertIn(f"com.tinkernorth.dish.test/{expected_runner}", capture)
+
 
 class DeviceLaneEvidenceWorkflowTest(unittest.TestCase):
     def test_every_device_lane_uploads_bounded_failure_evidence(self):

@@ -45,7 +45,7 @@ STATUS_INFO = 2
 
 DEFAULT_PACKAGE = "com.tinkernorth.dish"
 DEFAULT_TEST_PACKAGE = "com.tinkernorth.dish.test"
-DEFAULT_RUNNER = "androidx.test.runner.AndroidJUnitRunner"
+DEFAULT_RUNNER = "com.tinkernorth.dish.integration.DishHermeticTestRunner"
 ORCHESTRATOR_COMPONENT = "androidx.test.orchestrator/androidx.test.orchestrator.AndroidTestOrchestrator"
 SHELL_MAIN = "androidx.test.services.shellexecutor.ShellMain"
 

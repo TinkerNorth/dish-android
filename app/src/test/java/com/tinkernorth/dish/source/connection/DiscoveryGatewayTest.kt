@@ -220,10 +220,11 @@ class DiscoveryGatewayTest {
     @Test
     fun udpBroadcastDiscoveryIsolatesMalformedPacketsFromValidSatelliteBeacons() =
         runBlocking(Dispatchers.IO) {
+            val loopback = InetAddress.getLoopbackAddress()
             val boundPort = AtomicInteger(0)
             val boundLatch = CountDownLatch(1)
             val discovery =
-                UdpSatelliteBroadcastDiscovery { port ->
+                UdpSatelliteBroadcastDiscovery(bindAddress = loopback) { port ->
                     boundPort.set(port)
                     boundLatch.countDown()
                 }
@@ -231,14 +232,13 @@ class DiscoveryGatewayTest {
             val scanJob = launch { found = discovery.discover(port = 0, timeoutMs = 400) }
             assertTrue("UDP discovery socket should bind", boundLatch.await(2, TimeUnit.SECONDS))
 
-            DatagramSocket().use { tx ->
-                val loop = InetAddress.getByName("127.0.0.1")
+            DatagramSocket(0, loopback).use { tx ->
                 val port = boundPort.get()
                 val garbage = """{"service":"satellite","name":"broken""".toByteArray()
                 val valid = """{"service":"satellite","name":"Desk } PC","ip":"9.9.9.9","machineId":"m1"}""".toByteArray()
-                tx.send(DatagramPacket(garbage, garbage.size, loop, port))
-                tx.send(DatagramPacket(valid, valid.size, loop, port))
-                tx.send(DatagramPacket(valid, valid.size, loop, port))
+                tx.send(DatagramPacket(garbage, garbage.size, loopback, port))
+                tx.send(DatagramPacket(valid, valid.size, loopback, port))
+                tx.send(DatagramPacket(valid, valid.size, loopback, port))
             }
             scanJob.join()
 
@@ -251,7 +251,10 @@ class DiscoveryGatewayTest {
     fun udpBroadcastDiscoveryReturnsEmptyOnInvalidPortAndCancelsPromptlyWhileBlocked() =
         runBlocking(Dispatchers.IO) {
             val boundLatch = CountDownLatch(1)
-            val discovery = UdpSatelliteBroadcastDiscovery { boundLatch.countDown() }
+            val discovery =
+                UdpSatelliteBroadcastDiscovery(bindAddress = InetAddress.getLoopbackAddress()) {
+                    boundLatch.countDown()
+                }
             assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = -1, timeoutMs = 100))
             assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = 70_000, timeoutMs = 100))
             assertEquals(emptyList<DiscoveredServer>(), discovery.discover(port = 0, timeoutMs = 0))
