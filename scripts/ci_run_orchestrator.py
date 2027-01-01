@@ -24,6 +24,7 @@ without invoking Gradle, NDK, or CMake on the emulator runner:
 import argparse
 import collections
 import glob
+import json
 import os
 import shlex
 import subprocess
@@ -94,7 +95,13 @@ class InstrumentationSummary:
     def incomplete(self) -> int:
         return sum(1 for t in self.tests if t.status == "started")
 
-    def failure_reasons(self) -> list[str]:
+    def failure_reasons(
+        self,
+        expected_tests: set[tuple[str, str]] | None = None,
+        min_executed: int = 1,
+        fail_on_skipped: bool = False,
+        required_passed_classes: list[str] | None = None,
+    ) -> list[str]:
         reasons = []
         if self.instrumentation_failed:
             reasons.append(f"INSTRUMENTATION_FAILED: {'; '.join(self.instrumentation_failed)}")
@@ -117,8 +124,30 @@ class InstrumentationSummary:
             reasons.append(f"{self.incomplete} incomplete test(s) (process crashed or hung): {', '.join(names)}")
         if not self.tests:
             reasons.append("zero tests were executed")
+        elif len(self.tests) < min_executed:
+            reasons.append(f"executed {len(self.tests)} test(s), fewer than required minimum {min_executed}")
         elif self.passed == 0 and self.failed == 0 and self.errors == 0:
             reasons.append("zero tests passed (every executed test was skipped)")
+        if expected_tests is not None:
+            if not expected_tests:
+                reasons.append("test discovery enumerated zero expected tests")
+            else:
+                executed = {(t.classname, t.name) for t in self.tests}
+                missing = sorted(expected_tests - executed)
+                if missing:
+                    preview = ", ".join(f"{c}#{m}" for c, m in missing[:10])
+                    extra = f" (+{len(missing) - 10} more)" if len(missing) > 10 else ""
+                    reasons.append(
+                        f"{len(missing)} of {len(expected_tests)} expected test(s) never executed: {preview}{extra}"
+                    )
+        if fail_on_skipped and self.skipped > 0:
+            skipped_names = [f"{t.classname}#{t.name}" for t in self.tests if t.status == "skipped"]
+            reasons.append(f"{self.skipped} test(s) skipped under --fail-on-skipped: {', '.join(skipped_names)}")
+        if required_passed_classes:
+            passed_classes = {t.classname for t in self.tests if t.status == "passed"}
+            missing_classes = [cls for cls in required_passed_classes if cls not in passed_classes]
+            if missing_classes:
+                reasons.append(f"required test class(es) had zero passing tests: {', '.join(missing_classes)}")
         return reasons
 
 
@@ -296,6 +325,185 @@ def install_apks(app_apk: str, test_apk: str, util_dir: str, skip_app_install: b
         install_flags.append("--force-queryable")
     for apk in util_apks:
         run_adb([*install_flags, apk])
+
+
+def build_discovery_command(
+    test_package: str,
+    runner: str,
+    not_package: str | None,
+    test_class: str | None,
+    num_shards: int | None,
+    shard_index: int | None,
+) -> str:
+    """Build an `am instrument -e log true` command that lists every matching test without running it."""
+    args = ["am", "instrument", "-w", "-r", "-e", "log", "true"]
+    if not_package:
+        args.extend(["-e", "notPackage", not_package])
+    if test_class:
+        args.extend(["-e", "class", test_class])
+    if num_shards is not None:
+        args.extend(["-e", "numShards", str(num_shards)])
+    if shard_index is not None:
+        args.extend(["-e", "shardIndex", str(shard_index)])
+    args.append(f"{test_package}/{runner}")
+    return " ".join(shlex.quote(a) for a in args)
+
+
+def discover_expected_tests(
+    test_package: str,
+    runner: str,
+    not_package: str | None,
+    test_class: str | None,
+    num_shards: int | None,
+    shard_index: int | None,
+    run_cmd=subprocess.run,
+) -> set[tuple[str, str]]:
+    """Enumerate all expected `(classname, testname)` pairs matching the suite filter on-device."""
+    remote_cmd = build_discovery_command(
+        test_package=test_package,
+        runner=runner,
+        not_package=not_package,
+        test_class=test_class,
+        num_shards=num_shards,
+        shard_index=shard_index,
+    )
+    proc = run_cmd(
+        ["adb", "shell", remote_cmd],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=120,
+    )
+    parser = InstrumentationParser()
+    for line in (proc.stdout or "").splitlines():
+        parser.feed_line(line)
+    summary = parser.summary
+    if proc.returncode != 0:
+        raise RuntimeError(f"test discovery failed (adb rc={proc.returncode}): {(proc.stderr or proc.stdout or '').strip()}")
+    if summary.instrumentation_failed:
+        raise RuntimeError(f"test discovery failed: {'; '.join(summary.instrumentation_failed)}")
+    if summary.instrumentation_code != -1:
+        raise RuntimeError(
+            f"test discovery terminated with INSTRUMENTATION_CODE={summary.instrumentation_code} (expected -1)"
+        )
+    expected = {(t.classname, t.name) for t in summary.tests}
+    if not expected:
+        raise RuntimeError("test discovery found zero matching tests for the configured filter/shard")
+    return expected
+
+
+def write_suite_summary_json(
+    output_path: Path,
+    suite_name: str,
+    summary: InstrumentationSummary,
+    expected_tests: set[tuple[str, str]] | None,
+    num_shards: int | None,
+    shard_index: int | None,
+    reasons: list[str],
+):
+    """Write a machine-readable JSON summary so aggregate CI gates can verify every shard ran."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "suite_name": suite_name,
+        "num_shards": num_shards,
+        "shard_index": shard_index,
+        "expected_count": len(expected_tests) if expected_tests is not None else None,
+        "executed_count": len(summary.tests),
+        "passed": summary.passed,
+        "failed": summary.failed,
+        "errors": summary.errors,
+        "skipped": summary.skipped,
+        "incomplete": summary.incomplete,
+        "expected_tests": sorted(f"{c}#{m}" for c, m in expected_tests) if expected_tests is not None else [],
+        "executed_tests": sorted(f"{t.classname}#{t.name}" for t in summary.tests),
+        "passed_tests": sorted(f"{t.classname}#{t.name}" for t in summary.tests if t.status == "passed"),
+        "skipped_tests": sorted(f"{t.classname}#{t.name}" for t in summary.tests if t.status == "skipped"),
+        "failure_reasons": list(reasons),
+    }
+    output_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def verify_shard_summaries(
+    results_dir: Path,
+    suite_prefix: str,
+    num_shards: int,
+    required_suites: list[str] | None = None,
+) -> tuple[list[str], dict[str, int]]:
+    """Verify every shard summary exists, passed cleanly, ran every expected test, and did not overlap."""
+    errors: list[str] = []
+    seen_tests: dict[str, str] = {}
+    totals = {"expected": 0, "executed": 0, "passed": 0, "skipped": 0}
+
+    for idx in range(num_shards):
+        suite_name = f"{suite_prefix}-{idx}"
+        path = results_dir / f"SUMMARY-{suite_name}.json"
+        if not path.is_file():
+            errors.append(f"missing shard summary: {path.name}")
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        _check_single_summary(data, suite_name, expected_shards=num_shards, expected_index=idx, errors=errors)
+        totals["expected"] += int(data.get("expected_count") or 0)
+        totals["executed"] += int(data.get("executed_count") or 0)
+        totals["passed"] += int(data.get("passed") or 0)
+        totals["skipped"] += int(data.get("skipped") or 0)
+        for test_id in data.get("executed_tests", []):
+            prior = seen_tests.get(test_id)
+            if prior is not None:
+                errors.append(f"duplicate test across shards ({prior} and {suite_name}): {test_id}")
+            else:
+                seen_tests[test_id] = suite_name
+
+    for suite_name in required_suites or []:
+        path = results_dir / f"SUMMARY-{suite_name}.json"
+        if not path.is_file():
+            errors.append(f"missing required suite summary: {path.name}")
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        _check_single_summary(data, suite_name, expected_shards=None, expected_index=None, errors=errors)
+
+    if totals["expected"] <= 0:
+        errors.append(f"aggregate expected test count for {suite_prefix} is {totals['expected']} (must be > 0)")
+    if totals["passed"] <= 0:
+        errors.append(f"aggregate passed test count for {suite_prefix} is {totals['passed']} (must be > 0)")
+    return errors, totals
+
+
+def _check_single_summary(
+    data: dict,
+    suite_name: str,
+    expected_shards: int | None,
+    expected_index: int | None,
+    errors: list[str],
+):
+    if data.get("suite_name") != suite_name:
+        errors.append(f"{suite_name}: summary suite_name mismatch ({data.get('suite_name')!r})")
+    if expected_shards is not None and data.get("num_shards") != expected_shards:
+        errors.append(f"{suite_name}: expected num_shards={expected_shards}, got {data.get('num_shards')!r}")
+    if expected_index is not None and data.get("shard_index") != expected_index:
+        errors.append(f"{suite_name}: expected shard_index={expected_index}, got {data.get('shard_index')!r}")
+    if data.get("failure_reasons"):
+        errors.append(f"{suite_name}: recorded failure_reasons={data['failure_reasons']}")
+    expected_count = data.get("expected_count")
+    executed_count = int(data.get("executed_count") or 0)
+    passed = int(data.get("passed") or 0)
+    if not isinstance(expected_count, int) or expected_count <= 0:
+        errors.append(f"{suite_name}: expected_count must be > 0, got {expected_count!r}")
+    elif executed_count < expected_count:
+        errors.append(f"{suite_name}: executed {executed_count} < expected {expected_count}")
+    if passed <= 0:
+        errors.append(f"{suite_name}: zero passing tests")
+    if int(data.get("failed") or 0) > 0 or int(data.get("errors") or 0) > 0 or int(data.get("incomplete") or 0) > 0:
+        errors.append(
+            f"{suite_name}: non-zero failures/errors/incomplete "
+            f"(failed={data.get('failed')}, errors={data.get('errors')}, incomplete={data.get('incomplete')})"
+        )
+    expected_set = set(data.get("expected_tests", []))
+    executed_set = set(data.get("executed_tests", []))
+    missing = sorted(expected_set - executed_set)
+    if missing:
+        errors.append(f"{suite_name}: {len(missing)} expected test(s) missing from executed_tests: {', '.join(missing[:5])}")
 
 
 def build_remote_instrument_command(
@@ -601,11 +809,14 @@ def capture_current_logcat(max_bytes: int = DEFAULT_LOGCAT_MAX_BYTES, runner=sub
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run pre-built Android tests with Android Test Orchestrator.")
     parser.add_argument("--collect-evidence-only", action="store_true")
+    parser.add_argument("--verify-shards", action="store_true")
+    parser.add_argument("--suite-prefix", default=None)
+    parser.add_argument("--require-suite", action="append", default=[])
     parser.add_argument("--app-apk", default=None)
     parser.add_argument("--test-apk", default=None)
     parser.add_argument("--util-dir", default=None)
     parser.add_argument("--results-dir", required=True)
-    parser.add_argument("--suite-name", required=True)
+    parser.add_argument("--suite-name", default=None)
     parser.add_argument("--test-package", default=DEFAULT_TEST_PACKAGE)
     parser.add_argument("--runner", default=DEFAULT_RUNNER)
     parser.add_argument("--not-package", default=None)
@@ -613,6 +824,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--num-shards", type=int, default=None)
     parser.add_argument("--shard-index", type=int, default=None)
     parser.add_argument("--skip-app-install", action="store_true")
+    parser.add_argument("--min-executed", type=int, default=1)
+    parser.add_argument("--fail-on-skipped", action="store_true")
+    parser.add_argument("--require-passed-class", default=None)
     parser.add_argument("--logcat-max-bytes", type=int, default=DEFAULT_LOGCAT_MAX_BYTES)
     return parser.parse_args(argv)
 
@@ -620,6 +834,32 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     opts = parse_args(argv)
     results_dir = Path(opts.results_dir)
+    if opts.verify_shards:
+        if not opts.suite_prefix or opts.num_shards is None or opts.num_shards < 1:
+            print("::error::--verify-shards requires --suite-prefix and --num-shards >= 1", file=sys.stderr)
+            return 2
+        errors, totals = verify_shard_summaries(
+            results_dir=results_dir,
+            suite_prefix=opts.suite_prefix,
+            num_shards=opts.num_shards,
+            required_suites=opts.require_suite,
+        )
+        print(
+            f"Aggregate '{opts.suite_prefix}' ({opts.num_shards} shards): "
+            f"expected={totals['expected']} executed={totals['executed']} "
+            f"passed={totals['passed']} skipped={totals['skipped']}",
+            flush=True,
+        )
+        if errors:
+            for err in errors:
+                print(f"::error::{opts.suite_prefix}: {err}", file=sys.stderr)
+            return 1
+        return 0
+
+    if not opts.suite_name:
+        print("::error::--suite-name is required", file=sys.stderr)
+        return 2
+
     results_dir.mkdir(parents=True, exist_ok=True)
     if opts.collect_evidence_only:
         logcat_bytes = capture_current_logcat(max_bytes=opts.logcat_max_bytes)
@@ -640,8 +880,14 @@ def main(argv: list[str]) -> int:
         print("::error::--num-shards and --shard-index must be passed together", file=sys.stderr)
         return 2
 
+    required_classes = (
+        [c.strip() for c in opts.require_passed_class.split(",") if c.strip()]
+        if opts.require_passed_class
+        else []
+    )
     log_path = results_dir / f"{opts.suite_name}.log"
     xml_path = results_dir / f"TEST-{opts.suite_name}.xml"
+    summary_json_path = results_dir / f"SUMMARY-{opts.suite_name}.json"
 
     logcat = LogcatRecorder(max_bytes=opts.logcat_max_bytes)
     logcat.start()
@@ -653,11 +899,24 @@ def main(argv: list[str]) -> int:
             print(case.message, flush=True)
 
     parser = InstrumentationParser(on_case_finished=log_case)
+    expected_tests: set[tuple[str, str]] | None = None
     reasons: list[str] = []
     adb_rc = 0
     try:
         install_apks(opts.app_apk, opts.test_apk, opts.util_dir, opts.skip_app_install)
         services_cp = resolve_services_classpath()
+        expected_tests = discover_expected_tests(
+            test_package=opts.test_package,
+            runner=opts.runner,
+            not_package=opts.not_package,
+            test_class=opts.test_class,
+            num_shards=opts.num_shards,
+            shard_index=opts.shard_index,
+        )
+        print(
+            f"Discovered {len(expected_tests)} expected test(s) for suite '{opts.suite_name}'.",
+            flush=True,
+        )
         remote_cmd = build_remote_instrument_command(
             services_classpath=services_cp,
             test_package=opts.test_package,
@@ -685,7 +944,12 @@ def main(argv: list[str]) -> int:
         adb_rc = proc.wait()
 
         summary = parser.summary
-        reasons = summary.failure_reasons()
+        reasons = summary.failure_reasons(
+            expected_tests=expected_tests,
+            min_executed=opts.min_executed,
+            fail_on_skipped=opts.fail_on_skipped,
+            required_passed_classes=required_classes,
+        )
         if adb_rc != 0:
             reasons.insert(0, f"adb shell exited with status {adb_rc}")
     except Exception as exc:
@@ -693,6 +957,15 @@ def main(argv: list[str]) -> int:
         reasons = [f"runner setup failed: {exc}"]
     finally:
         write_junit_xml(parser.summary, opts.suite_name, xml_path)
+        write_suite_summary_json(
+            output_path=summary_json_path,
+            suite_name=opts.suite_name,
+            summary=parser.summary,
+            expected_tests=expected_tests,
+            num_shards=opts.num_shards,
+            shard_index=opts.shard_index,
+            reasons=reasons,
+        )
         logcat_bytes = logcat.stop()
         if reasons:
             evidence = write_failure_evidence(results_dir, opts.suite_name, logcat_bytes)
@@ -703,10 +976,12 @@ def main(argv: list[str]) -> int:
             )
 
     summary = parser.summary
+    expected_str = str(len(expected_tests)) if expected_tests is not None else "unknown"
     print(
-        f"Suite '{opts.suite_name}': total={len(summary.tests)} passed={summary.passed} "
-        f"failed={summary.failed} errors={summary.errors} skipped={summary.skipped} "
-        f"incomplete={summary.incomplete} code={summary.instrumentation_code} adb_rc={adb_rc}",
+        f"Suite '{opts.suite_name}': expected={expected_str} total={len(summary.tests)} "
+        f"passed={summary.passed} failed={summary.failed} errors={summary.errors} "
+        f"skipped={summary.skipped} incomplete={summary.incomplete} "
+        f"code={summary.instrumentation_code} adb_rc={adb_rc}",
         flush=True,
     )
     if reasons:

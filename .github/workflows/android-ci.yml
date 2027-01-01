@@ -466,7 +466,7 @@ jobs:
           script: |
             bash scripts/ci_system_dialogs.sh || { bash scripts/ci_run_orchestrator.sh --collect-evidence-only --results-dir app/build/outputs/androidTest-results --suite-name "github-api35-shard-${{ matrix.shard }}-preflight"; exit 1; }
             bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name "github-api35-shard-${{ matrix.shard }}" --not-package com.tinkernorth.dish.screenshots --num-shards 4 --shard-index "${{ matrix.shard }}"
-            if [ "${{ matrix.shard }}" = "0" ]; then adb uninstall com.tinkernorth.dish || true; adb uninstall com.tinkernorth.dish.test || true; bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/play/debug/app-play-debug.apk --test-apk app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name play-api35-smoke --class com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest; fi
+            if [ "${{ matrix.shard }}" = "0" ]; then adb uninstall com.tinkernorth.dish || true; adb uninstall com.tinkernorth.dish.test || true; bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/play/debug/app-play-debug.apk --test-apk app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name play-api35-smoke --class com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest --fail-on-skipped --require-passed-class com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest; fi
 
       - name: Upload instrumented test results and failure evidence (shard ${{ matrix.shard }})
         if: always()
@@ -494,6 +494,27 @@ jobs:
             echo "::error::One or more API 35 emulator shards did not succeed (result: ${SHARDS})"
             exit 1
           fi
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download API 35 shard summaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: instrumented-test-results-shard-*
+          merge-multiple: true
+          path: shard-results
+
+      - name: Verify all API 35 shards and Play smoke ran every expected test
+        run: >-
+          python3 scripts/ci_run_orchestrator.py
+          --verify-shards
+          --results-dir shard-results
+          --suite-prefix github-api35-shard
+          --num-shards 4
+          --require-suite play-api35-smoke
 
   native-armv7:
     name: C++ host tests (32-bit ARM, qemu)
@@ -668,7 +689,7 @@ jobs:
           emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh || { bash scripts/ci_run_orchestrator.sh --collect-evidence-only --results-dir app/build/outputs/androidTest-results --suite-name github-api24-screen-viewer-preflight; exit 1; }
-            bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name github-api24-screen-viewer --class com.tinkernorth.dish.integration.ScreenViewerIntegrationTest
+            bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name github-api24-screen-viewer --class com.tinkernorth.dish.integration.ScreenViewerIntegrationTest --fail-on-skipped --require-passed-class com.tinkernorth.dish.integration.ScreenViewerIntegrationTest
 
       - name: Upload instrumented test results and failure evidence
         if: always()
@@ -762,3 +783,23 @@ jobs:
             echo "::error::One or more API 28 ARM translation shards did not succeed (result: ${SHARDS})"
             exit 1
           fi
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download API 28 ARM shard summaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: instrumented-arm-translation-results-shard-*
+          merge-multiple: true
+          path: shard-results
+
+      - name: Verify all API 28 ARM shards ran every expected test
+        run: >-
+          python3 scripts/ci_run_orchestrator.py
+          --verify-shards
+          --results-dir shard-results
+          --suite-prefix amazon-api28-shard
+          --num-shards 4

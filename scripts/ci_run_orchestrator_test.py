@@ -267,17 +267,28 @@ class FailureEvidenceTest(unittest.TestCase):
             with (
                 mock.patch.object(orch, "install_apks"),
                 mock.patch.object(orch, "resolve_services_classpath", return_value="/svc.apk"),
+                mock.patch.object(
+                    orch,
+                    "discover_expected_tests",
+                    return_value={("com.tinkernorth.dish.MainActivityLaunchTest", "launch")},
+                ),
                 mock.patch.object(orch, "LogcatRecorder", FakeLogcat),
                 mock.patch.object(orch.subprocess, "Popen", return_value=FakeInstrumentProc(passing_stream)),
             ):
                 rc_pass = orch.main([*common, "--suite-name", "green"])
             self.assertEqual(0, rc_pass)
             self.assertTrue((results / "TEST-green.xml").is_file())
+            self.assertTrue((results / "SUMMARY-green.json").is_file())
             self.assertFalse((results / "green.logcat.txt").exists())
 
             with (
                 mock.patch.object(orch, "install_apks"),
                 mock.patch.object(orch, "resolve_services_classpath", return_value="/svc.apk"),
+                mock.patch.object(
+                    orch,
+                    "discover_expected_tests",
+                    return_value={("com.tinkernorth.dish.MainActivityLaunchTest", "launch")},
+                ),
                 mock.patch.object(orch, "LogcatRecorder", FakeLogcat),
                 mock.patch.object(orch.subprocess, "Popen", return_value=FakeInstrumentProc(failing_stream)),
                 mock.patch.object(orch, "capture_crash_log", return_value=False),
@@ -287,6 +298,7 @@ class FailureEvidenceTest(unittest.TestCase):
                 rc_fail = orch.main([*common, "--suite-name", "red"])
             self.assertEqual(1, rc_fail)
             self.assertTrue((results / "TEST-red.xml").is_file())
+            self.assertTrue((results / "SUMMARY-red.json").is_file())
             self.assertTrue((results / "red.logcat.txt").is_file())
             self.assertIn("threadtime", (results / "red.logcat.txt").read_text(encoding="utf-8"))
 
@@ -322,6 +334,182 @@ def device_lanes_missing_evidence_upload(workflow_text: str) -> list[str]:
         if ret is None or int(ret.group(1)) > 14:
             bad.append(f"{name}: upload-artifact missing bounded retention-days (<= 14)")
     return bad
+
+
+class ExecutedTestGuardTest(unittest.TestCase):
+    def test_missing_expected_tests_fail_even_when_executed_subset_passed(self):
+        stream = """\
+INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.A
+INSTRUMENTATION_STATUS: test=one
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.A
+INSTRUMENTATION_STATUS: test=one
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_CODE: -1
+"""
+        summary = parse_stream(stream)
+        expected = {("com.tinkernorth.dish.A", "one"), ("com.tinkernorth.dish.A", "two")}
+        reasons = summary.failure_reasons(expected_tests=expected)
+        self.assertTrue(any("1 of 2 expected test(s) never executed" in r for r in reasons), reasons)
+        self.assertTrue(any("com.tinkernorth.dish.A#two" in r for r in reasons), reasons)
+
+    def test_fail_on_skipped_and_required_passed_class_catch_skipped_tv_or_targeted_suites(self):
+        stream = """\
+INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.integration.TvPlayAndNavigationIntegrationTest
+INSTRUMENTATION_STATUS: test=firstLaunch
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.integration.TvPlayAndNavigationIntegrationTest
+INSTRUMENTATION_STATUS: test=firstLaunch
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.integration.TvCriticalFlowE2eTest
+INSTRUMENTATION_STATUS: test=tvDrawer
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.integration.TvCriticalFlowE2eTest
+INSTRUMENTATION_STATUS: test=tvDrawer
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: runs on Google TV only
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_CODE: -1
+"""
+        summary = parse_stream(stream)
+        reasons = summary.failure_reasons(
+            expected_tests={
+                ("com.tinkernorth.dish.integration.TvPlayAndNavigationIntegrationTest", "firstLaunch"),
+                ("com.tinkernorth.dish.integration.TvCriticalFlowE2eTest", "tvDrawer"),
+            },
+            fail_on_skipped=True,
+            required_passed_classes=[
+                "com.tinkernorth.dish.integration.TvCriticalFlowE2eTest",
+                "com.tinkernorth.dish.integration.TvPlayAndNavigationIntegrationTest",
+            ],
+        )
+        self.assertTrue(any("--fail-on-skipped" in r for r in reasons), reasons)
+        self.assertTrue(any("TvCriticalFlowE2eTest" in r and "zero passing tests" in r for r in reasons), reasons)
+
+    def test_discover_expected_tests_lists_tests_and_rejects_empty_discovery(self):
+        listing = (
+            "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.A\n"
+            "INSTRUMENTATION_STATUS: test=one\n"
+            "INSTRUMENTATION_STATUS_CODE: 1\n"
+            "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.A\n"
+            "INSTRUMENTATION_STATUS: test=one\n"
+            "INSTRUMENTATION_STATUS_CODE: 0\n"
+            "INSTRUMENTATION_CODE: -1\n"
+        )
+        found = orch.discover_expected_tests(
+            test_package=orch.DEFAULT_TEST_PACKAGE,
+            runner=orch.DEFAULT_RUNNER,
+            not_package="com.tinkernorth.dish.screenshots",
+            test_class=None,
+            num_shards=4,
+            shard_index=1,
+            run_cmd=lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, stdout=listing, stderr=""),
+        )
+        self.assertEqual({("com.tinkernorth.dish.A", "one")}, found)
+
+        empty_listing = "INSTRUMENTATION_RESULT: stream=OK (0 tests)\nINSTRUMENTATION_CODE: -1\n"
+        with self.assertRaisesRegex(RuntimeError, "zero matching tests"):
+            orch.discover_expected_tests(
+                test_package=orch.DEFAULT_TEST_PACKAGE,
+                runner=orch.DEFAULT_RUNNER,
+                not_package=None,
+                test_class="com.tinkernorth.dish.MissingTest",
+                num_shards=None,
+                shard_index=None,
+                run_cmd=lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, stdout=empty_listing, stderr=""),
+            )
+
+    def test_verify_shard_summaries_passes_complete_partition_and_catches_missing_or_overlapping_shards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp)
+            for idx in range(4):
+                s = parse_stream(
+                    f"INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.S{idx}\n"
+                    f"INSTRUMENTATION_STATUS: test=case{idx}\n"
+                    f"INSTRUMENTATION_STATUS_CODE: 1\n"
+                    f"INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.S{idx}\n"
+                    f"INSTRUMENTATION_STATUS: test=case{idx}\n"
+                    f"INSTRUMENTATION_STATUS_CODE: 0\n"
+                    f"INSTRUMENTATION_CODE: -1\n"
+                )
+                orch.write_suite_summary_json(
+                    results / f"SUMMARY-github-shard-{idx}.json",
+                    f"github-shard-{idx}",
+                    s,
+                    {(f"com.tinkernorth.dish.S{idx}", f"case{idx}")},
+                    num_shards=4,
+                    shard_index=idx,
+                    reasons=[],
+                )
+            smoke = parse_stream(
+                "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.MainActivityLaunchTest\n"
+                "INSTRUMENTATION_STATUS: test=launch\n"
+                "INSTRUMENTATION_STATUS_CODE: 1\n"
+                "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.MainActivityLaunchTest\n"
+                "INSTRUMENTATION_STATUS: test=launch\n"
+                "INSTRUMENTATION_STATUS_CODE: 0\n"
+                "INSTRUMENTATION_CODE: -1\n"
+            )
+            orch.write_suite_summary_json(
+                results / "SUMMARY-play-api35-smoke.json",
+                "play-api35-smoke",
+                smoke,
+                {("com.tinkernorth.dish.MainActivityLaunchTest", "launch")},
+                num_shards=None,
+                shard_index=None,
+                reasons=[],
+            )
+
+            errors, totals = orch.verify_shard_summaries(results, "github-shard", 4, ["play-api35-smoke"])
+            self.assertEqual([], errors)
+            self.assertEqual({"expected": 4, "executed": 4, "passed": 4, "skipped": 0}, totals)
+
+            # Missing required extra suite fails.
+            (results / "SUMMARY-play-api35-smoke.json").unlink()
+            errors_missing_smoke, _ = orch.verify_shard_summaries(results, "github-shard", 4, ["play-api35-smoke"])
+            self.assertTrue(any("SUMMARY-play-api35-smoke.json" in e for e in errors_missing_smoke), errors_missing_smoke)
+
+            # Duplicate test across shards (X-3 class) fails.
+            shard0 = (results / "SUMMARY-github-shard-0.json").read_text(encoding="utf-8")
+            (results / "SUMMARY-github-shard-3.json").write_text(
+                shard0.replace('"github-shard-0"', '"github-shard-3"').replace('"shard_index": 0', '"shard_index": 3'),
+                encoding="utf-8",
+            )
+            errors_dup, _ = orch.verify_shard_summaries(results, "github-shard", 4)
+            self.assertTrue(any("duplicate test across shards" in e for e in errors_dup), errors_dup)
+
+            # Missing shard fails.
+            (results / "SUMMARY-github-shard-2.json").unlink()
+            errors_missing, _ = orch.verify_shard_summaries(results, "github-shard", 4)
+            self.assertTrue(any("SUMMARY-github-shard-2.json" in e for e in errors_missing), errors_missing)
+
+
+class DeviceLaneExecutionGuardWorkflowTest(unittest.TestCase):
+    def test_every_device_aggregate_gate_verifies_shard_summaries(self):
+        ci = (ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        for gate_job, prefix in (
+            ("instrumented", "github-api35-shard"),
+            ("instrumented-arm-translation", "amazon-api28-shard"),
+        ):
+            with self.subTest(job=gate_job):
+                body = rt.job(ci, gate_job)
+                self.assertIn("--verify-shards", body)
+                self.assertIn(f"--suite-prefix {prefix}", body)
+
+    def test_targeted_device_lanes_forbid_skips_and_require_expected_classes(self):
+        ci = (ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        oldest = rt.job(ci, "instrumented-oldest-android")
+        self.assertIn("--fail-on-skipped", oldest)
+        self.assertIn("--require-passed-class com.tinkernorth.dish.integration.ScreenViewerIntegrationTest", oldest)
+        api35 = rt.job(ci, "instrumented-shard")
+        self.assertIn("--suite-name play-api35-smoke", api35)
+        self.assertIn(
+            "--require-passed-class com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest",
+            api35,
+        )
+
+    def test_screenshot_capture_script_rejects_zero_executed_tests(self):
+        capture = (ROOT / "scripts/ci_capture_screenshots.sh").read_text(encoding="utf-8")
+        self.assertIn('grep -qE "OK \\([1-9][0-9]* tests?\\)"', capture)
 
 
 class DeviceLaneEvidenceWorkflowTest(unittest.TestCase):
