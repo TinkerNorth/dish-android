@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.kit
 
 import com.tinkernorth.dish.ui.theme.DishFallbackPalette
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
 
@@ -96,6 +97,84 @@ class FallbackArtHashGoldenTest {
             }
         } finally {
             Locale.setDefault(phoneLanguage)
+        }
+    }
+
+    @Test
+    fun `fallbackMonogramFor splits on all 25 Unicode White_Space code points and not on non-whitespace separators`() {
+        val unicodeWhiteSpace =
+            (0x0009..0x000D).toList() +
+                listOf(0x0020, 0x0085, 0x00A0, 0x1680) +
+                (0x2000..0x200A).toList() +
+                listOf(0x2028, 0x2029, 0x202F, 0x205F, 0x3000)
+        assertEquals(25, unicodeWhiteSpace.size)
+        for (cp in unicodeWhiteSpace) {
+            val sep = cp.toChar()
+            assertEquals(
+                "U+%04X must separate words".format(cp),
+                "AB",
+                fallbackMonogramFor("Alpha${sep}Beta"),
+            )
+        }
+
+        val notWhiteSpace = listOf(0x001C, 0x001D, 0x001E, 0x001F, 0x200B)
+        for (cp in notWhiteSpace) {
+            val ch = cp.toChar()
+            assertEquals(
+                "U+%04X must not separate words".format(cp),
+                "AL",
+                fallbackMonogramFor("Alpha${ch}Beta"),
+            )
+        }
+    }
+
+    @Test
+    fun `wordsOf handles a 1 MB title with linear work`() {
+        val smallWordCount = 32_768
+        val largeWordCount = 524_288 // 1 MB when repeated as "a "
+        val small = CountingCharSequence("a ".repeat(smallWordCount))
+        val large = CountingCharSequence("a ".repeat(largeWordCount))
+
+        assertEquals(smallWordCount, wordsOf(small).size)
+        assertEquals(largeWordCount, wordsOf(large).size)
+        assertEquals("AA", fallbackMonogramFor("a ".repeat(largeWordCount)))
+
+        val scale = large.unitsOfWork.toDouble() / small.unitsOfWork.toDouble()
+        assertTrue(
+            "1 MB work must stay linear in length (got ${large.unitsOfWork} for ${large.length})",
+            large.unitsOfWork <= large.length.toLong() * 10L,
+        )
+        assertTrue("16x input must scale linearly (got ${"%.2f".format(scale)}x)", scale <= 20.0)
+    }
+
+    private class CountingCharSequence(
+        private val backing: String,
+        private val start: Int = 0,
+        private val end: Int = backing.length,
+        private val work: LongArray = longArrayOf(0L),
+    ) : CharSequence {
+        val unitsOfWork: Long
+            get() = work[0]
+
+        override val length: Int
+            get() = end - start
+
+        override fun get(index: Int): Char {
+            work[0] += 1L
+            return backing[start + index]
+        }
+
+        override fun subSequence(
+            startIndex: Int,
+            endIndex: Int,
+        ): CharSequence {
+            work[0] += (endIndex - startIndex).toLong()
+            return CountingCharSequence(backing, start + startIndex, start + endIndex, work)
+        }
+
+        override fun toString(): String {
+            work[0] += length.toLong()
+            return backing.substring(start, end)
         }
     }
 }
