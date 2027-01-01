@@ -586,6 +586,33 @@ tasks.register<Exec>("nativeTest") {
     )
 }
 
+// AGP 9.5.3's UTP worker drops ANDROID_ADB_SERVER_PORT and falls back to the default adb server
+// on port 5037. Refuse connected*AndroidTest execution while a non-default port is set so builds
+// never silently reach unrelated devices on the default server (see CONTRIBUTING.md).
+val nonDefaultAdbServerPort =
+    providers
+        .environmentVariable("ANDROID_ADB_SERVER_PORT")
+        .orElse(providers.systemProperty("ANDROID_ADB_SERVER_PORT"))
+        .map { it.trim() }
+        .map { port -> if (port.isNotEmpty() && port != "5037") port else "" }
+        .orElse("")
+
+tasks.matching { it.name.startsWith("connected") && it.name.endsWith("AndroidTest") }.configureEach {
+    val portProvider = nonDefaultAdbServerPort
+    val taskPath = path
+    doFirst {
+        val port = portProvider.get()
+        if (port.isNotEmpty()) {
+            throw GradleException(
+                "Refusing $taskPath while ANDROID_ADB_SERVER_PORT=$port (non-default): AGP's UTP " +
+                    "worker drops ANDROID_ADB_SERVER_PORT and talks to the default adb server on " +
+                    "port 5037, which can reach unrelated devices. Run instrumented tests against a " +
+                    "private adb server via scripts/ci_run_orchestrator.sh (see CONTRIBUTING.md).",
+            )
+        }
+    }
+}
+
 tasks.register<Copy>("copyAndroidTestUtilApks") {
     group = "verification"
     description = "Copy Android Test Orchestrator and test-services APKs for pre-built CI emulator shards."
