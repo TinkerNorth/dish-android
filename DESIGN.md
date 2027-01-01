@@ -141,11 +141,9 @@ view (the recipe is a one-line `<selector>` in `res/color/`).
 |---|---|
 | spacing T-shirt scale | `spacing_xs` (4) → `spacing_6xl` (24) in 10 steps |
 | strokes + corners | `border_thin`, `divider_height`, `corner_chip`, `corner_picker_row`, `corner_button`, `corner_card`, `corner_notification`, `corner_pill` |
-| icon sizes | `icon_dot[_lg]`, `icon_picker_glyph`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg` |
+| icon sizes | `icon_dot_lg`, `icon_picker_glyph`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg` |
 | card | `card_padding`, `card_margin_bottom`, `card_status_min_height`, `card_status_mark_size` |
-| inline picker row | `picker_row_padding`, `picker_row_margin_top`, `picker_section_margin_top`, `picker_section_padding_bottom`, `picker_label_margin_end` |
-| chip | `chip_padding_horizontal/_vertical`, `chip_margin_end` |
-| dialog / overlay | `dialog_inline_max_width` |
+| chip | `chip_padding_horizontal`, `chip_min_height`, `chip_margin_end` |
 | notification | `notification_rail_width`, `notification_elevation`, `notification_padding_horizontal/_vertical`, `notification_text_leading_indent`, `notification_text_title/_body/_action` |
 | low power | `low_power_chip_scroll_clearance`, `low_power_dim_body_max_width`, `low_power_drift_step` (how far the dim's words move at each step), `low_power_drift_margin` (how far they keep from the edges, past the bars and any cutout) |
 | text sizes (role-named sp) | `text_caption` (10) → `text_hero` (48); see `text_appearance.xml` for the canonical mapping into TextAppearance styles |
@@ -318,11 +316,11 @@ wires `materialButtonStyle = Widget.Dish.Button` as the global default):
 |---|---|---|---|
 | `Widget.Dish.Card` | `Widget.Material3.CardView.Outlined` | `colorSurface` bg, `corner_card` radius, `elevation_none`, `colorCardStroke` stroke (`border_thin`) | every `MaterialCardView` in the app |
 | `Widget.Dish.Toolbar` | `Widget.Material3.Toolbar` | `colorBackground` bg, `colorOnSurface` title, `ic_chevron_left` nav icon, action-bar height | both Activity toolbars (Settings + Connections) |
-| `Widget.Dish.StatusDot.Small` | `""` | `icon_dot` size + `dot_circle` background | small status indicators |
 | `Widget.Dish.StatusDot.Large` | `""` | `icon_dot_lg` size + `dot_circle` background | slot-card / row status indicators |
 | `Widget.Dish.LowPower` | `""` | `match_parent` both ways, `colorLowPowerBackground` fill, `gone` by default; takes no taps, because the gamepad host swallows the gesture that wakes the screen | the low-power dim's root (`overlay_low_power.xml`) |
 | `Widget.Dish.Switch` | `Widget.Material3.CompoundButton.MaterialSwitch` | hides side labels (`textOn`/`textOff` empty, `showText=false`); thumb + track colors come from the Material theme | every `com.google.android.material.materialswitch.MaterialSwitch` in the app (M3 widget class, different from the M2 `SwitchMaterial` the codebase used pre-migration) |
-| `Widget.Dish.EditText.Pin` | `Widget.AppCompat.EditText` | numeric input, center gravity, `text_display` size, `colorOnSurface`, monospace, 0.30 spacing, `bg_pair_pin_field` drawable, `card_padding` padding | pair-PIN entry field (API 26+ `autofillHints` + `importantForAutofill` stay inline at the callsite; style items can't carry `tools:targetApi`) |
+| `Widget.Dish.TextInputLayout.Pin` | `Widget.Material3.TextInputLayout.OutlinedBox` | `colorPrimary` resting/focused stroke (`border_thin`), `corner_picker_row` box corners, `colorError` error stroke, hint/counter off | pair-PIN outlined input container wrapping `Widget.Dish.EditText.Pin` |
+| `Widget.Dish.EditText.Pin` | `Widget.Material3.TextInputEditText.OutlinedBox` | numeric input, center gravity, `text_display` size, `colorOnSurface`, monospace, 0.30 spacing | pair-PIN entry field inside `Widget.Dish.TextInputLayout.Pin` (API 26+ `autofillHints` + `importantForAutofill` stay inline at the callsite; style items can't carry `tools:targetApi`) |
 | `Widget.Dish.Icon.Card` | `""` | `icon_card_glyph` size + `colorPrimary` tint | leading single-tone glyphs on Settings card rows (ic_bug, ic_shield) |
 
 ---
@@ -517,7 +515,7 @@ pad.
 1. Is the value unique to one callsite? **Stay inline** and accept the
    literal: adding a one-callsite token is more drift than it prevents.
 2. Is it shared across 2+ callsites? Add a primitive + semantic ref.
-3. Is it a per-component aspect (`card_padding`, `chip_corner_radius`,
+3. Is it a per-component aspect (`card_padding`, `corner_chip`,
    `notification_rail_width`)? Add a component-scoped semantic name in the
    appropriate `dimens.xml` section. Changing it moves all callsites in
    lockstep without affecting unrelated rows.
@@ -717,7 +715,7 @@ deeper), the error red can drop below AA. Compute before adopting.
 | Motion interpolators | `app/src/main/res/interpolator/*.xml` |
 | TextAppearance styles | `app/src/main/res/values/text_appearance.xml` |
 | Widget styles (non-button) | `app/src/main/res/values/styles_widgets.xml` |
-| Button styles + themes | `app/src/main/res/values/themes.xml` (+ `values-night/themes.xml` for dark-mode overrides) |
+| Button styles + themes | `app/src/main/res/values/themes.xml` |
 | Low-power dim | `app/src/main/java/com/tinkernorth/dish/ui/common/LowPowerDim.kt` (`LowPowerDims` lays it over every screen), `LowPowerDrift.kt` (where its words go), `LowPowerFace.kt` (what they say), `app/src/main/res/layout/overlay_low_power.xml` |
 | Layout composites | `app/src/main/res/layout/section_header.xml`, `card_row_icon_label_value.xml`, `overlay_stream_tile.xml`, `overlay_low_power_chip.xml`, `view_notification_preview.xml` |
 | Activity extensions | `app/src/main/java/com/tinkernorth/dish/ui/common/ActivityExtensions.kt` |
@@ -745,16 +743,15 @@ for tips and inside `DonateActivity`. The one touchpoint is shared and lives
 in `src/main`: the support card, the last one in Settings
 (`SettingsSections.kt`). It reads the flavor's `TIP_OFFER`
 (`ui/donate/TipOffer.kt`) the way the Settings update rows read
-`UpdateNotices.supported`: an `Ask` carries the card's wording and the
-flavor's `SupporterCheck`, and `None` hides the card. `DonateActivity` is a
-`nav_graph` destination reached through `DishNavigator.toDonate()`.
+`UpdateNotices.supported`: an `Ask` carries the card's wording, and `None`
+hides the card. `DonateActivity` is a `nav_graph` destination reached
+through `DishNavigator.toDonate()`.
 
 Code two flavors share lives in a directory of its own, wired into both
 flavors' source sets in `app/build.gradle.kts`:
 
 - `src/donate` (github and play): `TIP_OFFER` as an `Ask` built from each
-  flavor's own `donate_bar_ask`, `settings_support_body` and
-  `Context.isSupporter()`, and the donate screen's shared copy
+  flavor's own `settings_support_body`, and the donate screen's shared copy
   (`donate_eyebrow`, `donate_h1`, `donate_why_*`, `donate_thanks`, in all
   six locales), the `donate_why_row` include with its `bg_pulse_dot`, and
   the hero dimensions. `src/testDonate` holds its tests.
@@ -763,9 +760,8 @@ flavors' source sets in `app/build.gradle.kts`:
   `src/testStoreUpdates` holds its tests.
 
 Each flavor with a donate screen supplies its own `DonateActivity`,
-`activity_donate.xml` (plus `layout-sw600dp`), and the three strings whose
-wording differs (`donate_bar_ask`, `donate_lead`, `settings_support_body`),
-in all six locales:
+`activity_donate.xml`, and the two strings whose wording differs
+(`donate_lead`, `settings_support_body`), in all six locales:
 
 - `src/github`: the payment rail cards and their URLs. Nothing in here
   compiles into the Play or the Amazon artifact, so neither store build
@@ -776,16 +772,15 @@ in all six locales:
   `TipCatalog` with the product ids, and `SupporterPlanMemory`, which
   `source/store/SupporterPlanStore.kt` backs with SharedPreferences to
   remember which base plan a purchase token bought (Play reports only the
-  product), the plan a launched change is expected to produce, and whether
-  a subscription was active the last time Play answered; `DonateViewModel`
-  maps that state for the screen, `donate_tier_button.xml` and
-  `donate_tier_button_current.xml` are the inflated tier buttons,
-  `donate_supporter_card.xml` is the card for the active subscription, and
-  `di/BillingModule.kt` binds the gateway and the store. Product ids are
-  permanent in Play Console and name tiers, not amounts; prices are read
-  from Play at runtime. The billing client connects only when the donate
-  screen opens, plus one purchase check per launch on a device that last
-  saw a subscription, so the stream path never pays for it.
+  product) and the plan a launched change is expected to produce;
+  `DonateViewModel` maps that state for the screen,
+  `donate_tier_button.xml` and `donate_tier_button_current.xml` are the
+  inflated tier buttons, `donate_supporter_card.xml` is the card for the
+  active subscription, and `di/BillingModule.kt` binds the gateway and the
+  store. Product ids are permanent in Play Console and name tiers, not
+  amounts; prices are read from Play at runtime. The billing client
+  connects only when the donate screen opens, so the stream path never pays
+  for it.
 
 `src/amazon` has no donate screen: its `TIP_OFFER` is `TipOffer.None`, so
 no donation surface shows, and its `DonateActivity` closes as it opens,
