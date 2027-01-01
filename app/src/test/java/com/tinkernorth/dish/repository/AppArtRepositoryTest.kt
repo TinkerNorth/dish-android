@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.repository
 
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
 import java.nio.file.Files
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 class AppArtRepositoryTest {
@@ -266,6 +268,55 @@ class AppArtRepositoryTest {
                 dir.deleteRecursively()
             }
         }
+
+    @Test
+    fun `moonlight background revalidation clears stale memory cache when cover bytes change`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("dish-art-ml-reval").toFile()
+            try {
+                var clock = 1_000L
+                val refreshedSignal = CompletableDeferred<Unit>()
+                val transport =
+                    FakeArtTransport(
+                        AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePng, null),
+                        onFetch = { call -> if (call == 2) refreshedSignal.complete(Unit) },
+                    )
+                val mem = Collections.synchronizedMap(LinkedHashMap<String, ByteArray>())
+                val engine =
+                    AppArtCacheEngine(
+                        cacheDir = dir,
+                        transport = transport,
+                        decoder = FakeArtDecoder(validateHeader = true),
+                        ioDispatcher = Dispatchers.IO,
+                        memoryCache = MapAppArtMemoryCache(mem),
+                        nowMs = { clock },
+                        backgroundScope = this,
+                    )
+
+                val hostId = "${MoonlightHost.ID_PREFIX}host-1"
+                assertArrayEquals(fakePng, engine.load(hostId, "101", "cover"))
+                assertEquals(1, transport.calls.get())
+
+                // Advance past the 6 h background-revalidation threshold while still inside 24 h disk TTL.
+                mem.clear()
+                clock += MOONLIGHT_REVALIDATE_AFTER_MS + 1_000L
+                transport.reply = AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePngV2, null)
+                assertArrayEquals(fakePng, engine.load(hostId, "101", "cover"))
+
+                withTimeout(3_000L) { refreshedSignal.await() }
+                var attempts = 0
+                while (mem.isNotEmpty() && attempts < 50) {
+                    delay(10L)
+                    attempts++
+                }
+                assertTrue("memory cache must be cleared after Moonlight cover changes", mem.isEmpty())
+                if (renamesOverAFile(dir)) {
+                    assertArrayEquals(fakePngV2, engine.load(hostId, "101", "cover"))
+                }
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
 }
 
 private class CancellableArtTransport(
@@ -292,6 +343,7 @@ private class CancellableArtTransport(
 private class FakeArtTransport(
     var reply: AppArtFetchResult,
     private val delayMs: Long = 0L,
+    private val onFetch: (Int) -> Unit = {},
 ) : AppArtTransport {
     val calls = AtomicInteger(0)
     val seenEtags = mutableListOf<String?>()
@@ -302,10 +354,12 @@ private class FakeArtTransport(
         variant: String,
         etag: String?,
     ): AppArtFetchResult {
-        calls.incrementAndGet()
+        val call = calls.incrementAndGet()
         seenEtags.add(etag)
         if (delayMs > 0L) delay(delayMs)
-        return reply
+        val result = reply
+        onFetch(call)
+        return result
     }
 }
 

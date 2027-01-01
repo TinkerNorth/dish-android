@@ -98,8 +98,7 @@ internal class PlaySurfaceControlSession(
         if (!rt.media.surfaceClosed) rt.inputBridge.pollFastState(isAnyBlockingChromeOpen())
     }
 
-    fun onHardwareMouseChanged(connected: Boolean) {
-        if (connected) Unit
+    fun onHardwareMouseChanged() {
         handlePeripheralChanged()
         reconcilePointerCapture()
     }

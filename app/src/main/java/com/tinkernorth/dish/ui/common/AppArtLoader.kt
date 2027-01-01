@@ -17,6 +17,7 @@ import com.tinkernorth.dish.repository.DEFAULT_COVER_WIDTH_PX
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapNotNull
 
 /**
  * Stable Compose bridge over [AppArtRepository] keeping all artwork caching, ETag validation, and
@@ -89,19 +90,11 @@ fun rememberAppArtImage(
             return@produceState
         }
         // Cold-boot / offline retry (RC-3): wait for host readiness signal and retry until artwork resolves.
-        val resolved =
-            activeLoader
-                .readinessFlow(cleanHostId)
-                .drop(1)
-                .firstOrNull {
-                    val retried = activeLoader.loadImage(cleanHostId, cleanAppId, variant, expectedEtag, maxWidthPx, maxHeightPx)
-                    if (retried != null) {
-                        value = retried
-                        true
-                    } else {
-                        false
-                    }
-                }
-        if (resolved != null) Unit
+        activeLoader
+            .readinessFlow(cleanHostId)
+            .drop(1)
+            .mapNotNull { activeLoader.loadImage(cleanHostId, cleanAppId, variant, expectedEtag, maxWidthPx, maxHeightPx) }
+            .firstOrNull()
+            ?.let { value = it }
     }
 }

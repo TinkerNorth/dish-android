@@ -403,8 +403,7 @@ class PlayLaunchCoordinator internal constructor(
     }
 
     private fun emitEvent(event: PlayDomainEvent) {
-        val ok = _events.trySend(event)
-        if (ok.isSuccess) Unit
+        _events.trySend(event)
     }
 }
 

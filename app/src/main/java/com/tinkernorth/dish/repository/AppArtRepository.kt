@@ -210,8 +210,7 @@ internal class AppArtCacheEngine<T : Any>(
         val prefix = hostPrefix(hostId)
         for (key in negativeCache.keys) {
             if (key.startsWith(prefix)) {
-                val ignored = negativeCache.remove(key)
-                if (ignored != null) Unit
+                negativeCache.remove(key)
             }
         }
     }
@@ -299,8 +298,7 @@ internal class AppArtCacheEngine<T : Any>(
         return when {
             reply.isNotModified && cached != null -> {
                 touchDiskEntry(diskKey)
-                val removed = negativeCache.remove(diskKey)
-                if (removed != null) Unit
+                negativeCache.remove(diskKey)
                 cached.bytes
             }
             reply.isOk && reply.bytes.size <= MAX_ART_PAYLOAD_BYTES && hasSupportedImageHeader(reply.bytes) -> {
@@ -308,8 +306,7 @@ internal class AppArtCacheEngine<T : Any>(
                     reply.etag?.takeIf(String::isNotBlank)
                         ?: if (hostId.startsWith(MoonlightHost.ID_PREFIX)) "ml-${sha256ShortBytes(reply.bytes)}" else null
                 writeDiskEntry(diskKey, reply.bytes, resolvedEtag)
-                val removed = negativeCache.remove(diskKey)
-                if (removed != null) Unit
+                negativeCache.remove(diskKey)
                 reply.bytes
             }
             else -> {
@@ -327,8 +324,8 @@ internal class AppArtCacheEngine<T : Any>(
     ): Boolean {
         val recordedAt = negativeCache[diskKey] ?: return false
         if (now - recordedAt < NEGATIVE_CACHE_TTL_MS) return true
-        val ignored = negativeCache.remove(diskKey, recordedAt)
-        return !ignored && false
+        negativeCache.remove(diskKey, recordedAt)
+        return false
     }
 
     private fun shouldServeDiskDirectly(
@@ -358,11 +355,12 @@ internal class AppArtCacheEngine<T : Any>(
             try {
                 revalidateSemaphore.withPermit {
                     val refreshed = fetchAndUpdateDisk(hostId, appId, variant, diskKey, cached)
-                    if (refreshed != null) Unit
+                    if (refreshed != null && !refreshed.contentEquals(cached.bytes)) {
+                        memoryCache.clear()
+                    }
                 }
             } finally {
-                val ignored = revalidating.remove(diskKey)
-                if (ignored) Unit
+                revalidating.remove(diskKey)
             }
         }
     }
@@ -395,8 +393,7 @@ internal class AppArtCacheEngine<T : Any>(
         synchronized(diskLock) {
             val dataFile = File(cacheDir, "$diskKey.img")
             if (dataFile.isFile) {
-                val ignored = dataFile.setLastModified(nowMs())
-                if (ignored) Unit
+                dataFile.setLastModified(nowMs())
             }
         }
     }
@@ -412,8 +409,7 @@ internal class AppArtCacheEngine<T : Any>(
             val etagFile = File(cacheDir, "$diskKey.etag")
             runCatching {
                 writeAtomically(target, bytes)
-                val touched = target.setLastModified(nowMs())
-                if (touched) Unit
+                target.setLastModified(nowMs())
                 if (!etag.isNullOrBlank()) {
                     writeAtomically(etagFile, etag.toByteArray(Charsets.UTF_8))
                 } else if (etagFile.exists()) {

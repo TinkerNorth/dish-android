@@ -193,14 +193,12 @@ internal class MoonlightPlayInputSink(
     fun ensureVirtualPadAcquired() {
         val conn = moonlight.get(connectionId) ?: return
         if (conn.padFor(VIRTUAL_SLOT_ID) == null) {
-            val acquired =
-                conn.acquirePad(
-                    VIRTUAL_SLOT_ID,
-                    emulatedType = 0,
-                    capabilities = 0,
-                    supportedButtons = DEFAULT_SUPPORTED_BUTTONS,
-                )
-            if (acquired != null) Unit
+            conn.acquirePad(
+                VIRTUAL_SLOT_ID,
+                emulatedType = 0,
+                capabilities = 0,
+                supportedButtons = DEFAULT_SUPPORTED_BUTTONS,
+            )
         }
     }
 

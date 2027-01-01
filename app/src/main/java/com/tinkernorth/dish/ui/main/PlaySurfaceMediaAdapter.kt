@@ -14,7 +14,6 @@ import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
-import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.ViewerPhase
@@ -308,8 +307,7 @@ internal class PlaySurfaceMediaAdapter(
         applyWindowColorMode(video.isHdr10)
     }
 
-    fun closeMoonlightAppIfNeeded(app: ScreenApp): Boolean {
-        if (app.id.isNotEmpty()) Unit
+    fun closeMoonlightAppIfNeeded(): Boolean {
         if (!backend.isMoonlight) return false
         backend.quitMoonlightApp(connectionId)
         return true

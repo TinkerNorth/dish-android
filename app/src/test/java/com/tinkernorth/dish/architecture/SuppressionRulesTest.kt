@@ -84,6 +84,39 @@ class SuppressionRulesTest {
         assertEquals(listOf("-Wno-unused-function"), scanCmakeSuppressions("target_compile_options(a PRIVATE -Wno-unused-function)"))
     }
 
+    @Test
+    fun `production Kotlin sources contain no quiet if-Unit result suppressions`() {
+        val violations = mutableListOf<String>()
+        for (file in layout.productionKotlinFiles()) {
+            for (line in scanQuietUnitSuppressions(file.readText())) {
+                violations.add("${layout.relativePath(file)}:$line")
+            }
+        }
+        assertEquals(
+            "Do not silence return-value or unused-parameter warnings with `if (x) Unit`; " +
+                "make ignorable results explicit or handle the value.",
+            emptyList<String>(),
+            violations,
+        )
+    }
+
+    @Test
+    fun `quiet if-Unit scanner catches dummy suppressions while allowing if-else expressions and comments`() {
+        val sample =
+            """
+            // if (commented) Unit
+            val literal = "if (inString) Unit"
+            fun check(ok: Boolean, flag: Boolean): Unit? {
+                if (ok) Unit
+                if (ok || flag) {
+                    Unit
+                }
+                return if (ok) Unit else null
+            }
+            """.trimIndent()
+        assertEquals(listOf(4, 5), scanQuietUnitSuppressions(sample))
+    }
+
     private fun collectRepoSuppressions(): Map<String, List<String>> {
         val results = sortedMapOf<String, List<String>>()
         val roots = layout.kotlinSourceDirs()
@@ -213,6 +246,52 @@ internal fun scanXmlSuppressions(xml: String): List<String> {
 internal fun scanNativeSuppressions(source: String): List<String> = NOLINT_PATTERN.findAll(source).map { it.value }.toList()
 
 internal fun scanCmakeSuppressions(source: String): List<String> = WNO_FLAG_PATTERN.findAll(source).map { it.value }.toList()
+
+internal fun scanQuietUnitSuppressions(source: String): List<Int> {
+    val tokens = tokenizeKotlin(source)
+    val closeForOpen = mutableMapOf<Int, Int>()
+    val stack = ArrayDeque<Int>()
+    for (i in tokens.indices) {
+        when (tokens[i].kind) {
+            TokKind.LPAREN -> stack.addLast(i)
+            TokKind.RPAREN -> if (stack.isNotEmpty()) closeForOpen[stack.removeLast()] = i
+            else -> Unit
+        }
+    }
+    val hits = mutableListOf<Int>()
+    for (i in tokens.indices) {
+        val isQuietIf = tokens[i].kind == TokKind.WORD && tokens[i].text == "if"
+        val bodyEnd = if (isQuietIf) quietUnitBodyEnd(tokens, i, closeForOpen) else null
+        if (bodyEnd != null) hits.add(tokens[i].line)
+    }
+    return hits
+}
+
+private fun quietUnitBodyEnd(
+    tokens: List<Tok>,
+    ifIndex: Int,
+    closeForOpen: Map<Int, Int>,
+): Int? {
+    val openParen = nextSignificant(tokens, ifIndex + 1)?.takeIf { tokens[it].kind == TokKind.LPAREN }
+    val closeParen = openParen?.let(closeForOpen::get)
+    val bodyEnd = closeParen?.let { nextSignificant(tokens, it + 1) }?.let { matchEmptyUnitBody(tokens, it) }
+    val after = bodyEnd?.let { nextSignificant(tokens, it + 1) }
+    val continuesExpr = after != null && (tokens[after].text == "else" || tokens[after].kind == TokKind.DOT)
+    return if (continuesExpr) null else bodyEnd
+}
+
+private fun matchEmptyUnitBody(
+    tokens: List<Tok>,
+    start: Int,
+): Int? =
+    when {
+        tokens[start].kind == TokKind.WORD && tokens[start].text == "Unit" -> start
+        tokens[start].kind == TokKind.LBRACE -> {
+            val inside = nextSignificant(tokens, start + 1)?.takeIf { tokens[it].kind == TokKind.WORD && tokens[it].text == "Unit" }
+            inside?.let { nextSignificant(tokens, it + 1) }?.takeIf { tokens[it].kind == TokKind.RBRACE }
+        }
+        else -> null
+    }
 
 private val NOINSPECTION_COMMENT = Regex("""\bnoinspection\b""")
 private val XML_COMMENT = Regex("""<!--[\s\S]*?-->""")

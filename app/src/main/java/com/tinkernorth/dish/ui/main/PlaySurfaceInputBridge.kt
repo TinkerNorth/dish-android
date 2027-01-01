@@ -92,8 +92,7 @@ internal class PlaySurfaceInputBridge(
             val handle = sessionSource.sessionHandle(connectionId)
             if (handle >= 0) {
                 val epoch = sessionSource.screenEpoch(connectionId)
-                val sent = nativeGateway.sendSessionMode(handle, next.wireCode, SESSION_MODE_REASON_USER, 0, epoch)
-                if (sent) Unit
+                nativeGateway.sendSessionMode(handle, next.wireCode, SESSION_MODE_REASON_USER, 0, epoch)
             }
         }
         syncNativeInterceptFlags(
@@ -226,11 +225,9 @@ internal class PlaySurfaceInputBridge(
         val latchedOn = before == ModifierLatchState.OFF && after != ModifierLatchState.OFF
         val latchedOff = before != ModifierLatchState.OFF && after == ModifierLatchState.OFF
         if (latchedOn) {
-            val sent = router.sendKey(true, key.hidUsage, modifierState.satelliteMask, modifierState.moonlightMask, false, nowUs)
-            if (sent) Unit
+            router.sendKey(true, key.hidUsage, modifierState.satelliteMask, modifierState.moonlightMask, false, nowUs)
         } else if (latchedOff) {
-            val sent = router.sendKey(false, key.hidUsage, modifierState.satelliteMask, modifierState.moonlightMask, false, nowUs)
-            if (sent) Unit
+            router.sendKey(false, key.hidUsage, modifierState.satelliteMask, modifierState.moonlightMask, false, nowUs)
         }
         callbacks.onModifierStateChanged(modifierState)
     }
@@ -241,8 +238,7 @@ internal class PlaySurfaceInputBridge(
         modifierState = SoftKeyboardModifierState()
         val nowUs = clocks.elapsedNanos() / NS_PER_US
         for (key in active) {
-            val sent = router.sendKey(false, key.hidUsage, 0, 0, false, nowUs)
-            if (sent) Unit
+            router.sendKey(false, key.hidUsage, 0, 0, false, nowUs)
         }
         callbacks.onModifierStateChanged(modifierState)
     }
@@ -251,9 +247,8 @@ internal class PlaySurfaceInputBridge(
         val nowUs = clocks.elapsedNanos() / NS_PER_US
         val satMods = modifierState.satelliteMask
         val mlMods = modifierState.moonlightMask
-        val downSent = router.sendKey(true, hidUsage, satMods, mlMods, false, nowUs)
-        val upSent = router.sendKey(false, hidUsage, satMods, mlMods, false, nowUs + KEY_TAP_STEP_US)
-        if (downSent || upSent) Unit
+        router.sendKey(true, hidUsage, satMods, mlMods, false, nowUs)
+        router.sendKey(false, hidUsage, satMods, mlMods, false, nowUs + KEY_TAP_STEP_US)
         consumeOneShotModifiers(nowUs + KEY_TAP_STEP_US * 2L)
     }
 
@@ -263,9 +258,8 @@ internal class PlaySurfaceInputBridge(
         mlMods: Int,
     ) {
         val nowUs = clocks.elapsedNanos() / NS_PER_US
-        val downSent = router.sendKey(true, hidUsage, satMods, mlMods, false, nowUs)
-        val upSent = router.sendKey(false, hidUsage, satMods, mlMods, false, nowUs + KEY_TAP_STEP_US)
-        if (downSent || upSent) Unit
+        router.sendKey(true, hidUsage, satMods, mlMods, false, nowUs)
+        router.sendKey(false, hidUsage, satMods, mlMods, false, nowUs + KEY_TAP_STEP_US)
     }
 
     override fun onImeCommitText(text: CharSequence) {
@@ -279,8 +273,7 @@ internal class PlaySurfaceInputBridge(
                 return
             }
         }
-        val sent = router.sendText(raw.toByteArray(Charsets.UTF_8))
-        if (sent) Unit
+        router.sendText(raw.toByteArray(Charsets.UTF_8))
         consumeOneShotModifiers(nowUs)
     }
 
@@ -294,16 +287,14 @@ internal class PlaySurfaceInputBridge(
         repeat: Boolean,
         eventTimeUs: Long,
     ) {
-        val sent =
-            router.sendKey(
-                down = down,
-                hidUsage = hidUsage,
-                satModifiers = modifierState.satelliteMask,
-                mlModifiers = modifierState.moonlightMask,
-                repeat = repeat,
-                eventTimeUs = eventTimeUs,
-            )
-        if (sent) Unit
+        router.sendKey(
+            down = down,
+            hidUsage = hidUsage,
+            satModifiers = modifierState.satelliteMask,
+            mlModifiers = modifierState.moonlightMask,
+            repeat = repeat,
+            eventTimeUs = eventTimeUs,
+        )
         if (!down) consumeOneShotModifiers(eventTimeUs)
     }
 
@@ -386,17 +377,15 @@ internal class PlaySurfaceInputBridge(
         cursorSink.updateVirtualMouse(true, frame.normX, frame.normY)
         if (frame.toggleOsk) callbacks.onRequestToggleKeyboard()
         val nowUs = clocks.elapsedNanos() / NS_PER_US
-        val sent =
-            router.sendPointerAbs(
-                normX = frame.normX,
-                normY = frame.normY,
-                buttons = frame.buttonsMask,
-                flags = POINTER_ABS_FLAGS_ALL,
-                wheelV = frame.scrollV,
-                wheelH = frame.scrollH,
-                eventTimeUs = nowUs,
-            )
-        if (sent) Unit
+        router.sendPointerAbs(
+            normX = frame.normX,
+            normY = frame.normY,
+            buttons = frame.buttonsMask,
+            flags = POINTER_ABS_FLAGS_ALL,
+            wheelV = frame.scrollV,
+            wheelH = frame.scrollH,
+            eventTimeUs = nowUs,
+        )
     }
 
     private fun consumeOneShotModifiers(eventTimeUs: Long) {
@@ -406,8 +395,7 @@ internal class PlaySurfaceInputBridge(
         modifierState = after
         for (key in StickyModifierKey.entries) {
             if (before.stateOf(key) == ModifierLatchState.ARMED && after.stateOf(key) == ModifierLatchState.OFF) {
-                val sent = router.sendKey(false, key.hidUsage, after.satelliteMask, after.moonlightMask, false, eventTimeUs)
-                if (sent) Unit
+                router.sendKey(false, key.hidUsage, after.satelliteMask, after.moonlightMask, false, eventTimeUs)
             }
         }
         callbacks.onModifierStateChanged(after)
