@@ -22,11 +22,13 @@ without invoking Gradle, NDK, or CMake on the emulator runner:
     incomplete test, or zero executed tests.
 """
 import argparse
+import collections
 import glob
 import os
 import shlex
 import subprocess
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -45,6 +47,14 @@ DEFAULT_TEST_PACKAGE = "com.tinkernorth.dish.test"
 DEFAULT_RUNNER = "androidx.test.runner.AndroidJUnitRunner"
 ORCHESTRATOR_COMPONENT = "androidx.test.orchestrator/androidx.test.orchestrator.AndroidTestOrchestrator"
 SHELL_MAIN = "androidx.test.services.shellexecutor.ShellMain"
+
+DEFAULT_LOGCAT_MAX_BYTES = 16 * 1024 * 1024
+DEFAULT_CRASH_LOG_MAX_BYTES = 2 * 1024 * 1024
+DEFAULT_SCREENSHOT_MAX_BYTES = 8 * 1024 * 1024
+DEFAULT_MEDIA_MAX_BYTES = 32 * 1024 * 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MEDIA_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm")
+DEVICE_MEDIA_DIRS = ("/sdcard/Pictures", "/sdcard/Movies")
 
 
 @dataclass
@@ -333,11 +343,267 @@ def resolve_services_classpath() -> str:
     return ":".join(paths)
 
 
+class BoundedLogBuffer:
+    """In-memory byte-bounded log buffer that preserves both the run head and failure tail.
+
+    When total bytes stay within `max_bytes`, the complete log is emitted verbatim.
+    When exceeded, the first `head_bytes` and the most recent `tail_bytes` are kept with
+    an explicit truncation banner so boot/install errors and failure stacks both survive
+    within CI artifact bounds.
+    """
+
+    def __init__(self, max_bytes: int = DEFAULT_LOGCAT_MAX_BYTES):
+        if max_bytes < 256:
+            raise ValueError(f"max_bytes must be >= 256, got {max_bytes}")
+        self.max_bytes = max_bytes
+        self.head_budget = max(64, max_bytes // 8)
+        self.tail_budget = max(64, max_bytes - self.head_budget - 192)
+        self._head: list[bytes] = []
+        self._head_size = 0
+        self._tail: collections.deque[bytes] = collections.deque()
+        self._tail_size = 0
+        self.total_bytes = 0
+        self.truncated = False
+        self._lock = threading.Lock()
+
+    def append(self, chunk: bytes):
+        if not chunk:
+            return
+        with self._lock:
+            self.total_bytes += len(chunk)
+            if not self.truncated and self._head_size + self._tail_size + len(chunk) <= self.max_bytes:
+                if self._head_size < self.head_budget:
+                    take = min(len(chunk), self.head_budget - self._head_size)
+                    self._head.append(chunk[:take])
+                    self._head_size += take
+                    rest = chunk[take:]
+                    if rest:
+                        self._tail.append(rest)
+                        self._tail_size += len(rest)
+                else:
+                    self._tail.append(chunk)
+                    self._tail_size += len(chunk)
+                return
+
+            self.truncated = True
+            if len(chunk) >= self.tail_budget:
+                self._tail.clear()
+                trimmed = chunk[-self.tail_budget:]
+                self._tail.append(trimmed)
+                self._tail_size = len(trimmed)
+                return
+            self._tail.append(chunk)
+            self._tail_size += len(chunk)
+            while self._tail_size > self.tail_budget and self._tail:
+                dropped = self._tail.popleft()
+                self._tail_size -= len(dropped)
+
+    def render(self) -> bytes:
+        with self._lock:
+            head = b"".join(self._head)
+            tail = b"".join(self._tail)
+            if not self.truncated:
+                return head + tail
+            omitted = max(0, self.total_bytes - len(head) - len(tail))
+            banner = (
+                f"\n... [logcat truncated: omitted {omitted} of {self.total_bytes} bytes "
+                f"to stay within {self.max_bytes}-byte limit] ...\n"
+            ).encode("utf-8")
+            result = head + banner + tail
+            if len(result) > self.max_bytes:
+                keep_tail = max(0, self.max_bytes - len(head) - len(banner))
+                result = head + banner + (tail[-keep_tail:] if keep_tail else b"")
+            return result
+
+
+class LogcatRecorder:
+    """Streams `adb logcat -v threadtime` for the duration of a device suite into a bounded buffer."""
+
+    def __init__(self, max_bytes: int = DEFAULT_LOGCAT_MAX_BYTES, popen=subprocess.Popen):
+        self.buffer = BoundedLogBuffer(max_bytes=max_bytes)
+        self._popen = popen
+        self._proc: subprocess.Popen | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self):
+        try:
+            self._proc = self._popen(
+                ["adb", "logcat", "-v", "threadtime"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+        except OSError as exc:
+            self.buffer.append(f"[logcat recorder failed to start: {exc}]\n".encode("utf-8"))
+            return
+        self._thread = threading.Thread(target=self._pump, name="logcat-recorder", daemon=True)
+        self._thread.start()
+
+    def _pump(self):
+        proc = self._proc
+        if proc is None or proc.stdout is None:
+            return
+        try:
+            while True:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                self.buffer.append(line)
+        except OSError:
+            pass
+
+    def stop(self) -> bytes:
+        proc = self._proc
+        if proc is not None:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=3)
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+        if self._thread is not None:
+            self._thread.join(timeout=3)
+        return self.buffer.render()
+
+
+def capture_crash_log(output_path: Path, max_bytes: int = DEFAULT_CRASH_LOG_MAX_BYTES, runner=subprocess.run) -> bool:
+    """Best-effort capture of the dedicated crash logcat buffer with thread times."""
+    try:
+        proc = runner(
+            ["adb", "logcat", "-d", "-b", "crash", "-v", "threadtime"],
+            capture_output=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    data = proc.stdout if isinstance(proc.stdout, bytes) else (proc.stdout or "").encode("utf-8", errors="replace")
+    if proc.returncode != 0 or not data.strip():
+        return False
+    buf = BoundedLogBuffer(max_bytes=max_bytes)
+    buf.append(data)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(buf.render())
+    return True
+
+
+def capture_failure_screenshot(
+    output_path: Path,
+    max_bytes: int = DEFAULT_SCREENSHOT_MAX_BYTES,
+    runner=subprocess.run,
+) -> bool:
+    """Best-effort PNG screenshot of the emulator screen at failure time."""
+    try:
+        proc = runner(["adb", "exec-out", "screencap", "-p"], capture_output=True, check=False, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    data = proc.stdout if isinstance(proc.stdout, bytes) else b""
+    if proc.returncode != 0 or not data.startswith(PNG_MAGIC) or len(data) > max_bytes:
+        return False
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(data)
+    return True
+
+
+def collect_device_media(
+    output_dir: Path,
+    max_total_bytes: int = DEFAULT_MEDIA_MAX_BYTES,
+    runner=subprocess.run,
+) -> list[Path]:
+    """Best-effort pull of any screenshots or screen recordings already present on the emulator."""
+    collected: list[Path] = []
+    used_bytes = 0
+    for remote_dir in DEVICE_MEDIA_DIRS:
+        try:
+            listed = runner(
+                ["adb", "shell", f"find {shlex.quote(remote_dir)} -maxdepth 3 -type f 2>/dev/null || true"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if listed.returncode != 0:
+            continue
+        for raw_remote in sorted(line.strip() for line in listed.stdout.splitlines() if line.strip()):
+            if not raw_remote.lower().endswith(MEDIA_EXTENSIONS):
+                continue
+            rel = raw_remote.lstrip("/").replace("/", "_")
+            dest = output_dir / rel
+            try:
+                pulled = runner(["adb", "exec-out", f"cat {shlex.quote(raw_remote)}"], capture_output=True, check=False, timeout=20)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            data = pulled.stdout if isinstance(pulled.stdout, bytes) else b""
+            if pulled.returncode != 0 or not data:
+                continue
+            if used_bytes + len(data) > max_total_bytes:
+                break
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            used_bytes += len(data)
+            collected.append(dest)
+    return collected
+
+
+def write_failure_evidence(
+    results_dir: Path,
+    suite_name: str,
+    logcat_bytes: bytes,
+    crash_log_max_bytes: int = DEFAULT_CRASH_LOG_MAX_BYTES,
+    screenshot_max_bytes: int = DEFAULT_SCREENSHOT_MAX_BYTES,
+    media_max_bytes: int = DEFAULT_MEDIA_MAX_BYTES,
+    runner=subprocess.run,
+) -> list[Path]:
+    """Persist bounded failure diagnostics (threadtime logcat, crash log, screenshot, media)."""
+    written: list[Path] = []
+    results_dir.mkdir(parents=True, exist_ok=True)
+    logcat_path = results_dir / f"{suite_name}.logcat.txt"
+    logcat_path.write_bytes(logcat_bytes)
+    written.append(logcat_path)
+
+    crash_path = results_dir / f"{suite_name}.crash.log"
+    if capture_crash_log(crash_path, max_bytes=crash_log_max_bytes, runner=runner):
+        written.append(crash_path)
+
+    screen_path = results_dir / f"{suite_name}.failure-screen.png"
+    if capture_failure_screenshot(screen_path, max_bytes=screenshot_max_bytes, runner=runner):
+        written.append(screen_path)
+
+    media_dir = results_dir / f"evidence-{suite_name}"
+    written.extend(collect_device_media(media_dir, max_total_bytes=media_max_bytes, runner=runner))
+    return written
+
+
+def capture_current_logcat(max_bytes: int = DEFAULT_LOGCAT_MAX_BYTES, runner=subprocess.run) -> bytes:
+    """Capture the current emulator threadtime logcat buffer (bounded) for preflight failures."""
+    try:
+        proc = runner(
+            ["adb", "logcat", "-d", "-v", "threadtime"],
+            capture_output=True,
+            check=False,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"[logcat dump failed: {exc}]\n".encode("utf-8")
+    data = proc.stdout if isinstance(proc.stdout, bytes) else (proc.stdout or "").encode("utf-8", errors="replace")
+    buf = BoundedLogBuffer(max_bytes=max_bytes)
+    buf.append(data)
+    return buf.render()
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run pre-built Android tests with Android Test Orchestrator.")
-    parser.add_argument("--app-apk", required=True)
-    parser.add_argument("--test-apk", required=True)
-    parser.add_argument("--util-dir", required=True)
+    parser.add_argument("--collect-evidence-only", action="store_true")
+    parser.add_argument("--app-apk", default=None)
+    parser.add_argument("--test-apk", default=None)
+    parser.add_argument("--util-dir", default=None)
     parser.add_argument("--results-dir", required=True)
     parser.add_argument("--suite-name", required=True)
     parser.add_argument("--test-package", default=DEFAULT_TEST_PACKAGE)
@@ -347,31 +613,38 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--num-shards", type=int, default=None)
     parser.add_argument("--shard-index", type=int, default=None)
     parser.add_argument("--skip-app-install", action="store_true")
+    parser.add_argument("--logcat-max-bytes", type=int, default=DEFAULT_LOGCAT_MAX_BYTES)
     return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
     opts = parse_args(argv)
+    results_dir = Path(opts.results_dir)
+    results_dir.mkdir(parents=True, exist_ok=True)
+    if opts.collect_evidence_only:
+        logcat_bytes = capture_current_logcat(max_bytes=opts.logcat_max_bytes)
+        evidence = write_failure_evidence(results_dir, opts.suite_name, logcat_bytes)
+        print(
+            f"Saved preflight failure evidence for '{opts.suite_name}': "
+            + ", ".join(p.name for p in evidence),
+            flush=True,
+        )
+        return 0
+
+    for required_flag, value in (("--app-apk", opts.app_apk), ("--test-apk", opts.test_apk), ("--util-dir", opts.util_dir)):
+        if not value:
+            print(f"::error::{required_flag} is required unless --collect-evidence-only is passed", file=sys.stderr)
+            return 2
+
     if (opts.num_shards is None) != (opts.shard_index is None):
         print("::error::--num-shards and --shard-index must be passed together", file=sys.stderr)
         return 2
 
-    install_apks(opts.app_apk, opts.test_apk, opts.util_dir, opts.skip_app_install)
-    services_cp = resolve_services_classpath()
-    remote_cmd = build_remote_instrument_command(
-        services_classpath=services_cp,
-        test_package=opts.test_package,
-        runner=opts.runner,
-        not_package=opts.not_package,
-        test_class=opts.test_class,
-        num_shards=opts.num_shards,
-        shard_index=opts.shard_index,
-    )
-
-    results_dir = Path(opts.results_dir)
-    results_dir.mkdir(parents=True, exist_ok=True)
     log_path = results_dir / f"{opts.suite_name}.log"
     xml_path = results_dir / f"TEST-{opts.suite_name}.xml"
+
+    logcat = LogcatRecorder(max_bytes=opts.logcat_max_bytes)
+    logcat.start()
 
     def log_case(case: TestCaseResult):
         tag = case.status.upper()
@@ -380,23 +653,55 @@ def main(argv: list[str]) -> int:
             print(case.message, flush=True)
 
     parser = InstrumentationParser(on_case_finished=log_case)
-    print(f"Running Orchestrator suite '{opts.suite_name}'...", flush=True)
-    proc = subprocess.Popen(
-        ["adb", "shell", remote_cmd],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    assert proc.stdout is not None
-    with open(log_path, "w", encoding="utf-8") as log_file:
-        for line in proc.stdout:
-            log_file.write(line)
-            parser.feed_line(line)
-    adb_rc = proc.wait()
+    reasons: list[str] = []
+    adb_rc = 0
+    try:
+        install_apks(opts.app_apk, opts.test_apk, opts.util_dir, opts.skip_app_install)
+        services_cp = resolve_services_classpath()
+        remote_cmd = build_remote_instrument_command(
+            services_classpath=services_cp,
+            test_package=opts.test_package,
+            runner=opts.runner,
+            not_package=opts.not_package,
+            test_class=opts.test_class,
+            num_shards=opts.num_shards,
+            shard_index=opts.shard_index,
+        )
 
-    write_junit_xml(parser.summary, opts.suite_name, xml_path)
+        print(f"Running Orchestrator suite '{opts.suite_name}'...", flush=True)
+        proc = subprocess.Popen(
+            ["adb", "shell", remote_cmd],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        assert proc.stdout is not None
+        with open(log_path, "w", encoding="utf-8") as log_file:
+            for line in proc.stdout:
+                log_file.write(line)
+                parser.feed_line(line)
+        adb_rc = proc.wait()
+
+        summary = parser.summary
+        reasons = summary.failure_reasons()
+        if adb_rc != 0:
+            reasons.insert(0, f"adb shell exited with status {adb_rc}")
+    except Exception as exc:
+        parser.summary.instrumentation_failed.append(str(exc))
+        reasons = [f"runner setup failed: {exc}"]
+    finally:
+        write_junit_xml(parser.summary, opts.suite_name, xml_path)
+        logcat_bytes = logcat.stop()
+        if reasons:
+            evidence = write_failure_evidence(results_dir, opts.suite_name, logcat_bytes)
+            print(
+                f"Saved failure evidence for '{opts.suite_name}': "
+                + ", ".join(p.name for p in evidence),
+                flush=True,
+            )
+
     summary = parser.summary
     print(
         f"Suite '{opts.suite_name}': total={len(summary.tests)} passed={summary.passed} "
@@ -404,10 +709,6 @@ def main(argv: list[str]) -> int:
         f"incomplete={summary.incomplete} code={summary.instrumentation_code} adb_rc={adb_rc}",
         flush=True,
     )
-
-    reasons = summary.failure_reasons()
-    if adb_rc != 0:
-        reasons.insert(0, f"adb shell exited with status {adb_rc}")
     if reasons:
         for reason in reasons:
             print(f"::error::{opts.suite_name}: {reason}", file=sys.stderr)

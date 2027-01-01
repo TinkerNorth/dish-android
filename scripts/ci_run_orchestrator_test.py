@@ -2,12 +2,19 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Copyright (C) 2026 Dish contributors.
 """Unit tests for scripts/ci_run_orchestrator.py."""
+import io
+import re
+import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest import mock
 
 import ci_run_orchestrator as orch
+import release_toolchain_test as rt
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def parse_stream(text):
@@ -126,6 +133,208 @@ INSTRUMENTATION_CODE: -1
         self.assertIn("-e notPackage com.tinkernorth.dish.screenshots", cmd)
         self.assertIn("-e numShards 4 -e shardIndex 2", cmd)
         self.assertIn(orch.ORCHESTRATOR_COMPONENT, cmd)
+
+
+class FailureEvidenceTest(unittest.TestCase):
+    def test_bounded_log_buffer_preserves_untruncated_output_verbatim(self):
+        buf = orch.BoundedLogBuffer(max_bytes=1024)
+        buf.append(b"01-01 12:00:00.000  100  100 I Dish: start\n")
+        buf.append(b"01-01 12:00:01.000  100  100 E Dish: boom\n")
+        rendered = buf.render()
+        self.assertFalse(buf.truncated)
+        self.assertIn(b"Dish: start\n", rendered)
+        self.assertIn(b"Dish: boom\n", rendered)
+
+    def test_bounded_log_buffer_enforces_hard_cap_and_keeps_both_head_and_tail(self):
+        buf = orch.BoundedLogBuffer(max_bytes=512)
+        buf.append(b"HEAD-MARKER-START\n")
+        for i in range(100):
+            buf.append(f"line-{i:04d}-payload-padding\n".encode("utf-8"))
+        buf.append(b"TAIL-MARKER-CRASH\n")
+        rendered = buf.render()
+        self.assertTrue(buf.truncated)
+        self.assertLessEqual(len(rendered), 512)
+        self.assertTrue(rendered.startswith(b"HEAD-MARKER-START\n"), rendered[:64])
+        self.assertIn(b"logcat truncated", rendered)
+        self.assertIn(b"TAIL-MARKER-CRASH\n", rendered)
+
+    def test_logcat_recorder_streams_threadtime_logcat_and_stops_cleanly(self):
+        seen_cmds = []
+
+        class FakeProc:
+            def __init__(self):
+                self.stdout = io.BytesIO(
+                    b"01-01 12:00:00.001  123  456 I TestRunner: started: aTest\n"
+                    b"01-01 12:00:00.002  123  456 E AndroidRuntime: FATAL EXCEPTION\n"
+                )
+                self._terminated = False
+
+            def poll(self):
+                return 0 if self._terminated else None
+
+            def terminate(self):
+                self._terminated = True
+
+            def wait(self, timeout=None):
+                return 0
+
+        def fake_popen(cmd, **_kwargs):
+            seen_cmds.append(cmd)
+            return FakeProc()
+
+        rec = orch.LogcatRecorder(max_bytes=4096, popen=fake_popen)
+        rec.start()
+        captured = rec.stop()
+        self.assertEqual([["adb", "logcat", "-v", "threadtime"]], seen_cmds)
+        self.assertIn(b"FATAL EXCEPTION", captured)
+
+    def test_write_failure_evidence_writes_logcat_crash_screenshot_and_bounded_media(self):
+        def fake_runner(cmd, **_kwargs):
+            if cmd[:4] == ["adb", "logcat", "-d", "-b"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=b"01-01 12:00:00.000  1  1 E AndroidRuntime: crash\n")
+            if cmd[:3] == ["adb", "exec-out", "screencap"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=orch.PNG_MAGIC + b"fakepng")
+            if cmd[:2] == ["adb", "shell"] and "find " in cmd[2]:
+                if "/sdcard/Pictures" in cmd[2]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="/sdcard/Pictures/shot1.png\n/sdcard/Pictures/note.txt\n")
+                return subprocess.CompletedProcess(cmd, 0, stdout="/sdcard/Movies/rec.mp4\n")
+            if cmd[:2] == ["adb", "exec-out"] and "cat " in cmd[2]:
+                if "shot1.png" in cmd[2]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=b"x" * 100)
+                if "rec.mp4" in cmd[2]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=b"y" * 500)
+            return subprocess.CompletedProcess(cmd, 1, stdout=b"")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp)
+            written = orch.write_failure_evidence(
+                results,
+                "shard-0",
+                b"01-01 12:00:00.000  1  1 I Test: full logcat\n",
+                media_max_bytes=200,
+                runner=fake_runner,
+            )
+            names = [p.name for p in written]
+            self.assertIn("shard-0.logcat.txt", names)
+            self.assertIn("shard-0.crash.log", names)
+            self.assertIn("shard-0.failure-screen.png", names)
+            # shot1.png (100 B) fits in 200 B cap; rec.mp4 (500 B) is skipped to stay bounded; note.txt ignored.
+            self.assertIn("sdcard_Pictures_shot1.png", names)
+            self.assertNotIn("sdcard_Movies_rec.mp4", names)
+            self.assertNotIn("sdcard_Pictures_note.txt", names)
+
+    def test_main_saves_evidence_on_failure_and_omits_logcat_on_pass(self):
+        class FakeLogcat:
+            def __init__(self, max_bytes):
+                self.max_bytes = max_bytes
+
+            def start(self):
+                pass
+
+            def stop(self):
+                return b"01-01 00:00:00.000  1  1 I Test: threadtime\n"
+
+        class FakeInstrumentProc:
+            def __init__(self, stream):
+                self.stdout = io.StringIO(stream)
+
+            def wait(self):
+                return 0
+
+        passing_stream = (
+            "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.MainActivityLaunchTest\n"
+            "INSTRUMENTATION_STATUS: test=launch\n"
+            "INSTRUMENTATION_STATUS_CODE: 1\n"
+            "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.MainActivityLaunchTest\n"
+            "INSTRUMENTATION_STATUS: test=launch\n"
+            "INSTRUMENTATION_STATUS_CODE: 0\n"
+            "INSTRUMENTATION_CODE: -1\n"
+        )
+        failing_stream = (
+            "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.MainActivityLaunchTest\n"
+            "INSTRUMENTATION_STATUS: test=launch\n"
+            "INSTRUMENTATION_STATUS_CODE: 1\n"
+            "INSTRUMENTATION_STATUS: class=com.tinkernorth.dish.MainActivityLaunchTest\n"
+            "INSTRUMENTATION_STATUS: test=launch\n"
+            "INSTRUMENTATION_STATUS: stack=AssertionError: boom\n"
+            "INSTRUMENTATION_STATUS_CODE: -2\n"
+            "INSTRUMENTATION_CODE: -1\n"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp)
+            common = ["--app-apk", "a.apk", "--test-apk", "t.apk", "--util-dir", "u", "--results-dir", str(results)]
+            with (
+                mock.patch.object(orch, "install_apks"),
+                mock.patch.object(orch, "resolve_services_classpath", return_value="/svc.apk"),
+                mock.patch.object(orch, "LogcatRecorder", FakeLogcat),
+                mock.patch.object(orch.subprocess, "Popen", return_value=FakeInstrumentProc(passing_stream)),
+            ):
+                rc_pass = orch.main([*common, "--suite-name", "green"])
+            self.assertEqual(0, rc_pass)
+            self.assertTrue((results / "TEST-green.xml").is_file())
+            self.assertFalse((results / "green.logcat.txt").exists())
+
+            with (
+                mock.patch.object(orch, "install_apks"),
+                mock.patch.object(orch, "resolve_services_classpath", return_value="/svc.apk"),
+                mock.patch.object(orch, "LogcatRecorder", FakeLogcat),
+                mock.patch.object(orch.subprocess, "Popen", return_value=FakeInstrumentProc(failing_stream)),
+                mock.patch.object(orch, "capture_crash_log", return_value=False),
+                mock.patch.object(orch, "capture_failure_screenshot", return_value=False),
+                mock.patch.object(orch, "collect_device_media", return_value=[]),
+            ):
+                rc_fail = orch.main([*common, "--suite-name", "red"])
+            self.assertEqual(1, rc_fail)
+            self.assertTrue((results / "TEST-red.xml").is_file())
+            self.assertTrue((results / "red.logcat.txt").is_file())
+            self.assertIn("threadtime", (results / "red.logcat.txt").read_text(encoding="utf-8"))
+
+            # Setup/install failure before instrumentation still produces evidence and JUnit XML.
+            with (
+                mock.patch.object(orch, "install_apks", side_effect=RuntimeError("INSTALL_FAILED_INSUFFICIENT_STORAGE")),
+                mock.patch.object(orch, "LogcatRecorder", FakeLogcat),
+                mock.patch.object(orch, "capture_crash_log", return_value=False),
+                mock.patch.object(orch, "capture_failure_screenshot", return_value=False),
+                mock.patch.object(orch, "collect_device_media", return_value=[]),
+            ):
+                rc_setup = orch.main([*common, "--suite-name", "install-fail"])
+            self.assertEqual(1, rc_setup)
+            self.assertTrue((results / "TEST-install-fail.xml").is_file())
+            self.assertTrue((results / "install-fail.logcat.txt").is_file())
+
+
+def device_lanes_missing_evidence_upload(workflow_text: str) -> list[str]:
+    """Check every emulator test job uploads androidTest-results with bounded retention on failure."""
+    bad = []
+    for name, text in rt.jobs(workflow_text):
+        if "reactivecircus/android-emulator-runner@" not in text:
+            continue
+        steps = rt.live_steps(text)
+        uploads = [s for s in steps if "uses: actions/upload-artifact@" in s and "androidTest-results" in s]
+        if not uploads:
+            bad.append(f"{name}: missing androidTest-results upload-artifact step")
+            continue
+        upload = uploads[0]
+        if not re.search(r"(?m)^\s+if:\s*(always|failure)\(\)\s*$", upload):
+            bad.append(f"{name}: upload-artifact does not run on failure (if: always() or if: failure())")
+        ret = re.search(r"(?m)^\s+retention-days:\s*(\d+)\s*$", upload)
+        if ret is None or int(ret.group(1)) > 14:
+            bad.append(f"{name}: upload-artifact missing bounded retention-days (<= 14)")
+    return bad
+
+
+class DeviceLaneEvidenceWorkflowTest(unittest.TestCase):
+    def test_every_device_lane_uploads_bounded_failure_evidence(self):
+        ci = (ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        self.assertEqual([], device_lanes_missing_evidence_upload(ci))
+
+    def test_guard_catches_device_lane_without_failure_upload_or_retention(self):
+        ci = (ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        no_always = ci.replace("if: always()\n        uses: actions/upload-artifact@", "uses: actions/upload-artifact@")
+        self.assertNotEqual([], device_lanes_missing_evidence_upload(no_always))
+        unbounded = ci.replace("retention-days: 7", "retention-days: 90")
+        self.assertNotEqual([], device_lanes_missing_evidence_upload(unbounded))
 
 
 if __name__ == "__main__":

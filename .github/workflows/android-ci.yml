@@ -464,11 +464,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
-            bash scripts/ci_system_dialogs.sh
+            bash scripts/ci_system_dialogs.sh || { bash scripts/ci_run_orchestrator.sh --collect-evidence-only --results-dir app/build/outputs/androidTest-results --suite-name "github-api35-shard-${{ matrix.shard }}-preflight"; exit 1; }
             bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name "github-api35-shard-${{ matrix.shard }}" --not-package com.tinkernorth.dish.screenshots --num-shards 4 --shard-index "${{ matrix.shard }}"
             if [ "${{ matrix.shard }}" = "0" ]; then adb uninstall com.tinkernorth.dish || true; adb uninstall com.tinkernorth.dish.test || true; bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/play/debug/app-play-debug.apk --test-apk app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name play-api35-smoke --class com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest; fi
 
-      - name: Upload instrumented test results (shard ${{ matrix.shard }})
+      - name: Upload instrumented test results and failure evidence (shard ${{ matrix.shard }})
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -667,10 +667,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
-            bash scripts/ci_system_dialogs.sh
+            bash scripts/ci_system_dialogs.sh || { bash scripts/ci_run_orchestrator.sh --collect-evidence-only --results-dir app/build/outputs/androidTest-results --suite-name github-api24-screen-viewer-preflight; exit 1; }
             bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name github-api24-screen-viewer --class com.tinkernorth.dish.integration.ScreenViewerIntegrationTest
 
-      - name: Upload instrumented test results
+      - name: Upload instrumented test results and failure evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -733,11 +733,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
-            bash scripts/ci_system_dialogs.sh
-            bash scripts/ci_arm_translation_proof.sh app/build/outputs/apk/amazon/debug/app-amazon-debug.apk
+            bash scripts/ci_system_dialogs.sh || { bash scripts/ci_run_orchestrator.sh --collect-evidence-only --results-dir app/build/outputs/androidTest-results --suite-name "amazon-api28-shard-${{ matrix.shard }}-preflight"; exit 1; }
+            bash scripts/ci_arm_translation_proof.sh app/build/outputs/apk/amazon/debug/app-amazon-debug.apk || { bash scripts/ci_run_orchestrator.sh --collect-evidence-only --results-dir app/build/outputs/androidTest-results --suite-name "amazon-api28-shard-${{ matrix.shard }}-preflight"; exit 1; }
             bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/amazon/debug/app-amazon-debug.apk --test-apk app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name "amazon-api28-shard-${{ matrix.shard }}" --not-package com.tinkernorth.dish.screenshots --num-shards 4 --shard-index "${{ matrix.shard }}" --skip-app-install
 
-      - name: Upload instrumented test results (shard ${{ matrix.shard }})
+      - name: Upload instrumented test results and failure evidence (shard ${{ matrix.shard }})
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
