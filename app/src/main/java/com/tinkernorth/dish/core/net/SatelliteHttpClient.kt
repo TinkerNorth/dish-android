@@ -129,7 +129,7 @@ class SatelliteHttpClient
         private val dial: (URL) -> URLConnection,
     ) {
         @Inject
-        constructor(pins: HostPinStore, log: CoreLogSink) : this(pins, log, ::watchOnAThread, URL::openConnection)
+        constructor(pins: HostPinStore, log: CoreLogSink) : this(pins, log, ::watchOnAThread, ::openDirectLanConnection)
 
         constructor(pins: HostPinStore) : this(pins, NoOpCoreLogSink())
 
@@ -147,10 +147,12 @@ class SatelliteHttpClient
 
         // One context per request: the trust manager is bound to the address it pins for.
         private fun socketFactoryOver(trust: TofuTrustManager): SSLSocketFactory =
-            SSLContext
-                .getInstance(TLS_CONTEXT)
-                .apply { init(null, arrayOf<TrustManager>(trust), SecureRandom()) }
-                .socketFactory
+            directLanSslSocketFactory(
+                SSLContext
+                    .getInstance(TLS_CONTEXT)
+                    .apply { init(null, arrayOf<TrustManager>(trust), SecureRandom()) }
+                    .socketFactory,
+            )
 
         // The cert names no host the URL stack could match (a self-signed cert for a LAN IP), so the
         // platform verifier is replaced by the one check that means something here: the negotiated

@@ -13,6 +13,9 @@ class SingleOwnerRulesTest {
 
     private fun filesHolding(text: String): List<String> = sources.filterValues { text in it }.keys.map { it.substringAfterLast('/') }
 
+    private fun filesMatching(pattern: Regex): List<String> =
+        sources.filterValues { pattern.containsMatchIn(it) }.keys.map { it.substringAfterLast('/') }
+
     @Test
     fun `the preferences file the stores share is named once`() {
         assertEquals(listOf("AppModule.kt"), filesHolding("\"user_preferences\""))
@@ -23,5 +26,20 @@ class SingleOwnerRulesTest {
     fun `only the holder that renews them takes the wake lock and the Wi-Fi lock`() {
         assertEquals(listOf("RadioWakeLockHolder.kt"), filesHolding("newWakeLock("))
         assertEquals(listOf("RadioWakeLockHolder.kt"), filesHolding("createWifiLock("))
+    }
+
+    // LAN calls must go through DirectLanNetwork (Proxy.NO_PROXY) so a system/VPN proxy never hijacks
+    // local PC traffic; only the two internet gateways keep system-proxy URL.openConnection().
+    @Test
+    fun `only DirectLanNetwork opens raw LAN sockets and only DirectLanNetwork plus internet gateways open URL connections`() {
+        assertEquals(
+            listOf("DirectLanNetwork.kt", "HttpsControllerDbGateway.kt", "UpdateManifestGateway.kt"),
+            filesHolding(".openConnection(").sorted(),
+        )
+        assertEquals(emptyList<String>(), filesHolding("URL::openConnection"))
+        assertEquals(
+            listOf("DirectLanNetwork.kt"),
+            filesMatching(Regex("""(?<![A-Za-z0-9_])Socket\(""")).sorted(),
+        )
     }
 }

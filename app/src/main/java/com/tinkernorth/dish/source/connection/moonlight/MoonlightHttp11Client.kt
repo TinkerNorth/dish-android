@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
+import com.tinkernorth.dish.core.net.openDirectLanSocket
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -141,7 +142,7 @@ internal class MoonlightHttp11Client(
         readTimeoutMs: Int,
         line: CallLine,
     ): MoonlightHttpGateway.Reply =
-        Socket().use { raw ->
+        openDirectLanSocket().use { raw ->
             line.attach(raw)
             raw.connect(InetSocketAddress(host, port), connectTimeoutMs)
             raw.soTimeout = readTimeoutMs
@@ -163,7 +164,7 @@ internal class MoonlightHttp11Client(
         line: CallLine,
         maxBodyBytes: Int,
     ): MoonlightHttpGateway.BinaryReply =
-        Socket().use { raw ->
+        openDirectLanSocket().use { raw ->
             line.attach(raw)
             raw.connect(InetSocketAddress(host, port), connectTimeoutMs)
             raw.soTimeout = readTimeoutMs
