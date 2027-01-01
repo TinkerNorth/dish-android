@@ -221,6 +221,9 @@ private fun satelliteSessionDisplay(
         userStopped ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_paired_not_connected), tone = StatusTone.MUTED)
 
+        !row.summary.holdsPairing && row.summary.live == LinkState.Saved ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED)
+
         else -> offlineSessionValue(row.summary.live)
     }
 

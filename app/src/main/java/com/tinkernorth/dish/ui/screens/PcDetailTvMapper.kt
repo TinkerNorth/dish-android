@@ -43,6 +43,7 @@ private fun collectSatellitePcCards(
     paired: MutableList<DishPcCardUi>,
     found: MutableList<DishPcCardUi>,
 ) {
+    val rememberedUnpaired = mutableListOf<DishPcCardUi>()
     for (row in rows) {
         when (row) {
             is SatelliteRow.Known -> {
@@ -54,7 +55,11 @@ private fun collectSatellitePcCards(
                         includeLiveTelemetry = includeLiveTelemetry,
                         isTelevision = isTelevision,
                     )
-                if (row.summary.live == LinkState.Found) found.add(card) else paired.add(card)
+                if (row.summary.holdsPairing && row.summary.live != LinkState.Found) {
+                    paired.add(card)
+                } else {
+                    rememberedUnpaired.add(card)
+                }
             }
             is SatelliteRow.Discovered ->
                 found.add(
@@ -68,6 +73,7 @@ private fun collectSatellitePcCards(
             is SatelliteRow.Empty -> Unit
         }
     }
+    found.addAll(rememberedUnpaired)
 }
 
 private fun collectMoonlightPcCards(
@@ -169,7 +175,7 @@ internal fun satelliteDetailUiForPlatform(
     val display = mapSatelliteKnownCard(row)
     val online = row.summary.live == LinkState.Connected
     val liveTelemetry = online || row.summary.live == LinkState.Unstable
-    val known = row.summary.live != LinkState.Found
+    val known = row.isPairedDetail()
     val registered = row.summary.registeredSlotIds
     val hasFreeSlot = row.maxSlots <= 0 || registered.size + row.otherSlots < row.maxSlots
     val controllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots)
@@ -210,6 +216,8 @@ internal fun satelliteDetailUiForPlatform(
         showLiveTelemetry = liveTelemetry,
     )
 }
+
+private fun SatelliteRow.Known.isPairedDetail(): Boolean = summary.holdsPairing && summary.live != LinkState.Found
 
 private fun annotateWaitingControllers(
     context: Context,

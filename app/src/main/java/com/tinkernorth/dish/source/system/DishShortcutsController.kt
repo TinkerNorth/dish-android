@@ -95,7 +95,7 @@ fun buildDynamicShortcuts(
 fun rememberedConnectionIdsForShortcuts(connections: List<ConnectionSummary>): Set<String> =
     connections
         .asSequence()
-        .filter { it.live != LinkState.Found }
+        .filter { it.holdsPairing && it.live != LinkState.Found }
         .mapTo(linkedSetOf(), ConnectionSummary::id)
 
 /**

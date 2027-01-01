@@ -64,4 +64,44 @@ class ConnectionStoreFlowTest {
         store.rememberSatellite(discovered("10.0.0.1", "Box", "abc")) // same box, now with a machineId
         assertEquals(listOf("satellite:mid:abc"), store.rememberedSatellitesFlow.value.map { it.id })
     }
+
+    @Test
+    fun `explicit refusal persists across restart and clears on re-pair or forget while backup restore leaves refused empty`() {
+        val (ctx, backing) = mapBackedPrefs()
+
+        fun openStore() =
+            ConnectionStore(
+                RememberedSatelliteRepository(ctx, json),
+                RememberedBtRepository(ctx, json),
+                SatelliteSharedKeyRepository(ctx, ReversingSealer()),
+                SatellitePinRepository(ctx),
+                RememberedScreenGrantRepository(ctx, json),
+                RememberedScreenAppsRepository(ctx, json),
+            )
+
+        val first = openStore()
+        first.rememberSatellite(discovered("10.0.0.1", "Box", "abc"))
+        first.setSatelliteSharedKey("satellite:mid:abc", "aa".repeat(32))
+        assertEquals(setOf("satellite:mid:abc"), first.satelliteSharedKeyIdsFlow.value)
+        assertEquals(emptySet<String>(), first.refusedSatelliteIdsFlow.value)
+
+        // PC explicitly refuses this device: drop key and mark refused; survives restart.
+        first.forgetSatelliteSharedKey("satellite:mid:abc")
+        first.markSatelliteRefused("satellite:mid:abc")
+        val afterRestart = openStore()
+        assertEquals(emptySet<String>(), afterRestart.satelliteSharedKeyIdsFlow.value)
+        assertEquals(setOf("satellite:mid:abc"), afterRestart.refusedSatelliteIdsFlow.value)
+
+        // Re-pairing clears the refusal.
+        afterRestart.setSatelliteSharedKey("satellite:mid:abc", "bb".repeat(32))
+        assertEquals(emptySet<String>(), afterRestart.refusedSatelliteIdsFlow.value)
+        assertEquals(setOf("satellite:mid:abc"), afterRestart.satelliteSharedKeyIdsFlow.value)
+
+        // Backup-restore simulation: remembered PC survives, connection_store keys/refusals excluded.
+        backing.keys.removeIf { it.startsWith("satellite_shared_key:") || it.startsWith("satellite_refused:") }
+        val restored = openStore()
+        assertEquals(listOf("satellite:mid:abc"), restored.rememberedSatellitesFlow.value.map { it.id })
+        assertEquals(emptySet<String>(), restored.satelliteSharedKeyIdsFlow.value)
+        assertEquals(emptySet<String>(), restored.refusedSatelliteIdsFlow.value)
+    }
 }

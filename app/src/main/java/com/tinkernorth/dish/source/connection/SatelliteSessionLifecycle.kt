@@ -52,6 +52,17 @@ internal class SatelliteSessionLifecycle(
         }
     }
 
+    override suspend fun onMissingKey(
+        conn: SatelliteConnection,
+        server: DiscoveredServer,
+        intent: ConnectIntent,
+        generation: Int,
+    ) {
+        if (gate.markDisconnectedIfCurrent(conn, generation) && intent == ConnectIntent.USER_INITIATED) {
+            events.tryEmit(ConnectionEvent.PairingRequired(server))
+        }
+    }
+
     override suspend fun onFailSession(
         conn: SatelliteConnection,
         server: DiscoveredServer,
@@ -92,6 +103,7 @@ internal class SatelliteSessionLifecycle(
             when (reason) {
                 SatelliteConnection.CLOSE_REASON_UNPAIRED -> {
                     store.forgetSatelliteSharedKey(id)
+                    store.markSatelliteRefused(id)
                     gate.markStale(id)
                 }
                 SatelliteConnection.CLOSE_REASON_REPLACED -> gate.noteCloseReason(id, reason)
@@ -144,6 +156,7 @@ internal class SatelliteSessionLifecycle(
     ): Boolean {
         if (!gate.markDisconnectedIfCurrent(conn, generation)) return false
         store.forgetSatelliteSharedKey(conn.id)
+        store.markSatelliteRefused(conn.id)
         gate.markStale(conn.id)
         return true
     }
@@ -154,6 +167,7 @@ internal class SatelliteSessionLifecycle(
     ) {
         if (gate.ifSessionCurrent(conn, session) { conn.markDisconnected() } == null) return
         store.forgetSatelliteSharedKey(conn.id)
+        store.markSatelliteRefused(conn.id)
         gate.markStale(conn.id)
     }
 

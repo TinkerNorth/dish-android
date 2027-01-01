@@ -119,7 +119,7 @@ internal fun buildHomePlayCards(
     playSessionState: PlaySessionUiState,
     isTelevision: Boolean = false,
 ): DishList<DishPlayCardUi> {
-    val satRows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>()
+    val satRows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>().filter { it.summary.holdsPairing }
     val moonRows = connUi.moonlightRows.filterIsInstance<MoonlightRow.Known>().filter { it.trust.holdsPairing() }
     if (satRows.isEmpty() && moonRows.isEmpty()) return emptyDishList()
     val satCards =

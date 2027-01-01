@@ -24,6 +24,8 @@ class ConnectionStore
         // out-of-band prefs read that a remember/forget could leave stale.
         val rememberedSatellitesFlow: StateFlow<List<RememberedSatellite>> = satellites.entries
         val rememberedBtFlow: StateFlow<List<RememberedBt>> = bt.entries
+        val satelliteSharedKeyIdsFlow: StateFlow<Set<String>> = satelliteKeys.keyedIds
+        val refusedSatelliteIdsFlow: StateFlow<Set<String>> = satelliteKeys.refusedIds
 
         fun remembered(): List<RememberedSatellite> = satellites.all()
 
@@ -97,6 +99,10 @@ class ConnectionStore
                     if (satelliteKeys.get(id) == null) {
                         satelliteKeys.get(ghost.id)?.let { satelliteKeys.put(id, it) }
                     }
+                    if (satelliteKeys.isRefused(ghost.id)) {
+                        satelliteKeys.markRefused(id)
+                        satelliteKeys.clearRefused(ghost.id)
+                    }
                     screenGrants.move(ghost.id, id)
                     screenApps.move(ghost.id, id)
                     satelliteKeys.remove(ghost.id)
@@ -127,6 +133,10 @@ class ConnectionStore
             if (newId != id) {
                 if (satelliteKeys.get(newId) == null) {
                     satelliteKeys.get(id)?.let { satelliteKeys.put(newId, it) }
+                }
+                if (satelliteKeys.isRefused(id)) {
+                    satelliteKeys.markRefused(newId)
+                    satelliteKeys.clearRefused(id)
                 }
                 screenGrants.move(id, newId)
                 screenApps.move(id, newId)
@@ -193,6 +203,7 @@ class ConnectionStore
             setOfNotNull(satellites.get(id)?.ip, reachedAt).forEach(satellitePins::forget)
             // Key first: a crash between removes leaves a re-pairable satellite, not an orphan key.
             forgetSatelliteSharedKey(id)
+            satelliteKeys.clearRefused(id)
             satellites.remove(id)
         }
 
@@ -203,6 +214,14 @@ class ConnectionStore
             keyHex: String,
         ) {
             satelliteKeys.put(id, keyHex)
+        }
+
+        fun markSatelliteRefused(id: String) {
+            satelliteKeys.markRefused(id)
+        }
+
+        fun clearSatelliteRefused(id: String) {
+            satelliteKeys.clearRefused(id)
         }
 
         // What the PC granted this device goes with the pairing it granted it under.

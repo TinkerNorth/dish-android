@@ -54,6 +54,8 @@ class PcBindingRegistrationTest : SatelliteConnectionManagerFixture() {
         every { registry.devices } returns MutableStateFlow(emptyMap())
         every { store.rememberedSatellitesFlow } returns MutableStateFlow(emptyList())
         every { store.rememberedBtFlow } returns MutableStateFlow(emptyList())
+        every { store.satelliteSharedKeyIdsFlow } returns MutableStateFlow(emptySet())
+        every { store.refusedSatelliteIdsFlow } returns MutableStateFlow(emptySet())
         every { store.rememberedBt() } returns emptyList()
         val bluetooth =
             mockk<BluetoothGamepadRegistry> {

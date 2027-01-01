@@ -61,7 +61,7 @@ class SatelliteConnectionManager
             )
         val events: SharedFlow<ConnectionEvent> = _events.asSharedFlow()
 
-        private val gate = SatelliteTransitionGate()
+        private val gate = SatelliteTransitionGate(initialStaleIds = store.refusedSatelliteIdsFlow.value)
         val staleSatelliteIds: StateFlow<Set<String>> get() = gate.staleSatelliteIds
         val closedByThePerson: StateFlow<Set<String>> get() = gate.closedByThePerson
         val linkDiagnostics: StateFlow<Map<String, SatelliteLinkDiagnostics>> get() = gate.diagnostics
@@ -188,6 +188,10 @@ class SatelliteConnectionManager
             if (intent != ConnectIntent.USER_INITIATED && !isGranted(context)) return
             if (refusedAsIpv6(server, intent)) return
             val id = satelliteConnectionIdFor(server)
+            val hasKey = !store.satelliteSharedKey(id).isNullOrEmpty()
+            // A background auto-reconnect or retry never dials an unpaired/backup-restored host
+            // with no shared key and must never mark it as refused/stale.
+            if (intent != ConnectIntent.USER_INITIATED && !hasKey) return
             if (intent == ConnectIntent.USER_INITIATED) gate.noteUserAttempt(id)
             val conn = findOrCreate(id, server)
             val generation = gate.beginHandshakeIfIdle(conn, server, intent) ?: return

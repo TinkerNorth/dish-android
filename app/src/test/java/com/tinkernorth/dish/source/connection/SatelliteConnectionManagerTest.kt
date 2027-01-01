@@ -287,12 +287,16 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
         }
 
     @Test
-    fun `AUTO_RECONNECT does not emit error when pair returns empty`() =
+    fun `AUTO_RECONNECT does not emit error when session PUT returns empty`() =
         runMgrTest { mgr, events ->
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any()) } returns ok("")
+            stubStoredKey()
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns ok("")
 
             mgr.connect(server, ConnectIntent.AUTO_RECONNECT)
-            scope.testScheduler.advanceUntilIdle()
+            scope.testScheduler.advanceTimeBy(500)
+            scope.testScheduler.runCurrent()
 
             assertTrue(
                 "auto-reconnect must not emit a ConnectionEvent.Error on unreachable: $events",
@@ -356,7 +360,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
         }
 
     @Test
-    fun `AUTO_RECONNECT marks Stale when server rejects empty PIN`() =
+    fun `AUTO_RECONNECT does not dial or mark Stale when no key is stored`() =
         runMgrTest { mgr, events ->
             coEvery { discoveryRepo.pair(any(), any(), any(), any(), any()) } returns
                 ok("""{"ok":false,"error":"PIN required"}""")
@@ -364,9 +368,10 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
             mgr.connect(server, ConnectIntent.AUTO_RECONNECT)
             scope.testScheduler.advanceUntilIdle()
 
+            coVerify(exactly = 0) { discoveryRepo.pair(any(), any(), any(), any(), any()) }
             assertTrue(
-                "stale set should contain the server id on auto-reconnect pair-rejected",
-                serverId in mgr.staleSatelliteIds.value,
+                "stale set must NOT contain an unpaired / backup-restored host that was never refused",
+                serverId !in mgr.staleSatelliteIds.value,
             )
             assertTrue(events.none { it is ConnectionEvent.PairingRequired })
         }
@@ -390,8 +395,10 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `pairWithPin success clears Stale marker`() =
         runMgrTest { mgr, _ ->
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), "") } returns
-                ok("""{"ok":false}""")
+            stubStoredKey()
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns reply(401, """{"error":"unauthorized","code":"NOT_PAIRED"}""")
             mgr.connect(server, ConnectIntent.AUTO_RECONNECT)
             scope.testScheduler.advanceUntilIdle()
             assertTrue(serverId in mgr.staleSatelliteIds.value)
@@ -445,14 +452,41 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `forget clears Stale marker`() =
         runMgrTest { mgr, _ ->
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any()) } returns ok("""{"ok":false}""")
+            every { store.satelliteSharedKey(serverId) } returns "aa".repeat(32)
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns reply(401, """{"error":"unauthorized","code":"NOT_PAIRED"}""")
             mgr.connect(server, ConnectIntent.AUTO_RECONNECT)
             scope.testScheduler.advanceUntilIdle()
             assertTrue(serverId in mgr.staleSatelliteIds.value)
+            verify { store.markSatelliteRefused(serverId) }
 
             mgr.forget(serverId)
 
             assertTrue(serverId !in mgr.staleSatelliteIds.value)
+        }
+
+    @Test
+    fun `auto-reconnect skips a backup-restored host with no key and never marks it stale`() =
+        runMgrTest { mgr, events ->
+            every { store.satelliteSharedKey(serverId) } returns null
+
+            mgr.connect(server, ConnectIntent.AUTO_RECONNECT)
+            scope.testScheduler.advanceUntilIdle()
+
+            coVerify(exactly = 0) { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { store.markSatelliteRefused(any()) }
+            assertTrue(serverId !in mgr.staleSatelliteIds.value)
+            assertTrue(events.isEmpty())
+        }
+
+    @Test
+    fun `explicit PC refusal persists in ConnectionStore across manager restart`() =
+        runTest(scope.testScheduler) {
+            every { store.refusedSatelliteIdsFlow } returns kotlinx.coroutines.flow.MutableStateFlow(setOf(serverId))
+            val restarted = manager()
+            assertTrue(serverId in restarted.staleSatelliteIds.value)
         }
 
     @Test
@@ -1093,8 +1127,11 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
         runMgrTest { mgr, _ ->
             val midServer = server.copy(machineId = "m1")
             val midId = satelliteConnectionIdFor(midServer)
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any()) } returns unreachable()
-            mgr.connect(midServer, ConnectIntent.AUTO_RECONNECT)
+            every { store.satelliteSharedKey(midId) } returns "aa".repeat(32)
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns unreachable()
+            mgr.connect(midServer, ConnectIntent.USER_INITIATED)
             scope.testScheduler.advanceUntilIdle()
             assertEquals(
                 "10.0.0.5",

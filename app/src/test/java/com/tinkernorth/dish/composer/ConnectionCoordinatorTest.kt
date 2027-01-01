@@ -59,6 +59,8 @@ class ConnectionCoordinatorTest {
 
     private val satEntriesFlow = MutableStateFlow<List<RememberedSatellite>>(emptyList())
     private val btEntriesFlow = MutableStateFlow<List<RememberedBt>>(emptyList())
+    private val satKeyIdsFlow = MutableStateFlow<Set<String>>(emptySet())
+    private val refusedSatFlow = MutableStateFlow<Set<String>>(emptySet())
 
     @Before
     fun setUp() {
@@ -77,6 +79,8 @@ class ConnectionCoordinatorTest {
         registryDevicesFlow.value = emptyMap()
         satEntriesFlow.value = emptyList()
         btEntriesFlow.value = emptyList()
+        satKeyIdsFlow.value = emptySet()
+        refusedSatFlow.value = emptySet()
         every { satellite.connections } returns satConnsFlow
         every { satellite.discoveredServers } returns discoveredFlow
         every { satellite.staleSatelliteIds } returns staleSatFlow
@@ -88,8 +92,11 @@ class ConnectionCoordinatorTest {
         // so both are backed by the same per-test flow value.
         every { store.rememberedSatellitesFlow } returns satEntriesFlow
         every { store.rememberedBtFlow } returns btEntriesFlow
+        every { store.satelliteSharedKeyIdsFlow } returns satKeyIdsFlow
+        every { store.refusedSatelliteIdsFlow } returns refusedSatFlow
         every { store.remembered() } answers { satEntriesFlow.value }
         every { store.rememberedBt() } answers { btEntriesFlow.value }
+        every { store.satelliteSharedKey(any()) } returns null
         scope = TestScope(StandardTestDispatcher())
     }
 
@@ -618,16 +625,21 @@ class ConnectionCoordinatorTest {
     }
 
     @Test
-    fun `autoReconnectAll connects each remembered satellite that is not live`() {
+    fun `autoReconnectAll connects each keyed remembered satellite that is not live and skips keyless backup-restored hosts`() {
         val live = RememberedSatellite(id = "s:live", name = "L", ip = "1.1.1.1", udpPort = 1, pairPort = 2, httpPort = 3)
         val idle = RememberedSatellite(id = "s:idle", name = "I", ip = "2.2.2.2", udpPort = 4, pairPort = 5, httpPort = 6)
-        satEntriesFlow.value = listOf(live, idle)
+        val restored = RememberedSatellite(id = "s:restored", name = "R", ip = "3.3.3.3", udpPort = 7, pairPort = 8, httpPort = 9)
+        satEntriesFlow.value = listOf(live, idle, restored)
+        every { store.satelliteSharedKey("s:live") } returns "aa".repeat(32)
+        every { store.satelliteSharedKey("s:idle") } returns "bb".repeat(32)
+        every { store.satelliteSharedKey("s:restored") } returns null
         val liveConn =
             mockk<SatelliteConnection>(relaxed = true) {
                 every { state } returns MutableStateFlow(SatelliteSessionState.Live)
             }
         every { satellite.get("s:live") } returns liveConn
         every { satellite.get("s:idle") } returns null
+        every { satellite.get("s:restored") } returns null
         val hub = buildHub()
 
         hub.autoReconnectAll()
@@ -638,6 +650,29 @@ class ConnectionCoordinatorTest {
         verify {
             satellite.connect(match { it.ip == "2.2.2.2" }, ConnectIntent.AUTO_RECONNECT)
         }
+        verify(exactly = 0) {
+            satellite.connect(match { it.ip == "3.3.3.3" }, ConnectIntent.AUTO_RECONNECT)
+        }
+    }
+
+    @Test
+    fun `backup-restored remembered satellite without key or refusal reports Found when discovered and holdsPairing false`() {
+        val restored =
+            RememberedSatellite(
+                id = "satellite:10.0.0.9:9876",
+                name = "Restored PC",
+                ip = "10.0.0.9",
+                udpPort = 9876,
+                pairPort = 9878,
+                httpPort = 9877,
+            )
+        satEntriesFlow.value = listOf(restored)
+        discoveredFlow.value = listOf(restored.toDiscovered())
+        val hub = buildHub()
+
+        val summary = hub.connections.value.first { it.id == restored.id }
+        assertEquals(LinkState.Found, summary.live)
+        assertEquals(false, summary.holdsPairing)
     }
 
     @Test
@@ -662,6 +697,7 @@ class ConnectionCoordinatorTest {
         val asked = RememberedSatellite(id = "s:asked", name = "A", ip = "1.1.1.1", udpPort = 1, pairPort = 2, httpPort = 3)
         val other = RememberedSatellite(id = "s:other", name = "O", ip = "2.2.2.2", udpPort = 4, pairPort = 5, httpPort = 6)
         satEntriesFlow.value = listOf(asked, other)
+        every { store.satelliteSharedKey("s:other") } returns "bb".repeat(32)
         every { satellite.get(any()) } returns null
         val hub = buildHub()
 
@@ -676,6 +712,7 @@ class ConnectionCoordinatorTest {
         val asked = RememberedSatellite(id = "s:asked", name = "A", ip = "1.1.1.1", udpPort = 1, pairPort = 2, httpPort = 3)
         val other = RememberedSatellite(id = "s:other", name = "O", ip = "2.2.2.2", udpPort = 4, pairPort = 5, httpPort = 6)
         satEntriesFlow.value = listOf(asked, other)
+        every { store.satelliteSharedKey("s:other") } returns "bb".repeat(32)
         every { satellite.get(any()) } returns null
         val hub = buildHub()
 

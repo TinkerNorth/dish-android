@@ -1,56 +1,143 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
+import com.tinkernorth.dish.ui.connections.PcActionKind
+import com.tinkernorth.dish.ui.connections.SatelliteRow
+import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
+import com.tinkernorth.dish.ui.main.CardTextSpec
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-// Locks the satellite session -> LinkState mapping so the dashboard and the connections screen can
-// never drift on how a Live/Linking/Faltering/Idle satellite is shown.
+/**
+ * Exhaustively pins X-11: separates an explicit PC pairing refusal (`NOT_PAIRED` / `BAD_PROOF` /
+ * `CLOSE_REASON_UNPAIRED` -> `LinkState.Stale`, stays in `PAIRED`) from holding no shared key
+ * (backup restore / unpaired -> `LinkState.Found` when answering, `LinkState.Saved` when offline,
+ * stands in `FOUND`, never `Stale`).
+ */
 class SatelliteLinkStateTest {
+    private data class Case(
+        val state: SatelliteSessionState?,
+        val hasSharedKey: Boolean,
+        val refusedByHost: Boolean,
+        val isDiscovered: Boolean,
+        val expectedLink: LinkState,
+        val expectedSection: SatelliteSection,
+    )
+
     @Test
-    fun `live is connected`() {
-        assertEquals(LinkState.Connected, satelliteLinkState(SatelliteSessionState.Live, isStale = false, isDiscovered = false))
+    fun `exhaustive table over session state, key presence, host refusal, and discovery`() {
+        val states =
+            listOf(
+                null,
+                SatelliteSessionState.Idle,
+                SatelliteSessionState.Linking,
+                SatelliteSessionState.Faltering,
+                SatelliteSessionState.Live,
+            )
+        val booleans = listOf(false, true)
+        val cases =
+            buildList {
+                for (state in states) {
+                    for (hasKey in booleans) {
+                        for (refused in booleans) {
+                            for (discovered in booleans) {
+                                val expectedLink =
+                                    when (state) {
+                                        SatelliteSessionState.Live -> LinkState.Connected
+                                        SatelliteSessionState.Linking -> LinkState.Connecting
+                                        SatelliteSessionState.Faltering -> LinkState.Unstable
+                                        SatelliteSessionState.Idle, null ->
+                                            when {
+                                                hasKey && discovered -> LinkState.Ready
+                                                hasKey -> LinkState.Saved
+                                                refused -> LinkState.Stale
+                                                discovered -> LinkState.Found
+                                                else -> LinkState.Saved
+                                            }
+                                    }
+                                val isActiveLink =
+                                    state == SatelliteSessionState.Live || state == SatelliteSessionState.Faltering
+                                val expectedSection =
+                                    if (isActiveLink || hasKey || refused) {
+                                        SatelliteSection.PAIRED
+                                    } else {
+                                        SatelliteSection.FOUND
+                                    }
+                                add(Case(state, hasKey, refused, discovered, expectedLink, expectedSection))
+                            }
+                        }
+                    }
+                }
+            }
+        assertEquals(40, cases.size)
+        for (c in cases) {
+            val label = "state=${c.state} hasKey=${c.hasSharedKey} refused=${c.refusedByHost} discovered=${c.isDiscovered}"
+            assertEquals(
+                "link for $label",
+                c.expectedLink,
+                satelliteLinkState(c.state, c.hasSharedKey, c.refusedByHost, c.isDiscovered),
+            )
+            assertEquals(
+                "section for $label",
+                c.expectedSection,
+                satelliteSectionFor(c.state, c.hasSharedKey, c.refusedByHost),
+            )
+        }
     }
 
     @Test
-    fun `linking is connecting`() {
-        assertEquals(LinkState.Connecting, satelliteLinkState(SatelliteSessionState.Linking, isStale = false, isDiscovered = false))
+    fun `backup-restored PC without key shows Found or Offline Not paired yet with Pair action`() {
+        val discoveredSummary =
+            ConnectionSummary(
+                id = "satellite:mid:restored",
+                kind = ConnectionKind.SATELLITE,
+                label = "Gaming PC",
+                detail = "10.0.0.5:9876",
+                live = satelliteLinkState(null, hasSharedKey = false, refusedByHost = false, isDiscovered = true),
+                boundSlotIds = emptyList(),
+                holdsPairing = satelliteHoldsPairing(null, hasSharedKey = false, refusedByHost = false),
+            )
+        val discoveredCard = mapSatelliteKnownCard(SatelliteRow.Known(discoveredSummary))
+        assertEquals(R.string.pc_status_found, discoveredCard.status.stateRes)
+        assertEquals(CardTextSpec.Text(R.string.pc_session_not_paired), discoveredCard.session.text)
+        assertEquals(PcActionKind.PAIR, discoveredCard.action?.kind)
+
+        val offlineSummary =
+            ConnectionSummary(
+                id = "satellite:mid:restored",
+                kind = ConnectionKind.SATELLITE,
+                label = "Gaming PC",
+                detail = "10.0.0.5:9876",
+                live = satelliteLinkState(null, hasSharedKey = false, refusedByHost = false, isDiscovered = false),
+                boundSlotIds = emptyList(),
+                holdsPairing = satelliteHoldsPairing(null, hasSharedKey = false, refusedByHost = false),
+            )
+        val offlineCard = mapSatelliteKnownCard(SatelliteRow.Known(offlineSummary))
+        assertEquals(R.string.pc_status_offline, offlineCard.status.stateRes)
+        assertEquals(CardTextSpec.Text(R.string.pc_session_not_paired), offlineCard.session.text)
+        assertEquals(PcActionKind.PAIR, offlineCard.action?.kind)
     }
 
     @Test
-    fun `faltering is unstable`() {
-        assertEquals(LinkState.Unstable, satelliteLinkState(SatelliteSessionState.Faltering, isStale = false, isDiscovered = false))
-    }
-
-    @Test
-    fun `idle and stale needs pairing`() {
-        assertEquals(LinkState.Stale, satelliteLinkState(SatelliteSessionState.Idle, isStale = true, isDiscovered = false))
-    }
-
-    @Test
-    fun `idle and discovered is ready`() {
-        assertEquals(LinkState.Ready, satelliteLinkState(SatelliteSessionState.Idle, isStale = false, isDiscovered = true))
-    }
-
-    @Test
-    fun `idle remembered-only is saved`() {
-        assertEquals(LinkState.Saved, satelliteLinkState(SatelliteSessionState.Idle, isStale = false, isDiscovered = false))
-    }
-
-    @Test
-    fun `null state is treated like idle`() {
-        assertEquals(LinkState.Saved, satelliteLinkState(null, isStale = false, isDiscovered = false))
-    }
-
-    @Test
-    fun `stale wins over discovered when idle`() {
-        assertEquals(LinkState.Stale, satelliteLinkState(SatelliteSessionState.Idle, isStale = true, isDiscovered = true))
-    }
-
-    @Test
-    fun `a connected link ignores stale and discovered flags`() {
-        assertEquals(LinkState.Connected, satelliteLinkState(SatelliteSessionState.Live, isStale = true, isDiscovered = true))
+    fun `explicitly refused PC stays in Paired with Needs pairing and Pair again`() {
+        val refusedSummary =
+            ConnectionSummary(
+                id = "satellite:mid:refused",
+                kind = ConnectionKind.SATELLITE,
+                label = "Gaming PC",
+                detail = "10.0.0.5:9876",
+                live = satelliteLinkState(SatelliteSessionState.Idle, hasSharedKey = false, refusedByHost = true, isDiscovered = true),
+                boundSlotIds = emptyList(),
+                holdsPairing = satelliteHoldsPairing(SatelliteSessionState.Idle, hasSharedKey = false, refusedByHost = true),
+            )
+        assertEquals(true, refusedSummary.holdsPairing)
+        val refusedCard = mapSatelliteKnownCard(SatelliteRow.Known(refusedSummary))
+        assertEquals(R.string.pc_status_needs_pairing, refusedCard.status.stateRes)
+        assertEquals(CardTextSpec.Text(R.string.pc_session_needs_pairing), refusedCard.session.text)
+        assertEquals(PcActionKind.PAIR_AGAIN, refusedCard.action?.kind)
     }
 }

@@ -211,6 +211,8 @@ open class SatelliteConnectionManagerFixture {
         every { prefsEditor.remove(any()) } returns prefsEditor
         every { store.remembered() } returns emptyList()
         every { store.satelliteSharedKey(any()) } returns null
+        every { store.satelliteSharedKeyIdsFlow } returns kotlinx.coroutines.flow.MutableStateFlow(emptySet())
+        every { store.refusedSatelliteIdsFlow } returns kotlinx.coroutines.flow.MutableStateFlow(emptySet())
         every { store.screenGrants } returns rememberedScreens
         every { controllerRepo.getPackedHeartbeatAck(any()) } returns 0L
         every { controllerRepo.getSessionCloseReason(any()) } returns -1

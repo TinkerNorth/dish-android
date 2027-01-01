@@ -68,7 +68,7 @@ internal class SatellitePairingCoordinator(
         }
         val pair = (parsed as PairParse.Ready).response
         if (!pair.ok || pair.sharedKey == null) {
-            handleMissingKey(conn, server, id, intent, generation)
+            handleMissingKey(conn, server, intent, generation)
             return
         }
         if (gate.isSuperseded(id, generation)) return
@@ -212,18 +212,12 @@ internal class SatellitePairingCoordinator(
     private suspend fun handleMissingKey(
         conn: SatelliteConnection,
         server: DiscoveredServer,
-        id: String,
         intent: ConnectIntent,
         generation: Int,
     ) {
-        // Reachable but no key and no PIN sent: first-time pair / server forgot us.
-        if (gate.markDisconnectedIfCurrent(conn, generation)) {
-            when (intent) {
-                ConnectIntent.USER_INITIATED -> host.onPairingRequired(server)
-                ConnectIntent.AUTO_RECONNECT,
-                ConnectIntent.RETRY_AFTER_DEATH,
-                -> gate.markStale(id)
-            }
+        // Reachable with no key and no PIN sent: unpaired PC (never mark as PC-refused/stale).
+        if (gate.markDisconnectedIfCurrent(conn, generation) && intent == ConnectIntent.USER_INITIATED) {
+            host.onPairingRequired(server)
         }
     }
 

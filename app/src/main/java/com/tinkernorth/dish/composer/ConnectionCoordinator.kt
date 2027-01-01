@@ -39,6 +39,10 @@ data class ConnectionSummary(
     // waiting for it.
     val closedByThePerson: Boolean = false,
     private val unregisteredSlotIds: Set<String> = emptySet(),
+    // True when this device holds pairing credentials (or received an explicit PC refusal keeping
+    // the row in Paired for repair). False for an unpaired / backup-restored remembered PC that
+    // belongs in Found on network until paired.
+    val holdsPairing: Boolean = true,
 ) {
     val registeredSlotIds: List<String> = if (unregisteredSlotIds.isEmpty()) boundSlotIds else boundSlotIds - unregisteredSlotIds
 }
@@ -292,6 +296,7 @@ class ConnectionCoordinator
 
         fun autoReconnectAll() {
             for (remembered in store.remembered()) {
+                if (store.satelliteSharedKey(remembered.id).isNullOrEmpty()) continue
                 val existing = satellite.get(remembered.id)
                 if (existing?.state?.value != SatelliteSessionState.Live) {
                     satellite.connect(remembered.toDiscovered(), ConnectIntent.AUTO_RECONNECT)
