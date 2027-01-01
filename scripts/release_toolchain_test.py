@@ -313,7 +313,7 @@ class TheProfilesThatShipTest(unittest.TestCase):
     release built from that tree ships without its ART profiles, and no step of the run is red."""
 
     GENERATE = "./gradlew :app:generateBaselineProfile"
-    CHECK = "./gradlew :app:testGithubDebugUnitTest --tests '*BaselineProfileFreshnessTest'"
+    CHECK = "./gradlew :app:testPlayDebugUnitTest --tests '*BaselineProfileFreshnessTest'"
 
     def test_the_release_checks_the_generated_profiles_before_it_builds_what_ships(self):
         violations = release_profile_gate_violations(
@@ -359,7 +359,7 @@ class TheProfilesThatShipTest(unittest.TestCase):
                 "    steps:\n      - name: Compare the tag",
                 f"    steps:\n{check_step}\n      - name: Compare the tag",
             ),
-            "check filter widened away": base.replace(self.CHECK, "./gradlew :app:testGithubDebugUnitTest --tests '*OtherTest'"),
+            "check filter widened away": base.replace(self.CHECK, "./gradlew :app:testPlayDebugUnitTest --tests '*OtherTest'"),
             "check swallows failure with || true": base.replace(self.CHECK, f"{self.CHECK} || true"),
             "check commented out": base.replace(check_step, commented_check),
             "check has continue-on-error": base.replace(

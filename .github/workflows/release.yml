@@ -274,7 +274,7 @@ jobs:
         env:
           DISH_VERSION_CODE: ${{ steps.ver.outputs.code }}
           DISH_VERSION_NAME: ${{ steps.ver.outputs.name }}
-        run: ./gradlew :app:testGithubDebugUnitTest --tests '*BaselineProfileFreshnessTest'
+        run: ./gradlew :app:testPlayDebugUnitTest --tests '*BaselineProfileFreshnessTest'
 
       - name: Build release APKs (github, amazon) + AAB (play)
         env:
