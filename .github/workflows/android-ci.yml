@@ -31,11 +31,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up Gradle and native test caches
+      - name: Set up Gradle, NDK, and native test caches
         uses: ./.github/actions/setup-android-sdk
         with:
           with-gradle: "true"
-          with-ndk: "false"
+          with-ndk: "true"
           with-ccache: "true"
           with-cmake-deps: "true"
           ccache-scope: native-gradle
@@ -97,11 +97,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Gradle
+      - name: Set up Gradle and NDK
         uses: ./.github/actions/setup-android-sdk
         with:
           with-gradle: "true"
-          with-ndk: "false"
+          with-ndk: "true"
 
       - name: Lint check (${{ matrix.flavor }})
         run: ./gradlew ":app:${{ matrix.task }}"
@@ -137,11 +137,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Gradle
+      - name: Set up Gradle and NDK
         uses: ./.github/actions/setup-android-sdk
         with:
           with-gradle: "true"
-          with-ndk: "false"
+          with-ndk: "true"
 
       - name: Run unit tests (${{ matrix.flavor }})
         run: ./gradlew ":app:${{ matrix.task }}" -Pdish.testMaxParallelForks=2
@@ -335,11 +335,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Gradle
+      - name: Set up Gradle and NDK
         uses: ./.github/actions/setup-android-sdk
         with:
           with-gradle: "true"
-          with-ndk: "false"
+          with-ndk: "true"
 
       - name: Lint and manifest check (Google Play Android TV bundle)
         run: ./gradlew :app:processPlayReleaseMainManifest :app:lintPlayDebug -Pdish.playFormFactor=tv
