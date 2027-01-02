@@ -317,6 +317,45 @@ class RumbleRouterTest {
         verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0, 0) }
     }
 
+    @Test
+    fun `cancelSlot stops phone vibrator and stops both main and trigger motors on a Direct USB pad`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        h.router.dispatchToSlot("-1000", strongMagnitude = 12_000, weakMagnitude = 8_000, durationMs = 500)
+        h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 5_000, rightMagnitude = 4_000, holdMs = TRIGGER_HOLD_MS)
+
+        h.router.cancelSlot("-1000")
+        h.router.cancelSlot(VIRTUAL_SLOT_ID)
+
+        verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0, 0) }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0, 0) }
+        verify(atLeast = 1) { h.vibrator.cancel() }
+    }
+
+    @Test
+    fun `cancelAll stops phone vibrator, tracked framework pads, and tracked Direct USB pads`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        val padMotor = mockk<Vibrator>(relaxed = true) { every { hasVibrator() } returns true }
+        mockkStatic(InputDevice::class)
+        try {
+            every { InputDevice.getDevice(42) } returns padWithMotor(padMotor)
+            h.router.dispatchToSlot(VIRTUAL_SLOT_ID, strongMagnitude = 9_000, weakMagnitude = 9_000, durationMs = 300)
+            h.router.dispatchToSlot("42", strongMagnitude = 9_000, weakMagnitude = 9_000, durationMs = 300)
+            h.router.dispatchToSlot("-1000", strongMagnitude = 9_000, weakMagnitude = 9_000, durationMs = 300)
+            h.router.driveDirectTriggers(deviceId = -1001, leftMagnitude = 4_000, rightMagnitude = 0, holdMs = TRIGGER_HOLD_MS)
+
+            h.router.cancelAll()
+
+            verify(atLeast = 1) { h.vibrator.cancel() }
+            verify(atLeast = 1) { padMotor.cancel() }
+            verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0, 0) }
+            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0, 0) }
+            verify(exactly = 1) { h.native.sendUsbRumble(-1001, 0, 0, 0) }
+            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1001, 0, 0, 0) }
+        } finally {
+            unmockkStatic(InputDevice::class)
+        }
+    }
+
     // ---- activity, the bench entry and the slot-addressed entry ----
 
     @Test

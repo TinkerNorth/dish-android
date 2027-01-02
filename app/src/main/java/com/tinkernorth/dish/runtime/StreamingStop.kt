@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.runtime
 
+import com.tinkernorth.dish.hotpath.input.RumbleRouter
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.disconnectAll
@@ -36,6 +37,7 @@ class StreamingStop
         private val usbGamepadManager: UsbGamepadManager,
         private val screenController: ScreenController,
         private val soundAlone: SoundAloneCoordinator,
+        private val rumble: RumbleRouter,
     ) {
         fun stopEverything() = STOP_STEPS.forEach(::take)
 
@@ -52,6 +54,7 @@ class StreamingStop
         // moment later and says nothing of a satellite waiting to retry. Active PC screen, sound,
         // and Moonlight streams are stopped immediately rather than waiting on ACCESS_GRACE_MS.
         private fun closeSessions() {
+            rumble.cancelAll()
             soundAlone.clearOnStopAll()
             screenController.stopAllImmediately()
             satellite.disconnectAll()

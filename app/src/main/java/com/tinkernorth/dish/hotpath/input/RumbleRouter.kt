@@ -120,6 +120,10 @@ class RumbleRouter
                 for (i in 0 until MAX_FRAMEWORK_SLOTS) set(i, UNASSIGNED_DEVICE_ID)
             }
         private val frameworkPending = AtomicLongArray(MAX_FRAMEWORK_SLOTS)
+        private val directUsbDeviceIds =
+            AtomicIntegerArray(MAX_FRAMEWORK_SLOTS).apply {
+                for (i in 0 until MAX_FRAMEWORK_SLOTS) set(i, UNASSIGNED_DEVICE_ID)
+            }
         private val drainScheduled = AtomicBoolean(false)
         private val drainHapticsRunnable = Runnable(::drainHaptics)
 
@@ -161,8 +165,33 @@ class RumbleRouter
             holdMs: Int,
         ) {
             val isStop = leftMagnitude == TRIGGERS_OFF && rightMagnitude == TRIGGERS_OFF
+            if (!isStop) findOrClaimSlot(directUsbDeviceIds, deviceId)
             val safeDuration = if (isStop) 0 else rumbleSafeDurationMs(holdMs)
             native.sendUsbTriggerRumble(deviceId, leftMagnitude, rightMagnitude, safeDuration)
+        }
+
+        /** Stops all motors (main and triggers) on [slotId] without allocating. */
+        fun cancelSlot(slotId: String) {
+            val target = classifyTarget(slotId)
+            if (target is RumbleTarget.None) return
+            cancel(target)
+            if (target is RumbleTarget.DirectUsb) {
+                native.sendUsbTriggerRumble(target.deviceId, 0, 0, 0)
+            }
+        }
+
+        /** Stops the phone vibrator and every tracked framework and Direct USB pad motor. */
+        fun cancelAll() {
+            cancel(RumbleTarget.Phone)
+            for (i in 0 until MAX_FRAMEWORK_SLOTS) {
+                val fwId = frameworkDeviceIds.get(i)
+                if (fwId != UNASSIGNED_DEVICE_ID) cancel(RumbleTarget.Framework(fwId))
+                val usbId = directUsbDeviceIds.get(i)
+                if (usbId != UNASSIGNED_DEVICE_ID) {
+                    native.sendUsbRumble(usbId, 0, 0, 0)
+                    native.sendUsbTriggerRumble(usbId, 0, 0, 0)
+                }
+            }
         }
 
         fun dispatch(
@@ -242,8 +271,10 @@ class RumbleRouter
                         weak = weakMagnitude,
                         durationMs = durationMs.toLong(),
                     )
-                is RumbleTarget.DirectUsb ->
+                is RumbleTarget.DirectUsb -> {
+                    findOrClaimSlot(directUsbDeviceIds, target.deviceId)
                     native.sendUsbRumble(target.deviceId, strongMagnitude, weakMagnitude, durationMs)
+                }
                 is RumbleTarget.None -> Unit
             }
         }
@@ -278,7 +309,7 @@ class RumbleRouter
             if (isPhone) {
                 phonePending.set(packed)
             } else {
-                val slot = findOrClaimFrameworkSlot(deviceId)
+                val slot = findOrClaimSlot(frameworkDeviceIds, deviceId)
                 if (slot < 0) return
                 frameworkPending.set(slot, packed)
             }
@@ -287,16 +318,19 @@ class RumbleRouter
             }
         }
 
-        private fun findOrClaimFrameworkSlot(deviceId: Int): Int {
+        private fun findOrClaimSlot(
+            slots: AtomicIntegerArray,
+            deviceId: Int,
+        ): Int {
             for (i in 0 until MAX_FRAMEWORK_SLOTS) {
-                val current = frameworkDeviceIds.get(i)
+                val current = slots.get(i)
                 if (current == deviceId) return i
                 if (current == UNASSIGNED_DEVICE_ID &&
-                    frameworkDeviceIds.compareAndSet(i, UNASSIGNED_DEVICE_ID, deviceId)
+                    slots.compareAndSet(i, UNASSIGNED_DEVICE_ID, deviceId)
                 ) {
                     return i
                 }
-                if (frameworkDeviceIds.get(i) == deviceId) return i
+                if (slots.get(i) == deviceId) return i
             }
             return -1
         }
