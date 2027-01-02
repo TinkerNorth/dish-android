@@ -5,11 +5,13 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <thread>
 #include <vector>
 
@@ -229,9 +231,7 @@ TEST_F(SessionTable, ConcurrentBackToBackControlBarriersCompleteStrictlyBeforeRe
 
     std::atomic<bool> stopData{false};
     std::thread producer([&] {
-        while (!stopData.load(std::memory_order_relaxed)) {
-            dish_send::sendHeartbeat(s);
-        }
+        while (!stopData.load(std::memory_order_relaxed)) { dish_send::sendHeartbeat(s); }
     });
 
     // Back-to-back observer install -> data -> uninstall -> immediate context destruction exercises
@@ -239,13 +239,12 @@ TEST_F(SessionTable, ConcurrentBackToBackControlBarriersCompleteStrictlyBeforeRe
     for (int round = 0; round < 60; ++round) {
         auto ctx = std::make_unique<std::atomic<int>>(0);
         auto* rawCtx = ctx.get();
-        s->setObserver(
-            dish_session::SendObserver{
-                [](void* c, uint16_t, uint8_t, uint8_t, uint8_t, bool, bool, int64_t, int64_t) {
-                    static_cast<std::atomic<int>*>(c)->fetch_add(1, std::memory_order_relaxed);
-                },
-                rawCtx,
-            });
+        s->setObserver(dish_session::SendObserver{
+            [](void* c, uint16_t, uint8_t, uint8_t, uint8_t, bool, bool, int64_t, int64_t) {
+                static_cast<std::atomic<int>*>(c)->fetch_add(1, std::memory_order_relaxed);
+            },
+            rawCtx,
+        });
         dish_send::sendHeartbeat(s);
         s->flushTx();
         s->setObserver(dish_session::SendObserver{});
@@ -286,4 +285,24 @@ TEST_F(SessionTable, ConcurrentMicRouteHandoffIsRaceFreeOnSameSlot) {
     t2.join();
     EXPECT_GT(sent.load(), 0);
     table.close(handle);
+}
+
+TEST_F(SessionTable, DestroyingASessionWipesItsKeyBytesFromMemory) {
+    alignas(dish_session::Session) unsigned char storage[sizeof(dish_session::Session)]{};
+    auto* s = new (storage) dish_session::Session();
+    uint8_t secret[32];
+    for (size_t i = 0; i < sizeof(secret); ++i) secret[i] = static_cast<uint8_t>(0xB1U + i);
+    memcpy(s->senderMaterial.key, secret, sizeof(secret));
+
+    const unsigned char* const found =
+        std::search(storage, storage + sizeof(storage), secret, secret + sizeof(secret));
+    ASSERT_NE(found, storage + sizeof(storage));
+    const size_t keyOffset = static_cast<size_t>(found - storage);
+
+    s->~Session();
+    bool allZero = true;
+    for (size_t i = 0; i < sizeof(secret); ++i) {
+        if (storage[keyOffset + i] != 0U) allZero = false;
+    }
+    EXPECT_TRUE(allZero);
 }

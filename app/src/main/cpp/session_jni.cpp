@@ -43,9 +43,8 @@ void receiveThread(const dish_session::SessionRef& s) {
 
 void heartbeatThread(const dish_session::SessionRef& s) {
     const ScopedThreadRole role(ThreadRole::Heartbeat);
-    // Each ping holds its session's send gate, which the input threads wait on, so the thread runs
-    // at their priority: a ping descheduled mid-send would hold every sender of the session.
-    dish::elevateCurrentThreadToInputPriority();
+    // Heartbeat pings defer to the URGENT_AUDIO overflow sender thread (N3) so this thread never
+    // holds the send turn across sendto() ahead of elevated input threads.
     dish_log::info("Heartbeat thread started (sock=%d)", dish_session::readMaterial(*s).sock);
     dish_send::runHeartbeat(s, dish_jni::heartbeatIntervalMs());
     dish_log::info("Heartbeat thread stopped");

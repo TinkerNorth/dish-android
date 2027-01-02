@@ -53,7 +53,9 @@ template <typename T, size_t Capacity> class MpmcRing {
             if (enqueue_.value.compare_exchange_weak(pos, pos + 1, std::memory_order_seq_cst,
                                                      std::memory_order_relaxed)) {
                 write(cell.item);
-                cell.sequence.store(pos + 1, std::memory_order_release);
+                // Sequentially consistent so WorkerWake::notify() (Dekker StoreLoad) and
+                // empty() cannot reorder ahead of publishing this cell.
+                cell.sequence.store(pos + 1, std::memory_order_seq_cst);
                 return true;
             }
         }
@@ -115,27 +117,115 @@ template <typename T, size_t Capacity> class MpmcRing {
         return pushed() - head;
     }
 
-    // Fast approximate depth without seq_cst fences for high-water backpressure checks.
-    uint64_t approxDepth() const noexcept {
-        const uint64_t head = dequeue_.value.load(std::memory_order_relaxed);
-        const uint64_t tail = enqueue_.value.load(std::memory_order_relaxed);
-        return tail >= head ? tail - head : 0;
+    // Checks whether the oldest cell is ready to be consumed rather than comparing enqueue and
+    // dequeue positions: a producer stalled mid-write must not look ready to a lock-free caller.
+    bool empty() const noexcept {
+        const uint64_t pos = dequeue_.value.load(std::memory_order_relaxed);
+        const Cell& cell = cells_[static_cast<size_t>(pos & MASK)];
+        return cell.sequence.load(std::memory_order_seq_cst) != pos + 1;
     }
-
-    bool empty() const noexcept { return pushed() == popped(); }
 
   private:
     static constexpr uint64_t MASK = Capacity - 1;
 
-    struct Cell {
+    struct alignas(CACHE_LINE_BYTES) Cell {
         std::atomic<uint64_t> sequence{0};
         T item{};
     };
 
-    struct Position {
+    struct alignas(CACHE_LINE_BYTES) Position {
         std::atomic<uint64_t> value{0};
         std::array<char, CACHE_LINE_BYTES - sizeof(std::atomic<uint64_t>)> padding{};
     };
+    static_assert(sizeof(Cell) % CACHE_LINE_BYTES == 0,
+                  "each cell spans an integral number of cache lines");
+    static_assert(sizeof(Position) == CACHE_LINE_BYTES,
+                  "enqueue and dequeue positions sit on disjoint cache lines");
+
+    std::array<Cell, Capacity> cells_{};
+    Position enqueue_{};
+    Position dequeue_{};
+};
+
+// Bounded multi-producer, single-consumer ring (Vyukov's) for TurnQueue: producers claim cells
+// via CAS on enqueue_, while the single consumer (guarded by the turn) advances dequeue_ with a
+// plain release store instead of an atomic RMW. Cells, enqueue_, and dequeue_ occupy disjoint
+// 64-byte cache lines so hot single-packet transfers avoid false sharing.
+template <typename T, size_t Capacity> class MpscRing {
+    static_assert(Capacity >= 2 && (Capacity & (Capacity - 1)) == 0,
+                  "the capacity is a power of two");
+    static_assert(std::is_trivially_copyable_v<T>, "items are trivially copyable");
+
+  public:
+    static constexpr size_t CAPACITY = Capacity;
+
+    MpscRing() noexcept {
+        for (size_t i = 0; i < Capacity; ++i) {
+            cells_[i].sequence.store(i, std::memory_order_relaxed);
+        }
+    }
+    MpscRing(const MpscRing&) = delete;
+    MpscRing& operator=(const MpscRing&) = delete;
+
+    // `fill` writes directly into the claimed cell; false when the ring is full.
+    template <typename Fill> [[nodiscard]] bool push(Fill&& fill) noexcept {
+        uint64_t pos = enqueue_.value.load(std::memory_order_relaxed);
+        for (;;) {
+            Cell& cell = cells_[static_cast<size_t>(pos & MASK)];
+            const uint64_t sequence = cell.sequence.load(std::memory_order_acquire);
+            const auto lag = static_cast<int64_t>(sequence - pos);
+            if (lag < 0) return false;
+            if (lag > 0) {
+                pos = enqueue_.value.load(std::memory_order_relaxed);
+                continue;
+            }
+            if (enqueue_.value.compare_exchange_weak(pos, pos + 1, std::memory_order_seq_cst,
+                                                     std::memory_order_relaxed)) {
+                fill(cell.item);
+                // Sequentially consistent so a following turn exchange or semaphore post cannot
+                // reorder ahead of publishing this cell.
+                cell.sequence.store(pos + 1, std::memory_order_seq_cst);
+                return true;
+            }
+        }
+    }
+
+    // Consumes the oldest published cell in place and frees it afterward; false when no oldest
+    // cell is published yet. Caller holds exclusive consumer ownership (e.g. TurnQueue turn).
+    template <typename Use> bool consume(Use&& use) noexcept {
+        const uint64_t pos = dequeue_.value.load(std::memory_order_relaxed);
+        Cell& cell = cells_[static_cast<size_t>(pos & MASK)];
+        if (cell.sequence.load(std::memory_order_acquire) != pos + 1) return false;
+        use(cell.item);
+        cell.sequence.store(pos + Capacity, std::memory_order_release);
+        dequeue_.value.store(pos + 1, std::memory_order_release);
+        return true;
+    }
+
+    // True when the oldest cell is not yet published. Never compares enqueue and dequeue
+    // positions, so a producer stalled mid-fill cannot cause TurnQueue::takeTurn() to spin.
+    bool empty() const noexcept {
+        const uint64_t pos = dequeue_.value.load(std::memory_order_relaxed);
+        const Cell& cell = cells_[static_cast<size_t>(pos & MASK)];
+        return cell.sequence.load(std::memory_order_seq_cst) != pos + 1;
+    }
+
+  private:
+    static constexpr uint64_t MASK = Capacity - 1;
+
+    struct alignas(CACHE_LINE_BYTES) Cell {
+        std::atomic<uint64_t> sequence{0};
+        T item{};
+    };
+
+    struct alignas(CACHE_LINE_BYTES) Position {
+        std::atomic<uint64_t> value{0};
+        std::array<char, CACHE_LINE_BYTES - sizeof(std::atomic<uint64_t>)> padding{};
+    };
+    static_assert(sizeof(Cell) % CACHE_LINE_BYTES == 0,
+                  "each cell spans an integral number of cache lines");
+    static_assert(sizeof(Position) == CACHE_LINE_BYTES,
+                  "enqueue and dequeue positions sit on disjoint cache lines");
 
     std::array<Cell, Capacity> cells_{};
     Position enqueue_{};

@@ -41,13 +41,24 @@ on:
         type: string
         required: false
         default: ""
+      compare_with:
+        description: "Also compare the latencies with this commit's, in interleaved turns on one runner"
+        type: string
+        required: false
+        default: ""
   pull_request:
     branches: [main]
     paths:
       - "app/src/main/cpp/**"
       - "app/src/test/cpp/**"
+      - "app/src/main/assets/controllers/v1/**"
+      - "scripts/gen_controller_tables.py"
       - "scripts/measurements_report.py"
       - "scripts/measurements_report_test.py"
+      - "scripts/measurements-compare.py"
+      - "scripts/measurements_compare_test.py"
+      - "scripts/populate_cmake_deps.py"
+      - ".github/actions/setup-android-sdk/**"
       - ".github/workflows/measurements.yml"
 
 concurrency:
@@ -173,6 +184,83 @@ jobs:
           path: build/measurements-raw/${{ matrix.output }}
           if-no-files-found: error
           retention-days: 1
+
+  compare:
+    name: Compare with the merge base (ubuntu-24.04)
+    if: ${{ github.event_name == 'pull_request' || inputs.compare_with != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the commit to compare with
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          COMPARE_WITH: ${{ inputs.compare_with }}
+        run: |
+          set -euo pipefail
+          base="$(git merge-base "${COMPARE_WITH:-origin/$BASE_REF}" HEAD)"
+          git worktree add --detach ../base "$base"
+          git log -1 --format='base %h %s' "$base"
+          git log -1 --format='head %h %s'
+
+      - name: Test the comparison script
+        run: python3 -m unittest discover -s scripts -p 'measurements_compare_test.py' -t scripts
+
+      - name: Set up native caches (ccache, Ninja, FetchContent)
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "false"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: measurements-compare
+
+      - name: Build both benches (Release)
+        run: |
+          set -euo pipefail
+          jobs="$(nproc)"
+          for tree in ../base "$PWD"; do
+            (
+              cd "$tree"
+              export CCACHE_BASEDIR="$PWD"
+              cmake -S app/src/test/cpp -B build/compare \
+                -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DDISH_BENCH=ON \
+                -DDISH_BENCH_LOCKSTATS=OFF \
+                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+                "-DFETCHCONTENT_SOURCE_DIR_LIBSODIUM=${DISH_CMAKE_DEPS_CACHE}/libsodium-src" \
+                "-DFETCHCONTENT_SOURCE_DIR_OPUS=${DISH_CMAKE_DEPS_CACHE}/opus-src" \
+                "-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=${DISH_CMAKE_DEPS_CACHE}/googletest-src"
+              cmake --build build/compare --parallel "$jobs" --target bench_send_path
+            )
+          done
+          ccache --show-stats
+
+      - name: Run both benches in interleaved turns
+        run: |
+          python3 scripts/measurements-compare.py run --turns build/turns \
+            --base ../base/build/compare/bench_send_path \
+            --head build/compare/bench_send_path
+
+      - name: Judge the medians
+        run: python3 scripts/measurements-compare.py judge --turns build/turns
+
+      - name: Upload the turns
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measurements-turns
+          path: build/turns/*.json
+          retention-days: 90
+          if-no-files-found: warn
 
   measure:
     name: Measure (host bench, ubuntu-24.04)

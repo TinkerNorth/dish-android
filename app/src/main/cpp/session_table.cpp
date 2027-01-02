@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <thread>
+#include <utility>
 
 #include <sodium.h>
 
@@ -28,8 +29,8 @@ Material materialOf(const uint64_t (&raw)[MATERIAL_WORDS]) {
     return m;
 }
 
-// Seqlock write so the receive thread reads the material tear-free. Called only by the sender
-// thread (during live Rekey) or by open/close while the sender thread is stopped.
+// Seqlock write so the receive thread reads the material tear-free. Called only under the
+// TurnQueue turn (re-key / open / close) or on destruction after threads have stopped.
 void storeMaterial(Session& s, const Material& m) {
     uint64_t raw[MATERIAL_WORDS] = {};
     memcpy(raw, &m, sizeof(m));
@@ -40,24 +41,55 @@ void storeMaterial(Session& s, const Material& m) {
     s.gen.fetch_add(1, std::memory_order_release);
 }
 
-// Single-writer tally bump on the sender thread (no atomic RMW needed).
-void bumpSenderTally(std::atomic<uint32_t>& tally) {
+void wipeMaterial(Material& m) noexcept {
+    m.handle = 0;
+    m.sock = -1;
+    sodium_memzero(m.token, sizeof(m.token));
+    sodium_memzero(m.key, sizeof(m.key));
+    m.dest = sockaddr_in{};
+}
+
+// Advances audioEpoch without ever landing on 0 (0 marks non-audio TxItems).
+void advanceAudioEpoch(Session& s) noexcept {
+    uint32_t cur = s.audioEpoch.load(std::memory_order_relaxed);
+    for (;;) {
+        uint32_t next = cur + 1U;
+        if (next == 0U) next = 1U;
+        if (s.audioEpoch.compare_exchange_weak(cur, next, std::memory_order_release,
+                                               std::memory_order_relaxed)) {
+            return;
+        }
+    }
+}
+
+// Under the TurnQueue turn: monotonic per-slot sessionEpoch, never 0 (0 = unkeyed/closed).
+uint32_t nextSessionEpoch(Session& s) noexcept {
+    uint32_t next = s.lastSessionEpoch + 1U;
+    if (next == 0U) next = 1U;
+    s.lastSessionEpoch = next;
+    return next;
+}
+
+// Single-writer tally bump under the session's exclusive send turn (no atomic RMW needed).
+void bumpSenderTally(std::atomic<uint32_t>& tally) noexcept {
     tally.store(tally.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 }
 
-void countSentMeta(Session& s, const TxFrameMeta& meta) {
+void countSentMeta(Session& s, const TxFrameMeta& meta) noexcept {
     const size_t controller = dish_bits::u32(meta.controller) & CTRL_INDEX_MASK;
-    const auto tally = static_cast<dish_send::Tally>(meta.tally);
+    const auto tally = static_cast<dish_send::Tally>(meta.tally());
     if (tally == dish_send::Tally::Gamepad) bumpSenderTally(s.sentByCtrl[controller]);
     if (tally == dish_send::Tally::Motion) bumpSenderTally(s.motionByCtrl[controller]);
     const int kind = dish_tally::sentKindOf(meta.msgType);
     if (kind != dish_tally::NO_KIND) bumpSenderTally(s.sentByKind[kind]);
 }
 
-void sendOneFrame(Session& s, const Material& m, const TxItem& item, const uint8_t index) {
+void sendOneFrame(Session& s, const Material& m, const TxItem& item, const uint8_t index) noexcept {
     const TxFrameMeta& meta = item.meta[index];
-    uint32_t counter = 0;
-    if (!dish_counter::acquireSendCounter(s.counter, &counter)) return;
+    const uint64_t next = s.counter.load(std::memory_order_relaxed);
+    if (next > dish_counter::kCounterMaxWire) return;
+    s.counter.store(next + 1, std::memory_order_release);
+    const auto counter = static_cast<uint32_t>(next);
     countSentMeta(s, meta);
 
     uint8_t nonce[12] = {};
@@ -81,91 +113,96 @@ void sendOneFrame(Session& s, const Material& m, const TxItem& item, const uint8
     const bool error = !softDrop && sent != static_cast<ssize_t>(totalLen);
     if (error) bumpSenderTally(s.sendErrors);
 
-    const bool needTimestamp =
-        (meta.closesStage1 && item.stage1ReapNs != 0 && hotpath::enabled()) ||
-        s.observer.fn != nullptr;
-    const int64_t sentNs = needTimestamp ? hotpath::nowMonotonicNs() : 0;
-    if (meta.closesStage1 && item.stage1ReapNs != 0 && sentNs != 0) {
+    const bool hasStage1 =
+        (item.flags & TX_ITEM_HAS_STAGE1) != 0U && meta.closesStage1() && hotpath::enabled();
+    const bool hasObserver = s.observer.fn != nullptr;
+    const int64_t sentNs = (hasStage1 || hasObserver) ? hotpath::nowMonotonicNs() : 0;
+    if (hasStage1 && item.stage1ReapNs != 0 && sentNs != 0) {
         hotpath::recordStage1(item.stage1DeviceId, item.stage1ReapNs, sentNs);
     }
-    if (s.observer.fn != nullptr) {
+    if (hasObserver) {
+        const int64_t enqueuedNs =
+            (item.flags & TX_ITEM_HAS_ENQUEUED_NS) != 0U ? item.enqueuedNs : 0;
         s.observer.fn(s.observer.context, meta.msgType, meta.controller, index, item.count,
-                      softDrop, error, item.enqueuedNs, sentNs);
+                      softDrop, error, enqueuedNs, sentNs);
     }
 }
 
-void applyRekey(Session& s, const TxItem& item) {
-    if (s.senderMaterial.handle != item.handle) return;
-    memcpy(s.senderMaterial.token, item.token, 4);
-    memcpy(s.senderMaterial.key, item.key, 32);
-    storeMaterial(s, s.senderMaterial);
-    // Counters and audio streams restart with each (token, sessionKey) pair (contract §Crypto).
-    s.counter.store(1, std::memory_order_release);
-    s.protocolVersion.store(item.protocolVersion, std::memory_order_relaxed);
-    s.lastRxCounter.store(0, std::memory_order_relaxed);
-    s.missedAcks.store(0, std::memory_order_relaxed);
-    s.connectionAlive.store(true, std::memory_order_relaxed);
-    s.heartbeatAck.store(0, std::memory_order_release);
-    s.closeReason.store(-1, std::memory_order_relaxed);
-    s.pointerRefused.store(0, std::memory_order_relaxed);
-    s.screenEpoch.store(packScreenEpoch(item.handle, false, 0U), std::memory_order_release);
-    s.sessionMode.store(0, std::memory_order_release);
-    s.audioEpoch.fetch_add(1, std::memory_order_release);
+// Under the TurnQueue turn: validates sessionEpoch (rejects unkeyed epoch == 0 and pre-rekey /
+// pre-close stragglers) and audioEpoch (drops stale mic frames across epoch changes), seals and
+// sends all datagrams in the batch, and returns the wire-datagram count as the TurnQueue weight.
+size_t sealAndSendItem(Session& s, const TxItem& item) noexcept {
+    const Material& m = s.senderMaterial;
+    const uint32_t currentEpoch = sessionStampEpoch(s.sessionStamp.load(std::memory_order_relaxed));
+    if (m.sock < 0 || currentEpoch == 0U || item.sessionEpoch != currentEpoch) return 0U;
+    if (item.audioEpoch != 0U && item.audioEpoch != s.audioEpoch.load(std::memory_order_acquire)) {
+        return 0U;
+    }
+    const uint8_t count =
+        item.count <= TX_MAX_BATCH ? item.count : static_cast<uint8_t>(TX_MAX_BATCH);
+    for (uint8_t i = 0; i < count; ++i) sendOneFrame(s, m, item, i);
+    return static_cast<size_t>(count);
 }
 
-void processTxItem(Session& s, const TxItem& item) {
-    switch (item.kind) {
-    case TxItem::Kind::Data: {
-        const Material& m = s.senderMaterial;
-        if (m.handle != item.handle || m.sock < 0) return;
-        for (uint8_t i = 0; i < item.count; ++i) sendOneFrame(s, m, item, i);
-        return;
-    }
-    case TxItem::Kind::Rekey:
-        applyRekey(s, item);
-        s.tx->completeControl(item.controlTicket);
-        return;
-    case TxItem::Kind::SetPort:
-        s.port = item.port;
-        s.tx->completeControl(item.controlTicket);
-        return;
-    case TxItem::Kind::SetObserver:
-        s.observer = item.observer;
-        s.observeEnabled.store(item.observer.fn != nullptr, std::memory_order_release);
-        s.tx->completeControl(item.controlTicket);
-        return;
-    case TxItem::Kind::Fence:
-        s.tx->completeControl(item.controlTicket);
-        return;
+bool sendWhatIsLeft(Session& s) noexcept {
+    return s.tx->takeTurn(
+        SessionTxQueue::kMostPerCall,
+        [&s](const TxItem& item) noexcept -> size_t { return sealAndSendItem(s, item); });
+}
+
+// Bound by CAPACITY because concurrent producers may still be leaving stragglers.
+void sendAllThatIsIn(Session& s, SessionTxQueue::Ring& ring) noexcept {
+    const auto send = [&s](const TxItem& item) noexcept {
+        static_cast<void>(sealAndSendItem(s, item));
+    };
+    for (size_t n = 0; n < SessionTxQueue::CAPACITY && ring.consume(send); ++n) {}
+}
+
+void discardAllThatIsIn(SessionTxQueue::Ring& ring) noexcept {
+    for (size_t n = 0; n < SessionTxQueue::CAPACITY && ring.consume([](const TxItem&) noexcept {});
+         ++n) {}
+}
+
+template <typename Change> void betweenDatagrams(Session& s, Change&& change) {
+    if (!s.tx->alone(
+            std::forward<Change>(change), SessionTxQueue::kMostPerCall,
+            [&s](const TxItem& item) noexcept -> size_t { return sealAndSendItem(s, item); })) {
+        s.tx->handOver();
     }
 }
 
+// The overflow and deferred sender thread: sleeps at 0 Hz on the handover semaphore until a
+// caller stops at kMostPerCall datagrams with more left, or a low-priority caller (heartbeat,
+// battery) defers its datagram so it never holds the send turn ahead of URGENT_AUDIO input.
 void runSendLoop(Session* s) {
     const ScopedThreadRole role(ThreadRole::Send);
 #ifdef __ANDROID__
     dish::elevateCurrentThreadToInputPriority();
 #endif
     SessionTxQueue& tx = *s->tx;
-    const auto consume = [s](const TxItem& item) { processTxItem(*s, item); };
-    while (tx.waitForWork()) {
-        while (tx.tryConsume(consume)) {}
+    for (;;) {
+        tx.waitHandOver();
+        if (tx.stopping()) return;
+        while (!sendWhatIsLeft(*s)) {}
     }
-    // Drain anything pushed right before stop so close() lets in-flight items finish.
-    while (tx.tryConsume(consume)) {}
-    tx.markStopped();
 }
 
 // What a new session starts from in an entry an earlier one may have used. The entry is reserved
 // and its handle not yet published, so only a stale reference can be looking, and every reader
-// checks the handle before it trusts the rest.
+// checks the handle and non-zero sessionEpoch before it trusts the rest.
 void restartEntry(Session& s, const int32_t handle, const int sock, const sockaddr_in& dest) {
     s.heartbeat.stop();
     s.receiver.stop();
-    if (s.tx) s.tx->requestStop();
+    s.open.store(false, std::memory_order_release);
+    if (s.tx) {
+        s.tx->setStopping(true);
+        s.tx->handOver();
+    }
     s.sender.stop();
     if (!s.tx) s.tx = std::make_unique<SessionTxQueue>();
     if (!s.audioStorage) s.audioStorage = std::make_unique<SessionAudio>();
-    s.tx->resetForOpen();
+    s.tx->drainHandOvers();
+    s.tx->resetDropped();
 
     s.missedAcks.store(0);
     s.connectionAlive.store(true);
@@ -176,6 +213,7 @@ void restartEntry(Session& s, const int32_t handle, const int sock, const sockad
     s.pointerRefused.store(0);
     s.screenEpoch.store(packScreenEpoch(handle, false, 0U), std::memory_order_release);
     s.sessionMode.store(0, std::memory_order_release);
+    s.oversizeLogged.store(false, std::memory_order_relaxed);
     hotpath::clearRtt(s.rtt);
     s.rtt.pings.store(0);
     s.rtt.acks.store(0);
@@ -184,97 +222,56 @@ void restartEntry(Session& s, const int32_t handle, const int sock, const sockad
     for (std::atomic<uint32_t>& sent : s.sentByKind) sent.store(0);
     for (std::atomic<uint32_t>& received : s.receivedByKind) received.store(0);
     s.sendErrors.store(0);
-    s.audioEpoch.fetch_add(1, std::memory_order_release);
+    advanceAudioEpoch(s);
     s.audioHandle.store(handle, std::memory_order_release);
 
-    s.port = dish_net::DatagramPort{};
-    s.observer = SendObserver{};
-    s.observeEnabled.store(false, std::memory_order_relaxed);
-    s.counter.store(1, std::memory_order_release);
-    s.protocolVersion.store(1, std::memory_order_relaxed);
-    Material m;
-    m.handle = handle;
-    m.sock = sock;
-    m.dest = dest;
-    s.senderMaterial = m;
-    storeMaterial(s, m);
-    s.openHandle.store(handle, std::memory_order_release);
+    betweenDatagrams(s, [&s, handle, sock, &dest](SessionTxQueue::Ring& ring) {
+        // Discard any residual stragglers that entered the ring after the previous close().
+        discardAllThatIsIn(ring);
+        s.port = dish_net::DatagramPort{};
+        s.observer = SendObserver{};
+        s.observeEnabled.store(false, std::memory_order_relaxed);
+        s.counter.store(1, std::memory_order_release);
+        s.protocolVersion.store(1, std::memory_order_relaxed);
+        Material m;
+        m.handle = handle;
+        m.sock = sock;
+        m.dest = dest;
+        s.senderMaterial = m;
+        storeMaterial(s, m);
+        // Unkeyed (epoch == 0) until setConnectionParams() installs the session key (B1).
+        s.sessionStamp.store(packSessionStamp(handle, 0U), std::memory_order_release);
+    });
+    s.tx->setStopping(false);
     Session* const entry = &s;
     s.sender.start([entry] { runSendLoop(entry); });
+    s.open.store(true, std::memory_order_release);
 }
 
 } // namespace
 
-void SessionTxQueue::resetForOpen() {
-    const std::lock_guard<TrackedMutex> lock(controlMtx_);
-    stopping_.store(false, std::memory_order_seq_cst);
-    stopped_.store(false, std::memory_order_seq_cst);
-    TxItem stale;
-    while (ring_.tryPop(stale)) {}
-    nextTicket_.store(0, std::memory_order_seq_cst);
-    completedTicket_.store(0, std::memory_order_seq_cst);
-    dropped_.store(0, std::memory_order_relaxed);
-}
-
-bool SessionTxQueue::tryPushData(const TxItem& item) noexcept {
-    if (stopping_.load(std::memory_order_acquire)) return false;
-    if (ring_.approxDepth() >= DATA_HIGH_WATER || !ring_.tryPush(item)) {
-        dropped_.fetch_add(1, std::memory_order_relaxed);
-        return false;
+Session::~Session() {
+    heartbeat.stop();
+    receiver.stop();
+    open.store(false, std::memory_order_release);
+    if (tx) {
+        tx->setStopping(true);
+        tx->handOver();
     }
-    wake_.notify();
-    return true;
+    sender.stop();
+    if (tx) tx->drainHandOvers();
+    wipeMaterial(senderMaterial);
+    storeMaterial(*this, Material{});
+    sessionStamp.store(0ULL, std::memory_order_release);
 }
 
-void SessionTxQueue::pushControlAndWait(TxItem item) {
-    const std::lock_guard<TrackedMutex> lock(controlMtx_);
-    if (stopping_.load(std::memory_order_seq_cst) || stopped_.load(std::memory_order_seq_cst)) {
-        return;
-    }
-    const uint64_t ticket = nextTicket_.fetch_add(1, std::memory_order_acq_rel) + 1;
-    item.controlTicket = ticket;
-    while (!ring_.tryPush(item)) {
-        if (stopping_.load(std::memory_order_seq_cst) || stopped_.load(std::memory_order_seq_cst)) {
-            return;
-        }
-        std::this_thread::yield();
-    }
-    wake_.notify();
-    // Both completedTicket_/stopped_ and WorkerWake::sleeping_ use seq_cst to preserve the Dekker
-    // handshake without lost wakeups, and the while loop absorbs any surplus semaphore token from
-    // a prior raced notify() so the barrier never returns before this ticket executes.
-    const auto done = [this, ticket] {
-        return completedTicket_.load(std::memory_order_seq_cst) >= ticket ||
-               stopped_.load(std::memory_order_seq_cst);
-    };
-    while (!done()) { controlDone_.sleepUnless(done); }
-}
-
-bool SessionTxQueue::waitForWork() {
-    wake_.sleepUnless([this] { return hasWork(); });
-    return !(stopping_.load(std::memory_order_seq_cst) && ring_.empty());
-}
-
-void SessionTxQueue::completeControl(const uint64_t ticket) noexcept {
-    completedTicket_.store(ticket, std::memory_order_seq_cst);
-    controlDone_.notify();
-}
-
-void SessionTxQueue::requestStop() noexcept {
-    stopping_.store(true, std::memory_order_seq_cst);
-    wake_.notify();
-}
-
-void SessionTxQueue::markStopped() noexcept {
-    stopped_.store(true, std::memory_order_seq_cst);
-    controlDone_.notify();
+void sendOnThisThread(Session& s) noexcept {
+    if (!sendWhatIsLeft(s)) s.tx->handOver();
 }
 
 void Session::flushTx() {
     if (!tx) return;
-    TxItem fence;
-    fence.kind = TxItem::Kind::Fence;
-    tx->pushControlAndWait(fence);
+    betweenDatagrams(*this, [this](SessionTxQueue::Ring& ring) { sendAllThatIsIn(*this, ring); });
 }
 
 void Session::setPort(const dish_net::DatagramPort next) {
@@ -282,10 +279,10 @@ void Session::setPort(const dish_net::DatagramPort next) {
         port = next;
         return;
     }
-    TxItem item;
-    item.kind = TxItem::Kind::SetPort;
-    item.port = next;
-    tx->pushControlAndWait(item);
+    betweenDatagrams(*this, [this, next](SessionTxQueue::Ring& ring) {
+        sendAllThatIsIn(*this, ring);
+        port = next;
+    });
 }
 
 void Session::setObserver(const SendObserver next) {
@@ -294,10 +291,11 @@ void Session::setObserver(const SendObserver next) {
         observeEnabled.store(next.fn != nullptr, std::memory_order_release);
         return;
     }
-    TxItem item;
-    item.kind = TxItem::Kind::SetObserver;
-    item.observer = next;
-    tx->pushControlAndWait(item);
+    betweenDatagrams(*this, [this, next](SessionTxQueue::Ring& ring) {
+        sendAllThatIsIn(*this, ring);
+        observer = next;
+        observeEnabled.store(next.fn != nullptr, std::memory_order_release);
+    });
 }
 
 Material readMaterial(const Session& s) {
@@ -319,14 +317,37 @@ void setConnectionParams(const SessionRef& ref, const uint8_t token[4], const ui
                          const int32_t protocolVersion) {
     if (!ref) return;
     Session& s = *ref.entry;
-    if (s.openHandle.load(std::memory_order_acquire) != ref.handle || !s.tx) return;
-    TxItem item;
-    item.kind = TxItem::Kind::Rekey;
-    item.handle = ref.handle;
-    memcpy(item.token, token, 4);
-    memcpy(item.key, key, 32);
-    item.protocolVersion = protocolVersion;
-    s.tx->pushControlAndWait(item);
+    if (!s.open.load(std::memory_order_acquire) ||
+        sessionStampHandle(s.sessionStamp.load(std::memory_order_acquire)) != ref.handle || !s.tx) {
+        return;
+    }
+    betweenDatagrams(
+        s, [&s, handle = ref.handle, token, key, protocolVersion](SessionTxQueue::Ring& ring) {
+            if (s.senderMaterial.handle != handle || s.senderMaterial.sock < 0) return;
+            memcpy(s.senderMaterial.token, token, 4);
+            memcpy(s.senderMaterial.key, key, 32);
+            storeMaterial(s, s.senderMaterial);
+            // Counters and audio streams restart with each (token, sessionKey) pair (contract
+            // §Crypto).
+            s.counter.store(1, std::memory_order_release);
+            s.protocolVersion.store(protocolVersion, std::memory_order_relaxed);
+            s.lastRxCounter.store(0, std::memory_order_relaxed);
+            s.missedAcks.store(0, std::memory_order_relaxed);
+            s.connectionAlive.store(true, std::memory_order_relaxed);
+            s.heartbeatAck.store(0, std::memory_order_release);
+            s.closeReason.store(-1, std::memory_order_relaxed);
+            s.pointerRefused.store(0, std::memory_order_relaxed);
+            s.screenEpoch.store(packScreenEpoch(handle, false, 0U), std::memory_order_release);
+            s.sessionMode.store(0, std::memory_order_release);
+            s.oversizeLogged.store(false, std::memory_order_relaxed);
+            advanceAudioEpoch(s);
+            // Discard queued old-session datagrams before bumping sessionEpoch so >kMostPerCall
+            // stale items never wake the overflow sender thread needlessly; any concurrent
+            // straggler still carrying the old epoch is dropped by sealAndSendItem().
+            discardAllThatIsIn(ring);
+            const uint32_t nextEpoch = nextSessionEpoch(s);
+            s.sessionStamp.store(packSessionStamp(handle, nextEpoch), std::memory_order_release);
+        });
 }
 
 void setScreenEpoch(const SessionRef& ref, const bool granted, const uint32_t epoch) {
@@ -402,18 +423,35 @@ void SessionTable::close(const int handle) {
     s.heartbeat.stop();
     dish_net::wakeReceiver(readMaterial(s).sock);
     s.receiver.stop();
-    // Retire audio and stop producers from enqueueing new work for this handle.
+    // Retire audio and stop new producers from enqueueing work for this handle.
     s.audioHandle.store(0, std::memory_order_release);
-    s.audioEpoch.fetch_add(1, std::memory_order_release);
+    advanceAudioEpoch(s);
     s.screenEpoch.store(0, std::memory_order_release);
-    s.openHandle.store(0, std::memory_order_release);
-    // Let the sender thread finish any in-flight/queued datagrams before closing the socket.
-    if (s.tx) s.tx->requestStop();
-    s.sender.stop();
+    s.open.store(false, std::memory_order_release);
 
-    const int sock = s.senderMaterial.sock;
-    s.senderMaterial = Material{};
-    storeMaterial(s, Material{});
+    int sock = -1;
+    if (s.tx) {
+        betweenDatagrams(s, [&s, &sock](SessionTxQueue::Ring& ring) {
+            // Drain everything left before close() on the old socket, then detach, wipe key
+            // material, invalidate sessionStamp, and discard any late stragglers.
+            sendAllThatIsIn(s, ring);
+            sock = s.senderMaterial.sock;
+            wipeMaterial(s.senderMaterial);
+            storeMaterial(s, Material{});
+            s.sessionStamp.store(0ULL, std::memory_order_release);
+            discardAllThatIsIn(ring);
+        });
+        s.tx->setStopping(true);
+        s.tx->handOver();
+    } else {
+        sock = s.senderMaterial.sock;
+        wipeMaterial(s.senderMaterial);
+        storeMaterial(s, Material{});
+        s.sessionStamp.store(0ULL, std::memory_order_release);
+    }
+    s.sender.stop();
+    if (s.tx) s.tx->drainHandOvers();
+
     if (sock >= 0) {
         blockingRegion("net.close");
         dish_net::closeSocket(sock);

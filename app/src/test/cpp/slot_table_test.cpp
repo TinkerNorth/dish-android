@@ -444,8 +444,8 @@ TEST_F(Slots, AForgottenUnboundDeviceGivesItsSlotBack) {
     EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0001}));
 }
 
-// A rebind's neutral is enqueued inside its cold write before any report that follows it, so on
-// the wire the neutral always precedes the next report without blocking either producer on sendto.
+// A rebind's neutral goes out inside its cold write before any report that follows it, so on the
+// wire the neutral always precedes the next report.
 TEST_F(Slots, AReportThatMeetsARebindGoesOutAfterItsNeutral) {
     slots->bindSatellite(1, handle, 0);
     slots->applyUsbReport(1, buttons(0x0001));
@@ -453,10 +453,13 @@ TEST_F(Slots, AReportThatMeetsARebindGoesOutAfterItsNeutral) {
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    slots->bindSatellite(1, handle, 0);
+    std::thread binder([this] { slots->bindSatellite(1, handle, 0); });
     ASSERT_TRUE(held.waitUntilHolding());
-    slots->applyUsbReport(1, buttons(0x0002));
+    std::thread poller([this] { slots->applyUsbReport(1, buttons(0x0002)); });
+    std::this_thread::sleep_for(kStillWaiting);
     held.letGo();
+    binder.join();
+    poller.join();
     session->flushTx();
     const vector_session::Key key = vector_session::vectorKey();
     std::vector<uint16_t> order;
@@ -469,8 +472,8 @@ TEST_F(Slots, AReportThatMeetsARebindGoesOutAfterItsNeutral) {
     EXPECT_EQ(order, (std::vector<uint16_t>{0x0000, 0x0002}));
 }
 
-// An unbind's neutral is enqueued inside its cold write and the binding is gone before the write
-// closes, so a report that arrives next has nowhere to go and only the neutral reaches the wire.
+// An unbind's neutral goes out inside its cold write and the binding is gone before the write
+// closes, so a report that arrives meanwhile waits for the write and then has nowhere to go.
 TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
     slots->bindSatellite(1, handle, 0);
     slots->applyUsbReport(1, buttons(0x0001));
@@ -478,10 +481,13 @@ TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    slots->unbind(1);
+    std::thread binder([this] { slots->unbind(1); });
     ASSERT_TRUE(held.waitUntilHolding());
-    slots->applyUsbReport(1, buttons(0x0002));
+    std::thread poller([this] { slots->applyUsbReport(1, buttons(0x0002)); });
+    std::this_thread::sleep_for(kStillWaiting);
     held.letGo();
+    binder.join();
+    poller.join();
     session->flushTx();
     const vector_session::Key key = vector_session::vectorKey();
     std::vector<uint16_t> order;
@@ -494,17 +500,19 @@ TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
     EXPECT_EQ(order, (std::vector<uint16_t>{0x0000}));
 }
 
-// An unbind enqueues neutral right after the in-flight report, and nothing more of the slot's
-// leaves.
+// An unbind follows the in-flight report with neutral and stops further sends from that slot.
 TEST_F(Slots, AnUnbindFollowsTheReportInFlightWithNeutralAndStopsFurtherSends) {
     slots->bindSatellite(1, handle, 0);
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    slots->applyUsbReport(1, buttons(0x0004));
+    std::thread poller([this] { slots->applyUsbReport(1, buttons(0x0004)); });
     ASSERT_TRUE(held.waitUntilHolding());
-    slots->unbind(1);
+    std::thread binder([this] { slots->unbind(1); });
+    std::this_thread::sleep_for(kStillWaiting);
     held.letGo();
+    poller.join();
+    binder.join();
     session->flushTx();
     EXPECT_EQ(held.taken().size(), kTheReportAndItsNeutral);
     slots->applyUsbReport(1, buttons(0x0008));
@@ -598,8 +606,9 @@ TEST_F(Slots, EveryRoleSendingOnOneSessionReachesTheWireInCounterOrder) {
         ASSERT_EQ(vector_session::counterOf(sent[i].bytes), wire_vectors::kFirstCounter + i)
             << "at " << i;
     }
-    // Every datagram reaches the wire from the session's dedicated sender thread.
-    EXPECT_EQ(threads.size(), 1u);
+    // Hot producer threads send directly on their own calling threads while deferred cold senders
+    // (heartbeat, battery) use the overflow sender thread.
+    EXPECT_GE(threads.size(), 2u);
 }
 
 namespace {

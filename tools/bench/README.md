@@ -22,9 +22,11 @@ the cakama3a-equivalent poll cadence. Full chain and methodology: see that READM
 mark is a single relaxed atomic load, so the streaming path is unchanged. Hooks:
 
 - `markInputRead()` — `usb_host.cpp`, at URB reap (per-device poller thread).
-- `markGamepadSentAt()` — `send_path.cpp` `sendFramed`: the clock is read as a pad's
-  published `MSG_GAMEPAD_DATA` packet leaves `sendto()`, and the mark is taken with that
-  time once the session's send gate is let go. Stage 1 = this Δ on one thread.
+- `markGamepadSentAt()` / `recordStage1()` — `send_path.cpp` + `session_table.cpp`:
+  the poller hands its pending `(deviceId, reapNs)` into the `TxItem` on `leave()`, and
+  the thread holding the `TurnQueue` turn records Stage 1 right after `sendto()` returns
+  (the calling thread on the common uncontended path; the turn holder or overflow sender
+  under contention).
 - `shouldArmPing()` / `addRttSample()` — `send_path.cpp` heartbeat send and
   `receive_path.cpp` ack receive. Stage 2 RTT measured on the device clock; one-way ≈ RTT/2.
 
@@ -486,3 +488,25 @@ datagrams, of which the receive loop handed on 301 and 30 before it stopped, and
 slot 7 times (hence B's 400 datagrams). S7 carried input, motion and touch in 171 of its reports.
 The locks left are the desktop's: the bench's own thread closing the session, the mic encoder
 holding `session.audio` for up to 0.5 ms across an encode, and the binding thread.
+
+### Direct calling-thread send (`TurnQueue`) and paired comparison
+
+The dedicated sender thread (`a0cf66d9`) eliminated spinning on the old send gate but added a
+cross-thread hand-off to every packet, doubling idle host p50 latency. Replacing the
+unconditional hand-off with `TurnQueue<MpscRing<TxItem, 256>>` (`turn_queue.h`, `mpmc_ring.h`)
+restores direct calling-thread `sendto()` on the common path while keeping wait-free producer
+return under contention (capped at 8 datagrams per turn before waking the `URGENT_AUDIO` overflow
+sender thread) and priority-inversion bypass (`sendDeferred()` for heartbeat and battery).
+
+`scripts/measurements-compare.py` measures a branch against its merge base on the same machine by
+building both trees and interleaving at least 10 alternating rounds of `bench_send_path`
+(`--secs 0.5 --reps 1`), printing the per-row median p50 and p99 delta, and failing (exit 2) if
+any base row is dropped or renamed or any sample is missing, duplicated, or non-finite. The
+`compare` job in `.github/workflows/measurements.yml` runs it automatically on pull requests that
+touch the native send path or bench. To run a 15-round paired comparison locally:
+
+```
+python3 scripts/measurements-compare.py run --base build/cmp-base/bench_send_path \
+    --head build/cmp-head/bench_send_path --turns build/turns --rounds 15
+python3 scripts/measurements-compare.py judge --turns build/turns
+```

@@ -386,13 +386,17 @@ TEST_F(SendPath, ASecondSenderDoesNotBlockBehindAStalledSendAndCountersStayOrder
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    std::thread first([this] {
+        EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    });
     ASSERT_TRUE(held.waitUntilHolding());
     const uint64_t afterFirst = session->counter.load();
-    // Producer pushes onto the lock-free TX ring immediately without waiting for sendto() to finish.
+    // Second producer leaves its datagram in the TurnQueue ring and returns immediately without
+    // waiting for the held sendto() to finish; the holder sends it before giving up the turn.
     EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
     EXPECT_EQ(session->counter.load(), afterFirst);
     held.letGo();
+    first.join();
     session->flushTx();
     const std::vector<Bytes> sent = held.taken();
     ASSERT_EQ(sent.size(), 2u);
@@ -425,8 +429,8 @@ TEST_F(SendPath, ConcurrentSendersReachTheWireInTheOrderTheirCountersWereDrawn) 
         threads.insert(sent[i].thread);
         ASSERT_EQ(counterOf(sent[i].bytes), wire_vectors::kFirstCounter + i) << "at " << i;
     }
-    // Every wire send comes from the session's single dedicated sender thread.
-    EXPECT_EQ(threads.size(), 1u);
+    // Calling producer threads seal and send directly rather than handing everything to 1 worker.
+    EXPECT_GE(threads.size(), 2u);
 }
 
 // Closing waits for the send in flight, which completes, and every send after it is refused.
@@ -632,9 +636,365 @@ TEST_F(SendPath, Protocol5PointerSendsSessionScopedEighteenByteFrameWithoutBound
 TEST_F(SendPath, PointerFrameDoesNotSendBeforeProtocol5) {
     for (int32_t version = 1; version < 5; version++) {
         session->protocolVersion.store(version);
-        EXPECT_FALSE(dish_send::sendPointerFrame(session, gamepad::TouchpadState{}, false, false,
-                                                 1000u, 0))
+        EXPECT_FALSE(
+            dish_send::sendPointerFrame(session, gamepad::TouchpadState{}, false, false, 1000u, 0))
             << "protocol " << version;
     }
     EXPECT_TRUE(sentBytes().empty());
+}
+
+TEST_F(SendPath, IdleDirectSendLeavesOnCallingThreadBeforeReturn) {
+    EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    const std::vector<recording::Sent> sent = port.taken();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent[0].thread, std::this_thread::get_id());
+}
+
+TEST_F(SendPath, OverflowPastBoundHandsRemainderToSenderThreadAndCountsBatchDatagrams) {
+    struct BurstContext {
+        dish_session::SessionRef session;
+        std::mutex mtx;
+        std::vector<std::thread::id> threads;
+        bool burstTriggered = false;
+        bool sendThreeDatagramBatches = false;
+        size_t totalToQueue = 0;
+    };
+    const auto runCase = [&](const bool threeDatagramBatches, const size_t batchesToQueue,
+                             const size_t expectedOnCaller, const size_t expectedTotalDatagrams) {
+        BurstContext ctx;
+        ctx.session = session;
+        ctx.sendThreeDatagramBatches = threeDatagramBatches;
+        ctx.totalToQueue = batchesToQueue;
+        session->setPort(dish_net::DatagramPort{
+            [](void* raw, int, const uint8_t*, const size_t len, const sockaddr_in&) -> ssize_t {
+                auto* c = static_cast<BurstContext*>(raw);
+                bool trigger = false;
+                {
+                    std::lock_guard<std::mutex> lock(c->mtx);
+                    c->threads.push_back(std::this_thread::get_id());
+                    if (!c->burstTriggered) {
+                        c->burstTriggered = true;
+                        trigger = true;
+                    }
+                }
+                if (trigger) {
+                    for (size_t i = 0; i < c->totalToQueue; ++i) {
+                        if (c->sendThreeDatagramBatches) {
+                            dish_send::Framed batch[3];
+                            dish_send::frameGamepadReport(batch[0], 4, 0, dish_send::XUSB_REPORT{},
+                                                          0);
+                            dish_send::frameMotion(
+                                batch[1], 0, dish_send::MotionSample{{1, 2, 3}, {4, 5, 6}, 7});
+                            dish_send::frame(batch[2], dish_wire::MSG_HEARTBEAT_PING, nullptr, 0);
+                            EXPECT_EQ(dish_send::sendFramed(c->session, batch, 3), 3u);
+                        } else {
+                            EXPECT_TRUE(dish_send::sendEncrypted(
+                                c->session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+                        }
+                    }
+                }
+                return static_cast<ssize_t>(len);
+            },
+            &ctx,
+        });
+
+        const auto callerId = std::this_thread::get_id();
+        if (threeDatagramBatches) {
+            dish_send::Framed first[3];
+            dish_send::frameGamepadReport(first[0], 4, 0, dish_send::XUSB_REPORT{}, 0);
+            dish_send::frameMotion(first[1], 0, dish_send::MotionSample{{1, 2, 3}, {4, 5, 6}, 7});
+            ASSERT_TRUE(dish_send::frame(first[2], dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+            EXPECT_EQ(dish_send::sendFramed(session, first, 3), 3u);
+        } else {
+            EXPECT_TRUE(
+                dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+        }
+
+        // Wait for the overflow sender thread to finish draining without calling flushTx().
+        const auto deadline = std::chrono::steady_clock::now() + kWaitLimit;
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> lock(ctx.mtx);
+                if (ctx.threads.size() >= expectedTotalDatagrams) break;
+            }
+            ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        std::lock_guard<std::mutex> lock(ctx.mtx);
+        ASSERT_EQ(ctx.threads.size(), expectedTotalDatagrams);
+        size_t byCaller = 0;
+        size_t bySender = 0;
+        for (const std::thread::id id : ctx.threads) {
+            if (id == callerId) {
+                ++byCaller;
+            } else {
+                ++bySender;
+            }
+        }
+        EXPECT_EQ(byCaller, expectedOnCaller);
+        EXPECT_EQ(bySender, expectedTotalDatagrams - expectedOnCaller);
+        port.attachTo(*session);
+    };
+
+    // Single-datagram entries: caller sends kMostPerCall (8), overflow sender drains the rest.
+    constexpr size_t kMost = dish_session::SessionTxQueue::kMostPerCall;
+    runCase(false, kMost * 2, kMost, 1 + kMost * 2);
+
+    // 3-datagram DualSense batches: 3 batches = 9 datagrams >= kMostPerCall (8), so caller stops
+    // after 3 batches (9 datagrams) instead of 8 batches (24 datagrams) (Review 36 Q9).
+    runCase(true, 5, 9, 18);
+}
+
+TEST_F(SendPath, UnkeyedSessionRefusesSendsAndTransmitsNothingUnderZeroKey) {
+    dish_session::SessionTable localTable;
+    const int unkeyedHandle = localTable.open("127.0.0.1", 9);
+    ASSERT_GT(unkeyedHandle, 0);
+    const dish_session::SessionRef unkeyed = localTable.find(unkeyedHandle);
+    recording::Port localPort;
+    localPort.attachTo(*unkeyed);
+
+    EXPECT_EQ(unkeyed->currentSessionEpoch(), 0u);
+    EXPECT_FALSE(dish_send::sendEncrypted(unkeyed, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    EXPECT_FALSE(dish_send::sendDeferred(unkeyed, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    dish_send::Framed framed;
+    ASSERT_TRUE(dish_send::frame(framed, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    EXPECT_EQ(dish_send::sendFramed(unkeyed, &framed, 1), 0u);
+
+    // Defense in depth: even a synthetic non-zero epoch item injected directly into the ring before
+    // the first setConnectionParams() must be dropped in sealAndSendItem().
+    ASSERT_TRUE(unkeyed->tx->leave([](dish_session::TxItem& item) noexcept {
+        item.sessionEpoch = 1U;
+        item.audioEpoch = 0U;
+        item.count = 1;
+        item.flags = 0;
+        item.meta[0] = dish_session::TxFrameMeta{0, 4, dish_wire::MSG_HEARTBEAT_PING, 0, 0};
+        item.data[0] = 0x00;
+        item.data[1] = 0x02;
+        item.data[2] = 0x00;
+        item.data[3] = 0x00;
+    }));
+    unkeyed->flushTx();
+    EXPECT_TRUE(localPort.taken().empty());
+    EXPECT_EQ(unkeyed->counter.load(), 1u);
+
+    const vector_session::Key key = vector_session::vectorKey();
+    dish_session::setConnectionParams(unkeyed, wire_vectors::kToken, key.bytes, 1);
+    EXPECT_NE(unkeyed->currentSessionEpoch(), 0u);
+    EXPECT_TRUE(dish_send::sendEncrypted(unkeyed, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    EXPECT_EQ(localPort.taken().size(), 1u);
+    localTable.close(unkeyedHandle);
+}
+
+TEST_F(SendPath, PreCloseStragglersAndResidualItemsAcrossReopenTransmitNothing) {
+    const uint32_t staleEpoch = session->currentSessionEpoch();
+    ASSERT_NE(staleEpoch, 0u);
+    dish_session::Session* const slotPtr = session.entry;
+    table.close(handle);
+
+    // Simulate >kMostPerCall pre-close stragglers landing in the ring after close() returned.
+    constexpr size_t kStale = dish_session::SessionTxQueue::kMostPerCall * 3;
+    for (size_t i = 0; i < kStale; ++i) {
+        ASSERT_TRUE(slotPtr->tx->leave([staleEpoch](dish_session::TxItem& item) noexcept {
+            item.sessionEpoch = staleEpoch;
+            item.audioEpoch = 0U;
+            item.count = 1;
+            item.flags = 0;
+            item.meta[0] = dish_session::TxFrameMeta{0, 4, dish_wire::MSG_HEARTBEAT_PING, 0, 0};
+            item.data[0] = 0x00;
+            item.data[1] = 0x02;
+            item.data[2] = 0x00;
+            item.data[3] = 0x00;
+        }));
+    }
+
+    // Re-open the reused slot and key it: residual ring items must be discarded in open()'s
+    // alone(), and any late straggler carrying the old sessionEpoch must also be dropped in
+    // sealAndSendItem.
+    handle = table.open("127.0.0.1", 9);
+    ASSERT_GT(handle, 0);
+    session = table.find(handle);
+    ASSERT_EQ(session.entry, slotPtr);
+    port.attachTo(*session);
+    const vector_session::Key key = vector_session::vectorKey();
+    dish_session::setConnectionParams(session, wire_vectors::kToken, key.bytes, 1);
+    EXPECT_NE(session->currentSessionEpoch(), staleEpoch);
+    EXPECT_TRUE(sentBytes().empty());
+
+    ASSERT_TRUE(session->tx->leave([staleEpoch](dish_session::TxItem& item) noexcept {
+        item.sessionEpoch = staleEpoch;
+        item.audioEpoch = 0U;
+        item.count = 1;
+        item.flags = 0;
+        item.meta[0] = dish_session::TxFrameMeta{0, 4, dish_wire::MSG_HEARTBEAT_PING, 0, 0};
+    }));
+    session->flushTx();
+    EXPECT_TRUE(port.taken().empty());
+    EXPECT_EQ(session->counter.load(), 1u);
+
+    EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    const std::vector<Bytes> sent = sentBytes();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(counterOf(sent[0]), 1u);
+}
+
+TEST_F(SendPath, RepeatedOpenCloseCyclesAfterBurstsDrainHandoverTokens) {
+    const vector_session::Key key = vector_session::vectorKey();
+    for (int cycle = 0; cycle < 5; ++cycle) {
+        for (size_t i = 0; i < dish_session::SessionTxQueue::kMostPerCall * 3; ++i) {
+            EXPECT_TRUE(
+                dish_send::sendDeferred(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+        }
+        dish_session::Session* const slotPtr = session.entry;
+        table.close(handle);
+        EXPECT_FALSE(slotPtr->tx->tryConsumeHandOver());
+
+        handle = table.open("127.0.0.1", 9);
+        ASSERT_GT(handle, 0);
+        session = table.find(handle);
+        port.attachTo(*session);
+        dish_session::setConnectionParams(session, wire_vectors::kToken, key.bytes, 1);
+    }
+}
+
+TEST_F(SendPath, SendDeferredHeartbeatAndBatteryRunOnOverflowSenderThread) {
+    const auto callerId = std::this_thread::get_id();
+    ASSERT_TRUE(dish_send::sendHeartbeat(session));
+    dish_send::sendBattery(session, 1, 75, 1);
+
+    // Wait for the URGENT_AUDIO overflow sender thread to deliver both without calling flushTx().
+    const auto deadline = std::chrono::steady_clock::now() + kWaitLimit;
+    std::vector<recording::Sent> collected;
+    while (collected.size() < 2 && std::chrono::steady_clock::now() < deadline) {
+        for (recording::Sent& s : port.taken()) collected.push_back(std::move(s));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(collected.size(), 2u);
+    EXPECT_NE(collected[0].thread, callerId);
+    EXPECT_NE(collected[1].thread, callerId);
+    EXPECT_EQ(counterOf(collected[1].bytes), counterOf(collected[0].bytes) + 1);
+
+    // Under contention, sendDeferred() returns immediately and preserves counter order.
+    recording::HeldPort held;
+    held.attachTo(*session);
+    held.holdNext();
+    std::thread holder([this] {
+        EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    });
+    ASSERT_TRUE(held.waitUntilHolding());
+    EXPECT_TRUE(dish_send::sendDeferred(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    held.letGo();
+    holder.join();
+    session->flushTx();
+    const std::vector<Bytes> sent = held.taken();
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(counterOf(sent[1]), counterOf(sent[0]) + 1);
+}
+
+TEST_F(SendPath, OversizePayloadLatchesLogFlagAndRekeyResetsIt) {
+    EXPECT_FALSE(session->oversizeLogged.load());
+    const std::vector<uint8_t> huge(dish_wire::MAX_INNER_PAYLOAD_BYTES + 1, 0xAB);
+    EXPECT_FALSE(dish_send::sendEncrypted(session, dish_wire::MSG_MIC_AUDIO, huge.data(),
+                                          static_cast<uint16_t>(huge.size())));
+    EXPECT_TRUE(session->oversizeLogged.load());
+    EXPECT_FALSE(dish_send::sendEncrypted(session, dish_wire::MSG_MIC_AUDIO, nullptr, 4));
+    EXPECT_TRUE(sentBytes().empty());
+
+    const vector_session::Key key = vector_session::vectorKey();
+    dish_session::setConnectionParams(session, wire_vectors::kToken, key.bytes, 1);
+    EXPECT_FALSE(session->oversizeLogged.load());
+}
+
+// X-20: heartbeat timestamps lastPingNs and increments missedAcks BEFORE sending the ping so a
+// fast or synchronous ACK pairs with the ping and clears missedAcks to 0 instead of racing it.
+TEST_F(SendPath, HeartbeatStampsPingAndMissedAckBeforeSendingForSynchronousAck) {
+    struct SyncAckContext {
+        dish_session::SessionRef session;
+        vector_session::Key key;
+        recording::Feedback sink;
+        std::atomic<int> acked{0};
+    };
+    SyncAckContext ctx{session, vector_session::vectorKey(), {}, {0}};
+    session->setPort(dish_net::DatagramPort{
+        [](void* raw, int, const uint8_t*, const size_t len, const sockaddr_in&) -> ssize_t {
+            auto* c = static_cast<SyncAckContext*>(raw);
+            const uint32_t seq = static_cast<uint32_t>(c->acked.fetch_add(1) + 1);
+            const Bytes ack = fake_satellite::sealToClient(
+                wire_vectors::kToken, c->key.bytes, seq, dish_wire::MSG_HEARTBEAT_ACK, nullptr, 0);
+            dish_receive::handleDatagram(c->session, ack.data(), ack.size(), c->sink);
+            return static_cast<ssize_t>(len);
+        },
+        &ctx,
+    });
+
+    hotpath::setEnabled(true);
+    hotpath::clearRtt(session->rtt);
+    const std::atomic<int> intervalMs{kFastHeartbeatMs};
+    const dish_session::SessionRef s = session;
+    s->heartbeat.start([s, &intervalMs] { dish_send::runHeartbeat(s, intervalMs); });
+    const auto deadline = std::chrono::steady_clock::now() + kWaitLimit;
+    while (ctx.acked.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    s->heartbeat.stop();
+    s->flushTx();
+    hotpath::setEnabled(false);
+
+    ASSERT_GE(ctx.acked.load(), 1);
+    EXPECT_GE(s->rtt.sampleCount(), 1u);
+    EXPECT_GE(s->rtt.acks.load(), 1u);
+    EXPECT_EQ(s->missedAcks.load(), 0);
+    port.attachTo(*session);
+}
+
+// Review 36 Q9: queued MSG_MIC_AUDIO frames carry the audioEpoch they were encoded under and drop
+// cleanly if audioEpoch advances before sealAndSendItem() runs.
+TEST_F(SendPath, StaleMicFrameAcrossAudioEpochChangeDropsWithoutSpendingCounter) {
+    // Pre-warm Opus encoder so the contended sendMicFrame does not allocate.
+    const int16_t silence[dish_audio::AUDIO_FRAME_SAMPLES] = {};
+    ASSERT_TRUE(dish_send::sendMicFrame(session, 2, silence));
+    ASSERT_EQ(sentBytes().size(), 1u);
+
+    recording::HeldPort held;
+    held.attachTo(*session);
+    held.holdNext();
+    std::thread holder([this] {
+        EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    });
+    ASSERT_TRUE(held.waitUntilHolding());
+    const uint64_t counterAfterHolder = session->counter.load();
+
+    // Queue a mic frame stamped with the current audioEpoch while the turn is held, then advance
+    // audioEpoch before the holder drains the queued mic frame.
+    ASSERT_TRUE(dish_send::sendMicFrame(session, 2, silence));
+    session->audioEpoch.fetch_add(1, std::memory_order_release);
+
+    held.letGo();
+    holder.join();
+    session->flushTx();
+
+    const std::vector<Bytes> sent = held.taken();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(session->counter.load(), counterAfterHolder);
+}
+
+TEST_F(SendPath, ClosingSessionWipesKeyBytesFromMemory) {
+    dish_session::SessionTable localTable;
+    const int h = localTable.open("127.0.0.1", 9);
+    ASSERT_GT(h, 0);
+    const dish_session::SessionRef s = localTable.find(h);
+    uint8_t secret[32];
+    for (size_t i = 0; i < sizeof(secret); ++i) secret[i] = static_cast<uint8_t>(0xA1U + i);
+    dish_session::setConnectionParams(s, wire_vectors::kToken, secret, 1);
+
+    EXPECT_EQ(memcmp(s->senderMaterial.key, secret, sizeof(secret)), 0);
+    localTable.close(h);
+
+    bool allZero = true;
+    for (const uint8_t b : s->senderMaterial.key) {
+        if (b != 0U) allZero = false;
+    }
+    EXPECT_TRUE(allZero);
+    const dish_session::Material cleared = dish_session::readMaterial(*s);
+    for (const uint8_t b : cleared.key) EXPECT_EQ(b, 0U);
 }

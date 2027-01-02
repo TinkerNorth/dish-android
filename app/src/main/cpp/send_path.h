@@ -53,14 +53,24 @@ struct Framed {
 // Frames one datagram's plaintext into out; false for a payload past the contract's ceiling.
 bool frame(Framed& out, uint16_t msgType, const uint8_t* payload, uint16_t payloadLen);
 
-// Enqueues the framed datagrams onto the session's lock-free TX ring so its dedicated sender
-// thread seals and sends them back-to-back under consecutive counters without blocking the caller.
-// Answers how many datagrams were accepted into the ring (0 if the session is closed, its counter
-// is already exhausted, or the TX ring is full).
+// Leaves the framed datagrams in the session's lock-free TurnQueue ring and takes the send turn
+// directly on the calling thread (bounded to SessionTxQueue::kMostPerCall wire datagrams, handing
+// any remainder to the overflow sender thread). Non-blocking when another thread holds the turn.
+// Answers how many datagrams were accepted (0 if the session is closed, unkeyed, counter-exhausted,
+// oversize, or the ring is full).
 size_t sendFramed(const dish_session::SessionRef& ref, const Framed* datagrams, size_t count);
+
+// Same refusal rules as sendFramed(), but hands the datagrams directly to the URGENT_AUDIO sender
+// thread without taking the turn on the calling thread: for cold / low-priority callers
+// (heartbeat, battery) that must never hold the turn across sendto() ahead of RT input threads.
+size_t sendFramedDeferred(const dish_session::SessionRef& ref, const Framed* datagrams,
+                          size_t count);
 
 bool sendEncrypted(const dish_session::SessionRef& session, uint16_t msgType,
                    const uint8_t* payload, uint16_t payloadLen);
+
+bool sendDeferred(const dish_session::SessionRef& session, uint16_t msgType, const uint8_t* payload,
+                  uint16_t payloadLen);
 
 XUSB_REPORT xusbReportOf(const gamepad::DeviceState& s);
 

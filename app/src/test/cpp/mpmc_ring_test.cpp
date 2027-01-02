@@ -21,6 +21,7 @@ constexpr int kProducers = 4;
 constexpr uint32_t kItemsPerProducer = 20000;
 
 using Ring = dish_hot::MpmcRing<Item, kCapacity>;
+using SingleConsumerRing = dish_hot::MpscRing<Item, kCapacity>;
 
 // What a consumer saw: per producer, the sequences in the order they arrived.
 struct Seen {
@@ -80,6 +81,33 @@ TEST(MpmcRing, AFullRingDropsExactlyTheOldestToTakeANewItem) {
     EXPECT_EQ(ring.pushDroppingOldest(Item{0, 102}), 0u);
 }
 
+// Trap 2 (AND-19): a producer that claimed a slot via CAS but has not yet published cell.sequence
+// must still look empty() to lock-free callers so TurnQueue::takeTurn() never spins on it.
+TEST(MpmcRing, HalfWrittenCellStillReportsEmptyUntilPublished) {
+    Ring ring;
+    bool emptyMidWrite = false;
+    bool popMidWrite = true;
+    ASSERT_TRUE(ring.tryEmplace([&](Item& dst) noexcept {
+        // Producer 2 finishes writing cell 1 behind the stalled writer of cell 0.
+        EXPECT_TRUE(ring.tryPush(Item{2, 20}));
+        emptyMidWrite = ring.empty();
+        Item out{};
+        popMidWrite = ring.tryPop(out);
+        dst = Item{1, 10};
+    }));
+    EXPECT_TRUE(emptyMidWrite);
+    EXPECT_FALSE(popMidWrite);
+    EXPECT_FALSE(ring.empty());
+
+    Item first{};
+    Item second{};
+    ASSERT_TRUE(ring.tryPop(first));
+    ASSERT_TRUE(ring.tryPop(second));
+    EXPECT_EQ(first.sequence, 10u);
+    EXPECT_EQ(second.sequence, 20u);
+    EXPECT_TRUE(ring.empty());
+}
+
 TEST(MpmcRing, ManyProducersAndOneConsumerLoseNothingAndKeepEachProducersOrder) {
     Ring ring;
     std::atomic<int> producing{kProducers};
@@ -134,5 +162,80 @@ TEST(MpmcRing, ProducersDroppingTheOldestRaceTheConsumerWithoutHandingAnythingOu
     for (std::thread& producer : producers) producer.join();
     EXPECT_EQ(seen.total + dropped.load(), (uint64_t)kProducers * kItemsPerProducer);
     EXPECT_EQ(ring.pushed(), (uint64_t)kProducers * kItemsPerProducer);
+    expectEachProducersOrderKept(seen);
+}
+
+TEST(MpscRing, HalfWrittenCellReportsEmptyAndPreservesOrderOncePublished) {
+    SingleConsumerRing ring;
+    EXPECT_TRUE(ring.empty());
+    bool emptyMidWrite = false;
+    bool consumeMidWrite = true;
+    ASSERT_TRUE(ring.push([&](Item& dst) noexcept {
+        EXPECT_TRUE(ring.push([](Item& next) noexcept { next = Item{2, 200}; }));
+        emptyMidWrite = ring.empty();
+        consumeMidWrite = ring.consume([](const Item&) noexcept {});
+        dst = Item{1, 100};
+    }));
+    EXPECT_TRUE(emptyMidWrite);
+    EXPECT_FALSE(consumeMidWrite);
+    EXPECT_FALSE(ring.empty());
+
+    std::vector<uint32_t> seen;
+    while (ring.consume([&seen](const Item& item) { seen.push_back(item.sequence); })) {}
+    EXPECT_EQ(seen, (std::vector<uint32_t>{100u, 200u}));
+    EXPECT_TRUE(ring.empty());
+}
+
+TEST(MpscRing, RefusesWhenFullAndAlignsCellsAndPositionsToDisjointCacheLines) {
+    static_assert(alignof(dish_hot::MpmcRing<int, 4>) >= dish_hot::CACHE_LINE_BYTES);
+    static_assert(sizeof(dish_hot::MpmcRing<int, 4>) >= 6 * dish_hot::CACHE_LINE_BYTES);
+    static_assert(alignof(dish_hot::MpscRing<int, 4>) >= dish_hot::CACHE_LINE_BYTES);
+    static_assert(sizeof(dish_hot::MpscRing<int, 4>) >= 6 * dish_hot::CACHE_LINE_BYTES);
+
+    SingleConsumerRing ring;
+    for (uint32_t round = 0; round < 4; ++round) {
+        for (uint32_t i = 0; i < kCapacity; ++i) {
+            ASSERT_TRUE(
+                ring.push([round, i](Item& dst) noexcept { dst = Item{0, round * 100 + i}; }));
+        }
+        EXPECT_FALSE(ring.push([](Item& dst) noexcept { dst = Item{0, 999}; }));
+        for (uint32_t i = 0; i < kCapacity; ++i) {
+            uint32_t got = 0;
+            ASSERT_TRUE(ring.consume([&got](const Item& item) noexcept { got = item.sequence; }));
+            EXPECT_EQ(got, round * 100 + i);
+        }
+        EXPECT_TRUE(ring.empty());
+    }
+}
+
+TEST(MpscRing, ManyProducersAndSingleConsumerLoseNothingAndKeepOrder) {
+    SingleConsumerRing ring;
+    std::atomic<int> producing{kProducers};
+    std::vector<std::thread> producers;
+    for (int p = 0; p < kProducers; ++p) {
+        producers.emplace_back([&ring, &producing, p] {
+            for (uint32_t i = 0; i < kItemsPerProducer; ++i) {
+                while (!ring.push(
+                    [p, i](Item& dst) noexcept { dst = Item{static_cast<uint32_t>(p), i}; })) {
+                    std::this_thread::yield();
+                }
+            }
+            producing.fetch_sub(1, std::memory_order_release);
+        });
+    }
+    Seen seen;
+    while (producing.load(std::memory_order_acquire) > 0 || !ring.empty()) {
+        if (!ring.consume([&seen](const Item& item) {
+                seen.byProducer[item.producer].push_back(item.sequence);
+                seen.total++;
+            })) {
+            std::this_thread::yield();
+        }
+    }
+    for (std::thread& producer : producers) producer.join();
+    EXPECT_EQ(seen.total, static_cast<uint64_t>(kProducers) * kItemsPerProducer);
+    for (int p = 0; p < kProducers; ++p) {
+        EXPECT_EQ(seen.byProducer[p].size(), kItemsPerProducer) << "producer " << p;
+    }
     expectEachProducersOrderKept(seen);
 }

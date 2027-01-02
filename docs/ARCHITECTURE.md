@@ -362,10 +362,21 @@ The Kotlin → JNI → `sendto()` chain runs at gamepad polling rate
   reporting thread (its USB poller, or the UI thread for a framework
   pad) holds its slot through an epoch, which the cold path (binds,
   resets, configuration) waits out under a generation of its own. The
-  datagram is framed on the stack, then sealed and sent holding the
-  session's send gate (a compare-and-swap, yielded on), which keeps the
-  counters in order on the wire; a close or a re-key takes the same
-  gate, so neither ever overlaps a send under the old socket or key.
+  datagram is framed on the stack, placed into the session's bounded
+  256-slot `MpscRing` (`mpmc_ring.h`), and sealed and sent directly on
+  the calling thread under the session's lock-free `TurnQueue`
+  (`turn_queue.h`), keeping counters in wire order with zero
+  context-switch wake-up on the common path. If another thread already
+  holds the turn, the caller returns immediately and the holder drains
+  its item; if a turn hits its 8-datagram cap with more work left, it
+  hands the remainder to the session's `URGENT_AUDIO` overflow sender
+  thread over a counting semaphore (`HandoverSemaphore`). Cold /
+  low-priority callers (`runHeartbeat`, `sendBattery`) enqueue via
+  `sendDeferred()` and wake the overflow sender without taking the turn,
+  preventing priority inversion against real-time input threads. Close,
+  open, and re-key run inside `TurnQueue::alone()` so neither overlaps a
+  send under the old socket or key and stale queued items are dropped
+  cleanly.
 - `IP_TOS = 0xB8` (DSCP EF) and `MSG_DONTWAIT` stay set on every
   send.
 

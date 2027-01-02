@@ -334,8 +334,8 @@ foreach(mutex_test tracked_mutex_test tracked_mutex_stats_test)
     target_link_libraries(${mutex_test} PRIVATE GTest::gtest_main Threads::Threads)
 endforeach()
 
-# The lock-free ring and the worker wake the hand-off queues are built on: header-only.
-foreach(primitive_test mpmc_ring_test worker_wake_test)
+# The lock-free ring, turn queue and worker wake the hand-off queues are built on: header-only.
+foreach(primitive_test mpmc_ring_test turn_queue_test worker_wake_test)
     add_executable(${primitive_test} ${primitive_test}.cpp)
     target_include_directories(${primitive_test} PRIVATE "${SATELLITE_CPP}")
     target_compile_options(${primitive_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -530,6 +530,18 @@ add_executable(lock_laws_test lock_laws_test.cpp counted_heap.cpp)
 target_compile_options(lock_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(lock_laws_test PRIVATE GTest::gtest_main fake_satellite dish_core_lockstats)
 
+# System-call laws via seccomp user-notif: proves uncontended producers make only sendto, contended
+# producers make 0 syscalls, and the overflow sender thread sleeps at 0 Hz. Excluded from sanitizer,
+# fuzz, and cross-compiled qemu builds whose runtimes issue syscalls or cannot use seccomp notif.
+set(DISH_HAS_SYSCALL_LAWS FALSE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
+   DISH_SANITIZERS STREQUAL "off" AND NOT DISH_FUZZ)
+    set(DISH_HAS_SYSCALL_LAWS TRUE)
+    add_executable(syscall_laws_test syscall_laws_test.cpp)
+    target_compile_options(syscall_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(syscall_laws_test PRIVATE GTest::gtest_main fake_satellite dish_core)
+endif()
+
 # The host bench (tools/bench/README.md, "Host bench"). Its --smoke runs every scenario briefly and
 # fails only on the harness's own accounting, never on a latency.
 option(DISH_BENCH "Build bench_send_path and run its --smoke under ctest" ON)
@@ -573,6 +585,7 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     tracked_mutex_test
     tracked_mutex_stats_test
     mpmc_ring_test
+    turn_queue_test
     worker_wake_test
     udp_socket_test
     direct_feedback_router_test
@@ -630,6 +643,7 @@ gtest_discover_tests(bridge_queue_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(feedback_queue_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(speaker_queue_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(mpmc_ring_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(turn_queue_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(worker_wake_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(usb_device_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(usb_output_test DISCOVERY_MODE PRE_TEST)
@@ -638,6 +652,9 @@ gtest_discover_tests(usb_parser_io_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_stats_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(lock_laws_test DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
+if(DISH_HAS_SYSCALL_LAWS)
+    gtest_discover_tests(syscall_laws_test DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
+endif()
 gtest_discover_tests(audio_jitter_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(heartbeat_thread_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(hotpath_latency_test DISCOVERY_MODE PRE_TEST)
