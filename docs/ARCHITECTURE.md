@@ -379,6 +379,25 @@ The Kotlin → JNI → `sendto()` chain runs at gamepad polling rate
   cleanly.
 - `IP_TOS = 0xB8` (DSCP EF) and `MSG_DONTWAIT` stay set on every
   send.
+- The Moonlight ENet control stream (`MoonlightControlSession.kt`) uses
+  the same lock-free turn-ownership design: hot input callers enqueue
+  into a preallocated 256-slot Vyukov MPSC ring
+  (`MoonlightOutboundRing.kt`) and immediately attempt
+  `MoonlightTurnQueue.takeTurn` (`MoonlightTurnQueue.kt`) to seal
+  in-place via `MoonlightHotSealer.kt`, queue into `EnetClient.kt`'s
+  zero-allocation reliable command slab (`EnetReliableSlab.kt`), and
+  flush one coalesced UDP datagram directly through
+  `UdpControlTransport.kt` with zero cross-thread hop or wakeup on the
+  uncontended path (capped at 8 weighted commands per turn, waking the
+  pump thread only on overflow or deferred cold commands). On Android,
+  `UdpControlTransport.kt` routes control datagrams through
+  `MoonlightControlSocket.kt` (`moonlight_control_socket.cpp`), using
+  non-blocking POSIX `send(..., MSG_DONTWAIT)` and `poll()` + `eventfd`
+  so UI-thread inputs send directly without tripping `BlockGuard` /
+  `StrictMode`. Inbound
+  `receiveInto`, AES-GCM `open`, and event callbacks run outside the
+  turn, while ENet state updates, ticks, handshake, and teardown
+  serialize under `alone` / `aloneExclusive`.
 
 Anything that wants to ride the hot path lives in `hotpath/` (e.g.
 `BluetoothGamepadBridge`, `RumbleRouter`); code outside that

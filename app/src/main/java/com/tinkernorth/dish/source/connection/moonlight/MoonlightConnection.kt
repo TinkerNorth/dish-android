@@ -352,7 +352,10 @@ class MoonlightConnection(
         }
         previousPump?.cancel()
         if (previousSession != null && previousSession !== session) {
-            scope.launch(ioDispatcher) { bestEffort { previousSession.stop() } }
+            scope.launch(ioDispatcher) {
+                bestEffort { previousPump?.join() }
+                bestEffort { previousSession.stop() }
+            }
         }
         session.enableAsyncPump()
         _pads.value.values.forEach(::announce)
@@ -722,9 +725,12 @@ class MoonlightConnection(
         touchDiffers.clear()
         for (number in 0 until EXTENDED_MAX_PADS) forgetFrame(number)
         for (number in 0 until EXTENDED_MAX_PADS) touchClickByNumber.set(number, CLICK_UNKNOWN)
-        session?.requestStop()
-        pumpJob?.cancel()
+        val oldSession = session
+        val oldPump = pumpJob
+        session = null
         pumpJob = null
+        oldSession?.requestStop()
+        oldPump?.cancel()
         pingJob?.cancel()
         pingJob = null
         pinger?.close()
@@ -734,8 +740,12 @@ class MoonlightConnection(
         onVideoActiveChanged?.invoke()
         mediaViewer?.let { v -> bestEffort(v::close) }
         mediaViewer = null
-        session?.let { s -> scope.launch(ioDispatcher) { bestEffort { s.stop() } } }
-        session = null
+        if (oldSession != null) {
+            scope.launch(ioDispatcher) {
+                bestEffort { oldPump?.join() }
+                bestEffort { oldSession.stop() }
+            }
+        }
     }
 
     companion object {

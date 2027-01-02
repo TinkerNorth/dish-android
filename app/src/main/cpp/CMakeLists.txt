@@ -190,6 +190,7 @@ add_library(satellite SHARED
     queue_output.cpp
     opensl_output.cpp
     moonlight_crypto.cpp
+    moonlight_control_socket.cpp
     moonlight_video_reassembler.cpp
     moonlight_audio_reassembler.cpp
     moonlight_viewer.cpp

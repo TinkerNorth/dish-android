@@ -45,6 +45,14 @@ class EnetClient(
 ) {
     enum class State { CONNECTING, CONNECTED, DISCONNECTED }
 
+    /** Zero-allocation datagram output sink for coalesced turns and slab retransmits. */
+    fun interface DatagramSink {
+        fun send(
+            datagram: ByteArray,
+            length: Int,
+        )
+    }
+
     var state: State = State.DISCONNECTED
         private set
 
@@ -116,11 +124,24 @@ class EnetClient(
         var roundTripTimeout: Long,
     )
 
-    // Reliable commands awaiting acknowledgement, keyed for O(1) ack removal.
+    // Preallocated hot-path retransmit slab and per-turn coalescing flush buffer.
+    private val slab = EnetReliableSlab()
+
+    // Fallback reliable commands awaiting acknowledgement (CONNECT, PING, or slab overflow).
     private val sentReliable = LinkedHashMap<Long, Outgoing>()
+
+    internal val slabFallbackCount: Int get() = slab.fallbackCount
+
+    internal val lastChannelReliableSeq: Int get() = channelReliableSeq and EnetProtocol.U16_MASK
+
+    internal fun hasPendingReliable(
+        channelId: Int,
+        reliableSeq: Int,
+    ): Boolean = slab.hasPending(channelId, reliableSeq) || sentReliable.containsKey(key(channelId, reliableSeq))
 
     /** Begin the handshake: returns the CONNECT datagram to send. */
     fun connect(): ByteArray {
+        slab.wipe()
         state = State.CONNECTING
         disconnectReason = null
         connectId = random()
@@ -138,9 +159,130 @@ class EnetClient(
      */
     fun sendReliable(payload: ByteArray): ByteArray? {
         if (state != State.CONNECTED) return null
-        channelReliableSeq += 1
+        channelReliableSeq = (channelReliableSeq + 1) and EnetProtocol.U16_MASK
         val seq = channelReliableSeq
         return trackAndWrap(DATA_CHANNEL, seq, buildSendReliable(seq, payload), clock.nowMs())
+    }
+
+    /**
+     * Zero-allocation hot path: queues one reliable payload slice on channel 0 into the
+     * preallocated retransmit slab and coalescing datagram buffer. Flushes early via [sink] only
+     * when appending would exceed the negotiated peer MTU or on slab overflow fallback.
+     */
+    internal fun queueReliable(
+        payload: ByteArray,
+        offset: Int,
+        length: Int,
+        sink: DatagramSink,
+    ): Boolean {
+        if (state != State.CONNECTED) return false
+        val commandLength = EnetProtocol.SEND_RELIABLE_HEADER_LEN + length
+        val mtuLimit = minOf(mtu, EnetReliableSlab.FLUSH_BUFFER_BYTES)
+        if (slab.flushLength > EnetProtocol.FULL_HEADER_LEN && slab.flushLength + commandLength > mtuLimit) {
+            flushPending(sink)
+        }
+        channelReliableSeq = (channelReliableSeq + 1) and EnetProtocol.U16_MASK
+        val seq = channelReliableSeq
+        val now = if (slab.flushLength > 0) slab.flushTimeMs else clock.nowMs()
+        val slotIdx = slab.allocateSlot(DATA_CHANNEL, seq, commandLength, now, peerRoundTripTimeout())
+        if (slotIdx >= 0) {
+            slab.writeReliableCommand(slotIdx, seq, payload, offset, length)
+            appendSlabCommandToFlush(slotIdx, commandLength, now, mtuLimit, sink)
+            return true
+        }
+        return queueReliableFallback(seq, payload, offset, length, now, sink)
+    }
+
+    /**
+     * Flushes any buffered slab commands if appending [bytesNeeded] would exceed the peer MTU, so
+     * multi-command atomic sequences (e.g. controller replug) land in one coalesced UDP datagram.
+     */
+    internal fun reserveFlushRoom(
+        bytesNeeded: Int,
+        sink: DatagramSink,
+    ) {
+        val mtuLimit = minOf(mtu, EnetReliableSlab.FLUSH_BUFFER_BYTES)
+        if (slab.flushLength > EnetProtocol.FULL_HEADER_LEN && slab.flushLength + bytesNeeded > mtuLimit) {
+            flushPending(sink)
+        }
+    }
+
+    /**
+     * Queues two reliable payloads atomically (e.g. Moonlight controller replug: unplug + arrival)
+     * in consecutive ENet sequences and in one coalesced UDP datagram whenever both fit in MTU.
+     */
+    internal fun queueReliablePair(
+        first: ByteArray,
+        firstLen: Int,
+        second: ByteArray,
+        secondLen: Int,
+        sink: DatagramSink,
+    ): Boolean {
+        if (state != State.CONNECTED) return false
+        val pairLength = EnetProtocol.SEND_RELIABLE_HEADER_LEN * 2 + firstLen + secondLen
+        reserveFlushRoom(pairLength, sink)
+        return queueReliable(first, 0, firstLen, sink) && queueReliable(second, 0, secondLen, sink)
+    }
+
+    /** Emits any coalesced commands accumulated during the current turn in one datagram send. */
+    internal fun flushPending(sink: DatagramSink) {
+        val length = slab.flushLength
+        if (length > EnetProtocol.FULL_HEADER_LEN) {
+            slab.flushLength = 0
+            sink.send(slab.flushBuffer, length)
+        }
+    }
+
+    /** Zeroes all cached outbound/inbound ciphertext buffers and clears pending reliable state. */
+    internal fun wipeBuffers() {
+        slab.wipe()
+        for (cmd in sentReliable.values) cmd.command.fill(0)
+        sentReliable.clear()
+        for (bytes in heldReliable.values) bytes.fill(0)
+        heldReliable.clear()
+        while (received.isNotEmpty()) received.removeFirst().fill(0)
+    }
+
+    private fun beginFlushHeader(nowMs: Long) {
+        slab.writeHeaderTo(slab.flushBuffer, outgoingPeerId, outgoingSessionId, nowMs)
+        slab.flushLength = EnetProtocol.FULL_HEADER_LEN
+        slab.flushTimeMs = nowMs
+    }
+
+    private fun appendSlabCommandToFlush(
+        slotIdx: Int,
+        commandLength: Int,
+        nowMs: Long,
+        mtuLimit: Int,
+        sink: DatagramSink,
+    ) {
+        if (slab.flushLength == 0) {
+            beginFlushHeader(nowMs)
+        } else if (slab.flushLength + commandLength > mtuLimit && slab.flushLength > EnetProtocol.FULL_HEADER_LEN) {
+            flushPending(sink)
+            beginFlushHeader(nowMs)
+        }
+        if (slab.flushLength + commandLength <= EnetReliableSlab.FLUSH_BUFFER_BYTES) {
+            System.arraycopy(slab.storage, slab.slotOffset(slotIdx), slab.flushBuffer, slab.flushLength, commandLength)
+            slab.flushLength += commandLength
+        }
+    }
+
+    private fun queueReliableFallback(
+        seq: Int,
+        payload: ByteArray,
+        offset: Int,
+        length: Int,
+        nowMs: Long,
+        sink: DatagramSink,
+    ): Boolean {
+        slab.fallbackCount += 1
+        val copy = if (offset == 0 && length == payload.size) payload else payload.copyOfRange(offset, offset + length)
+        val datagram = trackAndWrap(DATA_CHANNEL, seq, buildSendReliable(seq, copy), nowMs)
+        // Flush any slab-buffered commands ahead of this fallback datagram to preserve wire order.
+        flushPending(sink)
+        sink.send(datagram, datagram.size)
+        return true
     }
 
     /** Graceful DISCONNECT (unsequenced, matches enet_peer_disconnect_now). */
@@ -218,7 +360,8 @@ class EnetClient(
         datagram: ByteArray,
         length: Int = datagram.size,
     ): List<ByteArray> {
-        if (length < EnetProtocol.NO_SENT_TIME_HEADER_LEN || length > datagram.size) return emptyList()
+        val validLen = length >= EnetProtocol.NO_SENT_TIME_HEADER_LEN && length <= datagram.size
+        if (!validLen || tryConsumeAckOnlyDatagram(datagram, length)) return emptyList()
         val buf = ByteBuffer.wrap(datagram, 0, length).order(ByteOrder.BIG_ENDIAN)
         val datagramHeader = readDatagramHeader(buf) ?: return emptyList()
         if (!headerIsOurs(datagramHeader)) return emptyList()
@@ -245,6 +388,69 @@ class EnetClient(
         return acks
     }
 
+    // Zero-allocation fast path for inbound ACK-only datagrams (the steady-state 1000+ Hz case).
+    private fun tryConsumeAckOnlyDatagram(
+        datagram: ByteArray,
+        length: Int,
+    ): Boolean {
+        val peerField = readBeU16(datagram, 0)
+        val hasSentTime = peerField and EnetProtocol.HEADER_FLAG_SENT_TIME != 0
+        val headerLen = if (hasSentTime) EnetProtocol.FULL_HEADER_LEN else EnetProtocol.NO_SENT_TIME_HEADER_LEN
+        val peerId = peerField and EnetProtocol.MAXIMUM_PEER_ID
+        val sessionId = (peerField and EnetProtocol.HEADER_SESSION_MASK) ushr EnetProtocol.HEADER_SESSION_SHIFT
+        val canFastPath =
+            (peerField and EnetProtocol.HEADER_FLAG_COMPRESSED) == 0 &&
+                length >= headerLen + EnetProtocol.ACKNOWLEDGE_LEN &&
+                headerIdsAreOurs(peerId, sessionId) &&
+                isAckOnlyPayload(datagram, headerLen, length)
+        if (!canFastPath) return false
+
+        val now = clock.nowMs()
+        lastReceiveMs = now
+        var pos = headerLen
+        while (pos + EnetProtocol.ACKNOWLEDGE_LEN <= length) {
+            val channelId = datagram[pos + 1].toInt() and EnetProtocol.U8_MASK
+            val recvReliableSeq = readBeU16(datagram, pos + EnetProtocol.COMMAND_HEADER_LEN)
+            val recvSentTime = readBeU16(datagram, pos + EnetProtocol.COMMAND_HEADER_LEN + Short.SIZE_BYTES)
+            consumeAckFields(channelId, recvReliableSeq, recvSentTime, now)
+            pos += EnetProtocol.ACKNOWLEDGE_LEN
+        }
+        return true
+    }
+
+    private fun isAckOnlyPayload(
+        datagram: ByteArray,
+        startOffset: Int,
+        length: Int,
+    ): Boolean {
+        val payloadBytes = length - startOffset
+        if (payloadBytes <= 0 || payloadBytes % EnetProtocol.ACKNOWLEDGE_LEN != 0) return false
+        var pos = startOffset
+        while (pos < length) {
+            val cmd = datagram[pos].toInt() and EnetProtocol.U8_MASK
+            val isPlainAck =
+                (cmd and EnetProtocol.COMMAND_MASK) == EnetProtocol.COMMAND_ACKNOWLEDGE &&
+                    (cmd and EnetProtocol.FLAG_ACKNOWLEDGE) == 0
+            if (!isPlainAck) return false
+            pos += EnetProtocol.ACKNOWLEDGE_LEN
+        }
+        return true
+    }
+
+    private fun headerIdsAreOurs(
+        peerId: Int,
+        sessionId: Int,
+    ): Boolean {
+        if (peerId != incomingPeerId && peerId != EnetProtocol.MAXIMUM_PEER_ID) return false
+        if (outgoingPeerId >= EnetProtocol.MAXIMUM_PEER_ID) return true
+        return sessionId == incomingSessionId
+    }
+
+    private fun readBeU16(
+        bytes: ByteArray,
+        offset: Int,
+    ): Int = ((bytes[offset].toInt() and EnetProtocol.U8_MASK) shl Byte.SIZE_BITS) or (bytes[offset + 1].toInt() and EnetProtocol.U8_MASK)
+
     /**
      * Advance time: retransmit overdue reliable commands, give up on a peer that
      * has stopped acknowledging, and ping when the link is idle.
@@ -252,8 +458,12 @@ class EnetClient(
     fun tick(): List<ByteArray> {
         val now = clock.nowMs()
         var out: ArrayList<ByteArray>? = null
+        if (slab.activeCount > 0) {
+            out = collectSlabRetransmits(now, out)
+            if (state == State.DISCONNECTED) return out ?: emptyList()
+        }
         if (sentReliable.isNotEmpty()) {
-            out = collectRetransmits(now)
+            out = collectRetransmits(now, out)
             if (state == State.DISCONNECTED) return out ?: emptyList()
         }
         if (pingIsDue(now)) {
@@ -264,8 +474,98 @@ class EnetClient(
         return out ?: emptyList()
     }
 
-    private fun collectRetransmits(now: Long): ArrayList<ByteArray>? {
-        var out: ArrayList<ByteArray>? = null
+    /** Zero-allocation tick variant writing overdue slab retransmits and pings directly to [sink]. */
+    internal fun tickInto(sink: DatagramSink) {
+        val now = clock.nowMs()
+        if (slab.activeCount > 0) {
+            retransmitSlabInto(now, sink)
+            if (state == State.DISCONNECTED) return
+        }
+        if (sentReliable.isNotEmpty()) {
+            retransmitFallbackInto(now, sink)
+            if (state == State.DISCONNECTED) return
+        }
+        if (pingIsDue(now)) {
+            lastPingMs = now
+            val ping = buildPing(now)
+            sink.send(ping, ping.size)
+        }
+    }
+
+    private fun retransmitSlabInto(
+        now: Long,
+        sink: DatagramSink,
+    ) {
+        var idx = 0
+        while (idx < slab.activeCount) {
+            val slotIdx = slab.activeIndices[idx]
+            idx += 1
+            val sentAt = slab.slotSentAtMs[slotIdx]
+            if (now - sentAt < slab.slotRtoMs[slotIdx]) continue
+            if (earliestTimeoutMs == 0L || sentAt < earliestTimeoutMs) earliestTimeoutMs = sentAt
+            val attempts = slab.slotAttempts[slotIdx]
+            if (hasTimedOutAttempts(attempts, now)) {
+                giveUpOnSlot(slab.slotChannel[slotIdx], slab.slotSeq[slotIdx], attempts, now)
+                return
+            }
+            slab.slotRtoMs[slotIdx] = retryTimeoutFor(attempts)
+            slab.slotAttempts[slotIdx] = attempts + 1
+            slab.slotSentAtMs[slotIdx] = now
+            retransmits += 1
+            val len = slab.wrapSlotIntoRetransmitScratch(slotIdx, outgoingPeerId, outgoingSessionId, now)
+            sink.send(slab.retransmitScratch, len)
+        }
+    }
+
+    private fun retransmitFallbackInto(
+        now: Long,
+        sink: DatagramSink,
+    ) {
+        for (cmd in sentReliable.values) {
+            if (now - cmd.sentAtMs < cmd.roundTripTimeout) continue
+            if (earliestTimeoutMs == 0L || cmd.sentAtMs < earliestTimeoutMs) earliestTimeoutMs = cmd.sentAtMs
+            if (hasTimedOut(cmd, now)) {
+                giveUpOn(cmd, now)
+                return
+            }
+            val datagram = retransmit(cmd, now)
+            sink.send(datagram, datagram.size)
+        }
+    }
+
+    private fun collectSlabRetransmits(
+        now: Long,
+        existing: ArrayList<ByteArray>?,
+    ): ArrayList<ByteArray>? {
+        var out = existing
+        var idx = 0
+        while (idx < slab.activeCount) {
+            val slotIdx = slab.activeIndices[idx]
+            idx += 1
+            val sentAt = slab.slotSentAtMs[slotIdx]
+            if (now - sentAt < slab.slotRtoMs[slotIdx]) continue
+            if (earliestTimeoutMs == 0L || sentAt < earliestTimeoutMs) earliestTimeoutMs = sentAt
+            val attempts = slab.slotAttempts[slotIdx]
+            if (hasTimedOutAttempts(attempts, now)) {
+                giveUpOnSlot(slab.slotChannel[slotIdx], slab.slotSeq[slotIdx], attempts, now)
+                return out
+            }
+            slab.slotRtoMs[slotIdx] = retryTimeoutFor(attempts)
+            slab.slotAttempts[slotIdx] = attempts + 1
+            slab.slotSentAtMs[slotIdx] = now
+            retransmits += 1
+            val len = slab.wrapSlotIntoRetransmitScratch(slotIdx, outgoingPeerId, outgoingSessionId, now)
+            val list = out ?: ArrayList<ByteArray>().also { out = it }
+            list += slab.retransmitScratch.copyOf(len)
+        }
+        return out
+    }
+
+    private fun collectRetransmits(
+        now: Long,
+        existing: ArrayList<ByteArray>?,
+    ): ArrayList<ByteArray>? {
+        var out = existing
         for (cmd in sentReliable.values) {
             if (now - cmd.sentAtMs < cmd.roundTripTimeout) continue
             if (earliestTimeoutMs == 0L || cmd.sentAtMs < earliestTimeoutMs) earliestTimeoutMs = cmd.sentAtMs
@@ -287,9 +587,16 @@ class EnetClient(
     private fun giveUpOn(
         cmd: Outgoing,
         now: Long,
+    ) = giveUpOnSlot(cmd.channelId, cmd.reliableSeq, cmd.sendAttempts, now)
+
+    private fun giveUpOnSlot(
+        channelId: Int,
+        reliableSeq: Int,
+        sendAttempts: Int,
+        now: Long,
     ) {
-        val place = "channel ${cmd.channelId} seq ${cmd.reliableSeq}"
-        giveUp("peer stopped acknowledging: $place unacked for ${now - earliestTimeoutMs} ms over ${cmd.sendAttempts} sends")
+        val place = "channel $channelId seq $reliableSeq"
+        giveUp("peer stopped acknowledging: $place unacked for ${now - earliestTimeoutMs} ms over $sendAttempts sends")
     }
 
     // Re-wrapped rather than replayed: the header's sent time is what the peer echoes back to
@@ -322,10 +629,15 @@ class EnetClient(
     private fun hasTimedOut(
         cmd: Outgoing,
         now: Long,
+    ): Boolean = hasTimedOutAttempts(cmd.sendAttempts, now)
+
+    private fun hasTimedOutAttempts(
+        sendAttempts: Int,
+        now: Long,
     ): Boolean {
         val waited = now - earliestTimeoutMs
         if (waited >= EnetProtocol.TIMEOUT_MAXIMUM_MS) return true
-        val attemptWindow = 1L shl (cmd.sendAttempts - 1).coerceIn(0, MAX_ATTEMPT_SHIFT)
+        val attemptWindow = 1L shl (sendAttempts - 1).coerceIn(0, MAX_ATTEMPT_SHIFT)
         return attemptWindow >= EnetProtocol.TIMEOUT_LIMIT && waited >= EnetProtocol.TIMEOUT_MINIMUM_MS
     }
 
@@ -483,16 +795,31 @@ class EnetClient(
         body: ByteArray,
         now: Long,
     ): Boolean {
-        val buf = ByteBuffer.wrap(body).order(ByteOrder.BIG_ENDIAN)
-        val recvReliableSeq = buf.short.toInt() and EnetProtocol.U16_MASK
-        val recvSentTime = buf.short.toInt() and EnetProtocol.U16_MASK
-        val acked = sentReliable.remove(key(header.channelId, recvReliableSeq))
+        val recvReliableSeq = readBeU16(body, 0)
+        val recvSentTime = readBeU16(body, Short.SIZE_BYTES)
+        consumeAckFields(header.channelId, recvReliableSeq, recvSentTime, now)
+        return true
+    }
+
+    private fun consumeAckFields(
+        channelId: Int,
+        recvReliableSeq: Int,
+        recvSentTime: Int,
+        now: Long,
+    ) {
+        val slabSentAt = slab.acknowledge(channelId, recvReliableSeq)
+        val acked = if (slabSentAt < 0L) sentReliable.remove(key(channelId, recvReliableSeq)) else null
         // An acknowledgement is the only thing that proves the peer is still
         // there, so it clears the give-up clock outright (protocol.c does the same).
         earliestTimeoutMs = 0
         val echoedSample = ((now.toInt() - recvSentTime) and EnetProtocol.U16_MASK).toLong()
-        sampleRoundTrip(acked?.let { now - it.sentAtMs } ?: echoedSample)
-        return true
+        val sample =
+            when {
+                slabSentAt >= 0L -> now - slabSentAt
+                acked != null -> now - acked.sentAtMs
+                else -> echoedSample
+            }
+        sampleRoundTrip(sample)
     }
 
     /**
@@ -656,7 +983,7 @@ class EnetClient(
     private fun key(
         channelId: Int,
         reliableSeq: Int,
-    ): Long = (channelId.toLong() shl Int.SIZE_BITS) or (reliableSeq.toLong() and U32_MASK)
+    ): Long = (channelId.toLong() shl Int.SIZE_BITS) or ((reliableSeq and EnetProtocol.U16_MASK).toLong() and U32_MASK)
 
     private fun ceilDiv(
         value: Long,
