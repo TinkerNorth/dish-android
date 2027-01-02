@@ -4,14 +4,22 @@
 package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.net.WOL_POLL_BUDGET_MS
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WakeOnLanCoordinatorTest {
@@ -94,4 +102,83 @@ class WakeOnLanCoordinatorTest {
             assertEquals(18, reconnects.size)
             assertEquals(emptySet<String>(), coordinator.wakingConnectionIds.value)
         }
+
+    @Test
+    fun `cancel or completion followed immediately by re-wake never strips active id from wakingConnectionIds`() =
+        runTest {
+            val ioDispatcher = StandardTestDispatcher(testScheduler)
+            val reconnects = mutableListOf<String>()
+            var reachable = false
+            val coordinator =
+                WakeOnLanCoordinator(
+                    scope = this,
+                    ioDispatcher = ioDispatcher,
+                    sendPacket = { mac, _ -> mac != "00:00:00:00:00:01" },
+                )
+
+            // First wake fails on IO; immediately replace with second wake before completion drains.
+            coordinator.wakePc("pc-race", "00:00:00:00:00:01", "192.168.1.20", reconnect = reconnects::add, isReachable = { reachable })
+            coordinator.wakePc("pc-race", "AA:BB:CC:DD:EE:FF", "192.168.1.20", reconnect = reconnects::add, isReachable = { reachable })
+            runCurrent()
+            assertEquals(setOf("pc-race"), coordinator.wakingConnectionIds.value)
+            assertEquals(listOf("pc-race"), reconnects)
+
+            // Explicit cancel followed immediately by re-wake must leave the id waking.
+            coordinator.cancel("pc-race")
+            coordinator.wakePc("pc-race", "AA:BB:CC:DD:EE:FF", "192.168.1.20", reconnect = reconnects::add, isReachable = { reachable })
+            runCurrent()
+            assertEquals(setOf("pc-race"), coordinator.wakingConnectionIds.value)
+
+            reachable = true
+            advanceTimeBy(5_000L)
+            advanceUntilIdle()
+            assertEquals(emptySet<String>(), coordinator.wakingConnectionIds.value)
+        }
+
+    @Test
+    fun `concurrent re-wake and completion across threads keeps wakingConnectionIds consistent`() {
+        val realScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val finalMac = "FF:FF:FF:FF:FF:FF"
+            val started = AtomicInteger(0)
+            val blockFinal = CountDownLatch(1)
+            val finalEntered = CountDownLatch(1)
+            val coordinator =
+                WakeOnLanCoordinator(
+                    scope = realScope,
+                    ioDispatcher = Dispatchers.Default,
+                    sendPacket = { mac, _ ->
+                        if (mac == finalMac) {
+                            finalEntered.countDown()
+                            blockFinal.await(5, TimeUnit.SECONDS)
+                            true
+                        } else {
+                            started.incrementAndGet()
+                            // Complete immediately on Dispatchers.Default to race with next wakePc().
+                            false
+                        }
+                    },
+                )
+
+            repeat(200) {
+                coordinator.wakePc("pc-stress", "00:00:00:00:00:01", null, reconnect = {}, isReachable = { false })
+                if (it % 10 == 0) Thread.yield()
+            }
+            coordinator.wakePc("pc-stress", finalMac, null, reconnect = {}, isReachable = { true })
+            assertTrue("final wake job entered sendPacket", finalEntered.await(5, TimeUnit.SECONDS))
+            // Allow any racing prior completion handlers to settle while final job is still live.
+            Thread.sleep(50L)
+            assertEquals(
+                "completing prior wake job must never remove live replacement id",
+                setOf("pc-stress"),
+                coordinator.wakingConnectionIds.value,
+            )
+
+            blockFinal.countDown()
+            coordinator.cancel("pc-stress")
+            assertEquals(emptySet<String>(), coordinator.wakingConnectionIds.value)
+        } finally {
+            realScope.cancel()
+        }
+    }
 }

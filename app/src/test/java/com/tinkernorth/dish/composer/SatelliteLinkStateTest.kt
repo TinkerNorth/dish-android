@@ -3,13 +3,20 @@
 
 package com.tinkernorth.dish.composer
 
+import android.content.Context
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.DishPlatformPolicy
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.ui.connections.PcActionKind
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
 import com.tinkernorth.dish.ui.main.CardTextSpec
+import com.tinkernorth.dish.ui.screens.satelliteDetailUiForPlatform
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -139,5 +146,49 @@ class SatelliteLinkStateTest {
         assertEquals(R.string.pc_status_needs_pairing, refusedCard.status.stateRes)
         assertEquals(CardTextSpec.Text(R.string.pc_session_needs_pairing), refusedCard.session.text)
         assertEquals(PcActionKind.PAIR_AGAIN, refusedCard.action?.kind)
+    }
+
+    @Test
+    fun `unpaired backup-restored PC cannot pin a shortcut, bind controllers, or edit address until paired`() {
+        val context =
+            mockk<Context>(relaxed = true) {
+                every { getString(any()) } returns "label"
+                every { getString(any(), *anyVararg()) } returns "label"
+            }
+        val unpairedSummary =
+            ConnectionSummary(
+                id = "satellite:mid:restored",
+                kind = ConnectionKind.SATELLITE,
+                label = "Gaming PC",
+                detail = "10.0.0.5:9876",
+                live = LinkState.Saved,
+                boundSlotIds = emptyList(),
+                holdsPairing = false,
+            )
+        val unpairedDetail =
+            satelliteDetailUiForPlatform(
+                context = context,
+                row = SatelliteRow.Known(unpairedSummary),
+                padNames = emptyMap(),
+                fingerprint = null,
+                canPinShortcut = true,
+                policy = DishPlatformPolicy.Phone,
+            )
+        assertFalse(unpairedDetail.canPinShortcut)
+        assertFalse(unpairedDetail.canBindController)
+        assertFalse(unpairedDetail.canEditAddress)
+
+        val pairedDetail =
+            satelliteDetailUiForPlatform(
+                context = context,
+                row = SatelliteRow.Known(unpairedSummary.copy(live = LinkState.Ready, holdsPairing = true)),
+                padNames = emptyMap(),
+                fingerprint = null,
+                canPinShortcut = true,
+                policy = DishPlatformPolicy.Phone,
+            )
+        assertTrue(pairedDetail.canPinShortcut)
+        assertTrue(pairedDetail.canBindController)
+        assertTrue(pairedDetail.canEditAddress)
     }
 }

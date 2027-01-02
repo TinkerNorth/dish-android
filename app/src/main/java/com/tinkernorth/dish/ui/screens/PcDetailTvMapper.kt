@@ -180,11 +180,7 @@ internal fun satelliteDetailUiForPlatform(
     val hasFreeSlot = row.maxSlots <= 0 || registered.size + row.otherSlots < row.maxSlots
     val controllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots)
     val mouseAction = display.action?.takeIf { it.kind == PcActionKind.OPEN_MOUSE }
-    val canMouse =
-        !policy.isTelevision &&
-            online &&
-            row.mouseControlSupported &&
-            (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
+    val canMouse = canOpenMouseControl(online, row, policy)
     val disabledReason =
         if (policy.isTelevision) null else mouseAction?.takeIf { !it.enabled }?.disabledReasonRes?.let(context::getString)
     val annotatedControllers = annotateWaitingControllers(context, controllers, registered)
@@ -210,12 +206,22 @@ internal fun satelliteDetailUiForPlatform(
         primaryAction = card.primaryAction,
         canDisconnect = canDisconnect,
         canForget = true,
-        canPinShortcut = policy.showsPinShortcut && canPinShortcut,
+        canPinShortcut = known && policy.showsPinShortcut && canPinShortcut,
         canBindController = known && hasFreeSlot,
         canEditAddress = known,
         showLiveTelemetry = liveTelemetry,
     )
 }
+
+private fun canOpenMouseControl(
+    online: Boolean,
+    row: SatelliteRow.Known,
+    policy: DishPlatformPolicy,
+): Boolean =
+    !policy.isTelevision &&
+        online &&
+        row.mouseControlSupported &&
+        (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
 
 private fun SatelliteRow.Known.isPairedDetail(): Boolean = summary.holdsPairing && summary.live != LinkState.Found
 

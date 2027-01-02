@@ -13,6 +13,7 @@ import com.tinkernorth.dish.core.model.RememberedScreenApps
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.net.HostProtocolKind
+import com.tinkernorth.dish.core.net.WakeOnLanPort
 import com.tinkernorth.dish.fakes.FakeConnectionDetailCopy
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.AppArtRepository
@@ -56,6 +57,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.Json
@@ -91,6 +93,7 @@ class ForgetConnectionCompletenessTest {
         verify(exactly = 1) { f.artRepo.evictHost(victim) }
         verify(exactly = 1) { f.catalog.clearConnection(victim) }
         verify(exactly = 1) { f.capabilities.clearConnection(victim) }
+        assertEquals(listOf(victim), f.wakeOnLan.cancelledIds)
 
         f.assertHostStillPresent(sibling, mac = "AA:BB:CC:DD:EE:02", appId = "steam")
         assertEquals(0.65f, f.playControlModes.state.value.padOverlayOpacity, 0.001f)
@@ -109,6 +112,7 @@ class ForgetConnectionCompletenessTest {
         f.assertHostCompletelyCleared(victim)
         verify(exactly = 1) { f.moonlight.forget(victim) }
         verify(exactly = 1) { f.artRepo.evictHost(victim) }
+        assertEquals(listOf(victim), f.wakeOnLan.cancelledIds)
 
         // Ensure prefix-similar sibling ("moonlight:uid:victim-2") is never harmed by prefix cleanup.
         f.assertHostStillPresent(sibling, mac = "11:22:33:44:55:02", appId = "cyberpunk")
@@ -165,6 +169,7 @@ class ForgetConnectionCompletenessTest {
         val perGameStore = PerGameStreamSettingsStore(perGamePrefs.first)
         val playControlModes = PlayControlModeStore(playModePrefs.first)
         val artRepo = mockk<AppArtRepository>(relaxed = true)
+        val wakeOnLan = RecordingWakeOnLanPort()
         val features = SatelliteHostFeaturesStore()
         val runtime = SatelliteHostRuntimeStore()
         val motionBackend = SatelliteMotionBackendStatusStore()
@@ -235,6 +240,7 @@ class ForgetConnectionCompletenessTest {
                         streamQuickSettingsStore = quickStore,
                         perGameStreamSettingsStore = perGameStore,
                         playControlModeStore = playControlModes,
+                        wakeOnLan = wakeOnLan,
                     ),
             )
 
@@ -318,5 +324,22 @@ class ForgetConnectionCompletenessTest {
             val savedApps = store.screenApps.get(hostId)
             assertEquals(1, savedApps?.apps?.size)
         }
+    }
+}
+
+private class RecordingWakeOnLanPort : WakeOnLanPort {
+    val cancelledIds = mutableListOf<String>()
+    override val wakingConnectionIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+
+    override fun wakePc(
+        connectionId: String,
+        macAddress: String,
+        hostIp: String?,
+        reconnect: (String) -> Unit,
+        isReachable: (String) -> Boolean,
+    ) = Unit
+
+    override fun cancel(connectionId: String) {
+        cancelledIds.add(connectionId)
     }
 }

@@ -16,10 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,7 +37,8 @@ class WakeOnLanCoordinator internal constructor(
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
     ) : this(scope, ioDispatcher, ::sendWakeOnLan)
 
-    private val wakeJobs = ConcurrentHashMap<String, Job>()
+    private val lock = Any()
+    private val wakeJobs = LinkedHashMap<String, Job>()
     private val _wakingConnectionIds = MutableStateFlow<Set<String>>(emptySet())
     override val wakingConnectionIds: StateFlow<Set<String>> = _wakingConnectionIds.asStateFlow()
 
@@ -50,8 +49,6 @@ class WakeOnLanCoordinator internal constructor(
         reconnect: (String) -> Unit,
         isReachable: (String) -> Boolean,
     ) {
-        wakeJobs.remove(connectionId)?.cancel()
-        _wakingConnectionIds.update { it + connectionId }
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 val sent = withContext(ioDispatcher) { sendPacket(macAddress, hostIp) }
@@ -64,17 +61,33 @@ class WakeOnLanCoordinator internal constructor(
                     if (isReachable(connectionId)) break
                 }
             }
-        wakeJobs[connectionId] = job
+        val prior =
+            synchronized(lock) {
+                val previous = wakeJobs.put(connectionId, job)
+                _wakingConnectionIds.value = wakeJobs.keys.toSet()
+                previous
+            }
+        prior?.cancel()
         job.invokeOnCompletion {
-            if (wakeJobs.remove(connectionId, job)) {
-                _wakingConnectionIds.update { it - connectionId }
+            synchronized(lock) {
+                if (wakeJobs[connectionId] === job) {
+                    wakeJobs.remove(connectionId)
+                    _wakingConnectionIds.value = wakeJobs.keys.toSet()
+                }
             }
         }
         job.start()
     }
 
     override fun cancel(connectionId: String) {
-        wakeJobs.remove(connectionId)?.cancel()
-        _wakingConnectionIds.update { it - connectionId }
+        val prior =
+            synchronized(lock) {
+                val removed = wakeJobs.remove(connectionId)
+                if (removed != null) {
+                    _wakingConnectionIds.value = wakeJobs.keys.toSet()
+                }
+                removed
+            }
+        prior?.cancel()
     }
 }

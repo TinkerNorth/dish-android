@@ -16,6 +16,7 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.ConnectionsComposer
 import com.tinkernorth.dish.composer.InputFunctions
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.NoOpHostStateCleanup
 import com.tinkernorth.dish.composer.SlotBindingStores
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
@@ -605,7 +606,7 @@ class D88AdversarialFixesTest {
                 hostFacts = mockk(relaxed = true),
                 composer = mockk<ConnectionsComposer>(relaxed = true) { every { state } returns MutableStateFlow(emptyList()) },
                 gamepadRegistry = mockk<PhysicalGamepadRegistry>(relaxed = true) { every { this@mockk.devices } returns devices },
-                hostCleanup = null,
+                hostCleanup = NoOpHostStateCleanup,
             )
 
         // Unbound Standard -> Direct migration preserves light bar off.

@@ -67,7 +67,7 @@ class ConnectionCoordinator
         private val hostFacts: SatelliteHostFacts,
         private val composer: ConnectionsComposer,
         private val gamepadRegistry: PhysicalGamepadRegistry,
-        private val hostCleanup: HostStateCleanup?,
+        private val hostCleanup: HostStateCleanupPort,
     ) : BindingOrchestratorPort {
         internal constructor(
             satellite: SatelliteConnectionManager,
@@ -88,7 +88,7 @@ class ConnectionCoordinator
             hostFacts = hostFacts,
             composer = composer,
             gamepadRegistry = gamepadRegistry,
-            hostCleanup = null,
+            hostCleanup = NoOpHostStateCleanup,
         )
 
         private val bindingStore: SlotBindingStore get() = slotStores.bindings
@@ -174,7 +174,7 @@ class ConnectionCoordinator
             hostFacts.clearConnection(connectionId)
             store.screenGrants.remove(connectionId)
             store.screenApps.remove(connectionId)
-            hostCleanup?.clearHost(connectionId)
+            hostCleanup.clearHost(connectionId)
             when {
                 connectionId.startsWith(MoonlightHost.ID_PREFIX) ->
                     moonlight.forget(connectionId)
