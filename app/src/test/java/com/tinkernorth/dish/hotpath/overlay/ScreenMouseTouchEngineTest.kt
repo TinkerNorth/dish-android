@@ -200,6 +200,108 @@ class ScreenMouseTouchEngineTest {
     }
 
     @Test
+    fun `trackpad supports dock buttons, drag lock, double-tap drag, two-finger scroll, and cancel`() {
+        val mapper =
+            ViewportCoordinateMapper().apply {
+                setViewport(2400f, 1080f)
+                setVideoSize(1920, 1080)
+            }
+        val sink = CountingSatSink()
+        val router = PlayInputRouter(isMoonlight = false, satellite = sink, moonlight = null)
+        val engine = ScreenMouseTouchEngine(mapper, router)
+        engine.configureThresholds(24f, 36f, 36f, 120f, 48f, 3f)
+
+        engine.setDockButtons(ROUTER_MOUSE_BTN_RIGHT, 10_000L)
+        engine.setDockButtons(ROUTER_MOUSE_BTN_RIGHT, 11_000L)
+        assertEquals(ROUTER_MOUSE_BTN_RIGHT, sink.lastRelButtons)
+        engine.setDragLocked(true, 12_000L)
+        engine.setDragLocked(true, 13_000L)
+        assertEquals(ROUTER_MOUSE_BTN_LEFT or ROUTER_MOUSE_BTN_RIGHT, sink.lastRelButtons)
+        engine.setDockButtons(0, 14_000L)
+        engine.setDragLocked(false, 15_000L)
+        assertEquals(0, sink.lastRelButtons)
+
+        engine.onPointerDown(0, 800f, 500f, 100L, 100_000L)
+        engine.onPointerUp(0, 800f, 500f, 140L, 140_000L)
+        engine.releasePulsedButton(ROUTER_MOUSE_BTN_LEFT, 150_000L)
+        engine.onPointerDown(0, 805f, 505f, 200L, 200_000L)
+        assertEquals(ROUTER_MOUSE_BTN_LEFT, sink.lastRelButtons)
+        engine.onPointerMove(0, 1100f, 620f, 210L, 210_000L)
+        engine.onPointerUp(0, 1100f, 620f, 240L, 240_000L)
+        assertEquals(0, sink.lastRelButtons)
+
+        engine.onPointerDown(0, 900f, 400f, 1000L, 1_000_000L)
+        engine.onPointerDown(1, 1000f, 400f, 1005L, 1_005_000L)
+        engine.onPointerMove(0, 900f, 480f, 1020L, 1_020_000L)
+        engine.onPointerMove(1, 1000f, 480f, 1025L, 1_025_000L)
+        assertTrue(sink.lastWheelV != 0)
+        engine.onPointerUp(1, 1000f, 480f, 1040L, 1_040_000L)
+        engine.onPointerUp(0, 900f, 480f, 1050L, 1_050_000L)
+
+        engine.onPointerDown(0, 900f, 400f, 2000L, 2_000_000L)
+        engine.onPointerDown(1, 1000f, 400f, 2005L, 2_005_000L)
+        val rmbTap = engine.onPointerUp(1, 1000f, 400f, 2050L, 2_050_000L)
+        assertTrue((rmbTap and MOUSE_GESTURE_PULSE_RMB_UP) != 0)
+        engine.onCancel(2_060_000L)
+        assertEquals(0, sink.lastRelButtons)
+    }
+
+    @Test
+    fun `direct touch and native touch cover bezel guard, drag, RMB, zoomed pan, and cancel`() {
+        val mapper =
+            ViewportCoordinateMapper().apply {
+                setViewport(2400f, 1080f)
+                setVideoSize(1920, 1080)
+            }
+        val sink = CountingSatSink()
+        val router = PlayInputRouter(isMoonlight = false, satellite = sink, moonlight = null)
+        val engine = ScreenMouseTouchEngine(mapper, router)
+
+        engine.setMode(MOUSE_ENGINE_MODE_DIRECT)
+        engine.setMode(MOUSE_ENGINE_MODE_DIRECT)
+        engine.onPointerDown(0, 50f, 540f, 3000L, 3_000_000L)
+        assertEquals(MOUSE_GESTURE_NONE, engine.onPointerUp(0, 50f, 540f, 3050L, 3_050_000L))
+
+        engine.onPointerDown(0, 1200f, 540f, 3200L, 3_200_000L)
+        assertEquals(MOUSE_GESTURE_PULSE_LMB_UP, engine.onPointerUp(0, 1200f, 540f, 3260L, 3_260_000L))
+        assertEquals(ROUTER_MOUSE_BTN_LEFT, sink.lastAbsButtons)
+        engine.releasePulsedButton(ROUTER_MOUSE_BTN_LEFT, 3_290_000L)
+        assertEquals(0, sink.lastAbsButtons)
+
+        engine.onPointerDown(0, 1000f, 500f, 3500L, 3_500_000L)
+        engine.onPointerMove(0, 1150f, 550f, 3520L, 3_520_000L)
+        assertEquals(ROUTER_MOUSE_BTN_LEFT, sink.lastAbsButtons)
+        engine.onPointerUp(0, 1150f, 550f, 3550L, 3_550_000L)
+        assertEquals(0, sink.lastAbsButtons)
+
+        engine.onPointerDown(0, 1000f, 500f, 4000L, 4_000_000L)
+        engine.onPointerDown(1, 1100f, 500f, 4005L, 4_005_000L)
+        assertEquals(MOUSE_GESTURE_PULSE_RMB_UP, engine.onPointerUp(1, 1100f, 500f, 4040L, 4_040_000L))
+        engine.releasePulsedButton(ROUTER_MOUSE_BTN_RIGHT, 4_060_000L)
+        engine.onPointerUp(0, 1000f, 500f, 4070L, 4_070_000L)
+
+        mapper.applyZoomPan(2.0f, 1200f, 540f, 0f, 0f)
+        engine.onPointerDown(0, 1000f, 500f, 5000L, 5_000_000L)
+        engine.onPointerDown(1, 1100f, 500f, 5005L, 5_005_000L)
+        engine.onPointerMove(0, 1050f, 540f, 5020L, 5_020_000L)
+        val panFlags = engine.onPointerMove(1, 1150f, 540f, 5025L, 5_025_000L)
+        assertTrue((panFlags and MOUSE_GESTURE_ZOOM_CHANGED) != 0)
+        engine.onPointerUp(0, 1050f, 540f, 5040L, 5_040_000L)
+        engine.onPointerUp(1, 1150f, 540f, 5050L, 5_050_000L)
+
+        engine.setMode(MOUSE_ENGINE_MODE_NATIVE_TOUCH)
+        engine.onPointerDown(0, 800f, 400f, 6000L, 6_000_000L)
+        engine.onPointerDown(1, 900f, 400f, 6005L, 6_005_000L)
+        engine.onPointerMove(0, 820f, 410f, 6020L, 6_020_000L)
+        engine.onPointerUp(0, 820f, 410f, 6040L, 6_040_000L)
+        engine.onCancel(6_050_000L)
+        assertTrue(sink.touchCalls >= 5)
+
+        mapper.setViewport(0f, 0f)
+        assertEquals(false, engine.onPenEvent(1, 0x01, 500f, 500f, 0.5f, 0, 0, 0, 7_000_000L))
+    }
+
+    @Test
     fun `steady-state touch mouse tracking allocates zero bytes`() {
         val cycle = ScreenMouseCycle()
         val allocated = fewestAllocatedBytesDuring(8, cycle::run)

@@ -36,6 +36,7 @@ window = "1.5.1"
 benchmark = "1.5.0"
 profileinstaller = "1.4.1"
 asm = "9.9.1"
+pitest = "1.31.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -89,6 +90,8 @@ androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profi
 detekt-cli = { group = "io.gitlab.arturbosch.detekt", name = "detekt-cli", version.ref = "detekt" }
 # Used by the JVM unit-test hermetic-network guard agent; nothing ships it.
 asm = { group = "org.ow2.asm", name = "asm", version.ref = "asm" }
+# Run by the :app:pitestMutationTest JavaExec task; nothing ships it.
+pitest-command-line = { group = "org.pitest", name = "pitest-command-line", version.ref = "pitest" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

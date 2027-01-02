@@ -67,6 +67,56 @@ class ViewportCoordinateMapperTest {
     }
 
     @Test
+    fun `handles zero viewport, unconfigured video, top-bottom letterbox, pan clamp, and degenerate clip bounds`() {
+        val mapper = ViewportCoordinateMapper()
+        val norm = IntArray(2)
+        val view = FloatArray(2)
+        val clip = IntArray(4)
+
+        // Zero viewport: inverse returns false, forward outputs (0, 0), zoom/pan are no-ops.
+        mapper.applyZoomPan(2.0f, 100f, 100f, 10f, 10f)
+        mapper.panBy(20f, 20f)
+        assertFalse(mapper.inverseTouchToNorm(100f, 100f, 0f, clampDuringDrag = false, outNorm2 = norm))
+        mapper.forwardNormToView(32_768, 32_768, view)
+        assertEquals(0f, view[0], 0.001f)
+        assertEquals(0f, view[1], 0.001f)
+        mapper.computeSurfaceClipBounds(1920, 1080, clip)
+        assertEquals(1920, clip[2])
+        assertEquals(1080, clip[3])
+
+        // Viewport set without video size fills entire viewport.
+        mapper.setViewport(1000f, 1000f)
+        assertEquals(1000f, mapper.fitW, 0.01f)
+        assertEquals(1000f, mapper.fitH, 0.01f)
+        mapper.panBy(50f, 50f)
+        assertEquals(0f, mapper.panX, 0.001f)
+        assertEquals(0f, mapper.panY, 0.001f)
+
+        // Wide video inside square viewport -> horizontal letterbox bars top & bottom.
+        mapper.setVideoSize(2000, 1000)
+        assertEquals(0f, mapper.fitX, 0.01f)
+        assertEquals(250f, mapper.fitY, 0.01f)
+        assertEquals(1000f, mapper.fitW, 0.01f)
+        assertEquals(500f, mapper.fitH, 0.01f)
+        assertFalse(mapper.inverseTouchToNorm(500f, 100f, 40f, clampDuringDrag = false, outNorm2 = norm))
+        assertFalse(mapper.inverseTouchToNorm(500f, 900f, 40f, clampDuringDrag = false, outNorm2 = norm))
+
+        // Zoomed panBy clamps to bounds and computeSurfaceClipBounds handles zero surface.
+        mapper.applyZoomPan(3.0f, 500f, 500f, 0f, 0f)
+        mapper.panBy(10_000f, -10_000f)
+        assertEquals(1000f, mapper.panX, 0.5f)
+        assertEquals(-250f, mapper.panY, 0.5f)
+        mapper.computeSurfaceClipBounds(0, 0, clip)
+        assertEquals(0, clip[2])
+        assertEquals(0, clip[3])
+
+        // Clearing viewport resets fit rect to zero.
+        mapper.setViewport(0f, 0f)
+        assertEquals(0f, mapper.fitW, 0.001f)
+        assertEquals(0f, mapper.fitH, 0.001f)
+    }
+
+    @Test
     fun `steady-state mapping allocates zero bytes`() {
         val cycle = ViewportMapperCycle()
         val allocated = fewestAllocatedBytesDuring(8, cycle::run)

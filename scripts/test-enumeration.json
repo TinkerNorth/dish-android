@@ -1,0 +1,498 @@
+{
+  "schema_version": 1,
+  "max_exemptions": 47,
+  "layers": [
+    {
+      "name": "core",
+      "source_dir": "app/src/main/java/com/tinkernorth/dish/core",
+      "test_dir": "app/src/test/java",
+      "extensions": [".kt"],
+      "ratchet": "scripts/coverage-ratchet.json",
+      "tier": "tier0_pure_core"
+    },
+    {
+      "name": "composer",
+      "source_dir": "app/src/main/java/com/tinkernorth/dish/composer",
+      "test_dir": "app/src/test/java",
+      "extensions": [".kt"],
+      "ratchet": "scripts/coverage-ratchet.json",
+      "tier": "tier1_domain_engine"
+    },
+    {
+      "name": "repository",
+      "source_dir": "app/src/main/java/com/tinkernorth/dish/repository",
+      "test_dir": "app/src/test/java",
+      "extensions": [".kt"],
+      "ratchet": "scripts/coverage-ratchet.json",
+      "tier": "tier1_domain_engine"
+    },
+    {
+      "name": "hotpath",
+      "source_dir": "app/src/main/java/com/tinkernorth/dish/hotpath",
+      "test_dir": "app/src/test/java",
+      "extensions": [".kt"],
+      "ratchet": "scripts/coverage-ratchet.json",
+      "tier": "tier0_pure_core"
+    },
+    {
+      "name": "cpp",
+      "source_dir": "app/src/main/cpp",
+      "test_dir": "app/src/test/cpp",
+      "extensions": [".cpp", ".h"],
+      "ratchet": "scripts/coverage-ratchet-native.json",
+      "tier": "tier0_pure_core"
+    }
+  ],
+  "suite_overrides": {
+    "app/src/main/java/com/tinkernorth/dish/core/controllerdb/ControllerDbModels.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/controllerdb/ControllerDbIndexTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/input/BluetoothGamepad.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/input/BluetoothGamepadDescriptorTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/input/GamepadProfile.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/BluetoothHostPairingMachineTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/jni/ControllerRepository.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/connection/SatelliteConnectionTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/jni/PhysicalInputNative.kt": [
+      "app/src/test/java/com/tinkernorth/dish/hotpath/input/FeedbackRouterTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/jni/ScreenNative.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/screen/NativeScreenViewersTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/jni/UsbInterfaceClaim.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/usb/UsbReceiverManagerTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ControllerTypes.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/CapabilityComposerTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/CoreLogSink.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/DirectLanProxyTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/DishDispatchers.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/DishDispatchersAndClockTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/DishNotification.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/notification/DishNotificationsApiTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/DishPlatformPolicy.kt": [
+      "app/src/test/java/com/tinkernorth/dish/tv/TvFormFactorAndPolicyTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ElapsedClock.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/DishDispatchersAndClockTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/PlayControlMode.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayControlsChromeReducerTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/PreferenceModels.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/IdleStopControllerTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/RememberedScreenAppModels.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/ForgetConnectionCompletenessTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ScannedBluetoothDevice.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/BluetoothHostPairingMachineTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ScreenDomainModels.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/screen/DisplayProbeAndModeSwitchingTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ScreenStreamWire.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/ScreenStateTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ScreenV8Mappers.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/ScreenWireV8Test.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ScreenV8Models.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/ScreenWireV8Test.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ScreenV8StreamEntryMappers.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/ScreenWireV8Test.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/ScreenWire.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/ScreenWireV8Test.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/StreamQuickSettingsParsers.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/StreamDomainConfigTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/TouchpadReport.kt": [
+      "app/src/test/java/com/tinkernorth/dish/hotpath/overlay/TouchpadReportBufferTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/model/TrackpadPick.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/TouchpadRoutingTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/DirectLanNetwork.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/DirectLanProxyTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/HostDeduplicator.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/CrossClientGoldenVectorsTest.kt",
+      "app/src/test/java/com/tinkernorth/dish/core/net/UniversalHostDiscoveryAndProberTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/HostPinStore.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/DirectLanProxyTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/HostProtocolKind.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/UniversalHostDiscoveryAndProberTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/SatelliteHttpClient.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/DirectLanProxyTest.kt",
+      "app/src/test/java/com/tinkernorth/dish/core/net/RequestDeadlineTest.kt",
+      "app/src/test/java/com/tinkernorth/dish/core/net/SatelliteHttpClientVerifierTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/ScreenRoutesV8.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/model/ScreenWireV8Test.kt",
+      "app/src/test/java/com/tinkernorth/dish/core/net/ScreenRouteRefusalsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/UniversalHostProber.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/UniversalHostDiscoveryAndProberTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightAnnounceConfig.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/UniversalHostDiscoveryAndProberTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlProtocol.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlPacketTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightEvent.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightEventDecoderTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightExtendedEncoders.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightInputEncoderTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightMouseEncoder.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightInputEncoderTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightOutboundRing.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightTurnQueueTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightPointerEncoders.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightInputEncoderTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightRecoveryEncoders.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlSessionTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightTouchEncoder.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/MoonlightInputEncoderTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/enet/EnetProtocol.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/net/moonlight/enet/EnetClientTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/qr/QrCodeBits.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/qr/QrCodeTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/qr/QrCodeLayout.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/qr/QrCodeTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/qr/QrCodeMasking.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/qr/QrCodeTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/qr/QrCodeMatrix.kt": [
+      "app/src/test/java/com/tinkernorth/dish/core/qr/QrCodeTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/core/update/UpdateVersion.kt": [
+      "app/src/test/java/com/tinkernorth/dish/ui/update/UpdateStatusLineTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/BluetoothHostPairingModels.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/BluetoothHostPairingMachineTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/BundleCaptureJson.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/BundleControllerJson.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/BundleEnvelopeJson.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/BundleHostJson.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleSecondCutTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/BundlePathJson.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleSecondCutTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/BundleReport.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleSecondCutTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/CandidateCapabilitySimulator.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/CapabilityComposerTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/ConnectionDetailCopy.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/ConnectionsComposerMoonlightTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/ConnectionsComposer.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/ConnectionCoordinatorTest.kt",
+      "app/src/test/java/com/tinkernorth/dish/composer/ConnectionsComposerMoonlightTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/HostFallbacks.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/HostSnapshotsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/HostStateCleanup.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/ForgetConnectionCompletenessTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/LinkTier.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/LinkTiersTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PhysicalReachabilityComposer.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/sensor/PhysicalBatterySourceTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayCardActions.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayCardFactsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayCardModels.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayCardFactsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayCardStatusResolver.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayCardFactsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayCardTiles.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayCardFactsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayComposer.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayComposerMoonlightTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayDomainModels.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayLaunchCoordinatorTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayLaunchCommandsExt.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayLaunchCoordinatorTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayOverlayState.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayOverlayMoonlightAndMultiStreamTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/PlayVirtualMouseController.kt": [
+      "app/src/test/java/com/tinkernorth/dish/ui/GameDesktopAndHandheldModeTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/ScreenControlPort.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/PlayLaunchCoordinatorTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/Scrubber.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/ServicePhase.kt": [
+      "app/src/test/java/com/tinkernorth/dish/runtime/StreamingStopTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/ShellBackStackCodec.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/ShellBackStackPropertyTest.kt",
+      "app/src/test/java/com/tinkernorth/dish/core/net/ParserFuzzCorpusTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/SoundAloneState.kt": [
+      "app/src/test/java/com/tinkernorth/dish/runtime/SoundAloneAndFocusTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/StreamingDiagnosticHint.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/WakeOnLanQuickSettingsAndDiagnosticsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/TouchpadCapabilityProjector.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/CapabilityComposerTouchpadTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/TouchpadSource.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/TouchpadRoutingTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/repository/ConnectionStore.kt": [
+      "app/src/test/java/com/tinkernorth/dish/repository/ConnectionStoreEndpointRefreshTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/repository/SafeJsonPrefs.kt": [
+      "app/src/test/java/com/tinkernorth/dish/repository/CorruptStoreOverwriteProtectionTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/repository/SecretSealer.kt": [
+      "app/src/test/java/com/tinkernorth/dish/repository/SatelliteSharedKeyRepositoryTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/repository/TrackpadPickRepository.kt": [
+      "app/src/test/java/com/tinkernorth/dish/repository/CorruptStoreOverwriteProtectionTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/hotpath/audio/SpeakerAudioBridge.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/audio/SpeakerEngineTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/RumbleBridge.kt": [
+      "app/src/test/java/com/tinkernorth/dish/hotpath/input/RumbleBridgeHelpersTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/SteamBleBridge.kt": [
+      "app/src/test/java/com/tinkernorth/dish/source/bluetooth/SteamBleManagerTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/Transport.kt": [
+      "app/src/test/java/com/tinkernorth/dish/composer/CapabilityComposerTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/hotpath/overlay/DisplayModeInfo.kt": [
+      "app/src/test/java/com/tinkernorth/dish/hotpath/overlay/OverlayPerformanceHintsTest.kt"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/hotpath/overlay/GamepadActivityHost.kt": [
+      "app/src/test/java/com/tinkernorth/dish/hotpath/overlay/GamepadActivityHostAdpfTest.kt"
+    ],
+    "app/src/main/cpp/aaudio_output.h": [
+      "app/src/test/cpp/sound_playback_test.cpp"
+    ],
+    "app/src/main/cpp/aaudio_sizing.h": [
+      "app/src/test/cpp/aaudio_xrun_tuner_test.cpp",
+      "app/src/test/cpp/sound_playback_test.cpp"
+    ],
+    "app/src/main/cpp/bits.h": [
+      "app/src/test/cpp/byte_boundaries_test.cpp",
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/codec_output.h": [
+      "app/src/test/cpp/waiting_decoder_test.cpp"
+    ],
+    "app/src/main/cpp/cursor_mailbox.cpp": [
+      "app/src/test/cpp/protocol7_wire_test.cpp"
+    ],
+    "app/src/main/cpp/cursor_mailbox.h": [
+      "app/src/test/cpp/protocol7_wire_test.cpp"
+    ],
+    "app/src/main/cpp/gf256.cpp": [
+      "app/src/test/cpp/property_stateful_test.cpp",
+      "app/src/test/cpp/shard_rebuild_test.cpp"
+    ],
+    "app/src/main/cpp/gf256.h": [
+      "app/src/test/cpp/property_stateful_test.cpp",
+      "app/src/test/cpp/shard_rebuild_test.cpp"
+    ],
+    "app/src/main/cpp/media_receiver.cpp": [
+      "app/src/test/cpp/media_loopback_test.cpp",
+      "app/src/test/cpp/viewer_laws_test.cpp"
+    ],
+    "app/src/main/cpp/media_receiver.h": [
+      "app/src/test/cpp/media_loopback_test.cpp",
+      "app/src/test/cpp/viewer_laws_test.cpp"
+    ],
+    "app/src/main/cpp/media_socket.cpp": [
+      "app/src/test/cpp/media_loopback_test.cpp"
+    ],
+    "app/src/main/cpp/media_socket.h": [
+      "app/src/test/cpp/media_loopback_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_audio_reassembler.cpp": [
+      "app/src/test/cpp/fuzz/fuzz_corpus_test.cpp",
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_audio_reassembler.h": [
+      "app/src/test/cpp/fuzz/fuzz_corpus_test.cpp",
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_cipher_table.h": [
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_crypto.cpp": [
+      "app/src/test/cpp/fuzz/fuzz_corpus_test.cpp",
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_crypto.h": [
+      "app/src/test/cpp/fuzz/fuzz_corpus_test.cpp",
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_video_reassembler.cpp": [
+      "app/src/test/cpp/fuzz/fuzz_corpus_test.cpp",
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_video_reassembler.h": [
+      "app/src/test/cpp/fuzz/fuzz_corpus_test.cpp",
+      "app/src/test/cpp/moonlight_media_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_viewer.cpp": [
+      "app/src/test/cpp/moonlight_viewer_laws_test.cpp"
+    ],
+    "app/src/main/cpp/moonlight_viewer.h": [
+      "app/src/test/cpp/moonlight_viewer_laws_test.cpp"
+    ],
+    "app/src/main/cpp/picture_config_mailbox.h": [
+      "app/src/test/cpp/picture_thread_test.cpp"
+    ],
+    "app/src/main/cpp/playback_buffer.h": [
+      "app/src/test/cpp/audio_resampler_test.cpp",
+      "app/src/test/cpp/sound_playback_test.cpp"
+    ],
+    "app/src/main/cpp/secret.h": [
+      "app/src/test/cpp/media_crypto_test.cpp"
+    ],
+    "app/src/main/cpp/sound_decoder.cpp": [
+      "app/src/test/cpp/sound_playback_test.cpp"
+    ],
+    "app/src/main/cpp/sound_decoder.h": [
+      "app/src/test/cpp/sound_playback_test.cpp"
+    ],
+    "app/src/main/cpp/sound_thread.cpp": [
+      "app/src/test/cpp/sound_playback_test.cpp",
+      "app/src/test/cpp/viewer_laws_test.cpp"
+    ],
+    "app/src/main/cpp/sound_thread.h": [
+      "app/src/test/cpp/sound_playback_test.cpp",
+      "app/src/test/cpp/viewer_laws_test.cpp"
+    ],
+    "app/src/main/cpp/usb_parser_generic.cpp": [
+      "app/src/test/cpp/usb_parsers_test.cpp"
+    ],
+    "app/src/main/cpp/usb_parser_nintendo.cpp": [
+      "app/src/test/cpp/usb_parsers_test.cpp"
+    ],
+    "app/src/main/cpp/usb_parser_sony.cpp": [
+      "app/src/test/cpp/usb_parsers_test.cpp"
+    ],
+    "app/src/main/cpp/usb_parser_steam.cpp": [
+      "app/src/test/cpp/usb_parsers_test.cpp"
+    ],
+    "app/src/main/cpp/usb_parser_xbox.cpp": [
+      "app/src/test/cpp/usb_parsers_test.cpp"
+    ],
+    "app/src/main/cpp/usb_parsers_internal.h": [
+      "app/src/test/cpp/usb_parsers_test.cpp"
+    ],
+    "app/src/main/cpp/usb_transport.h": [
+      "app/src/test/cpp/usb_parser_io_test.cpp",
+      "app/src/test/cpp/usb_report_pipeline_test.cpp"
+    ],
+    "app/src/main/cpp/viewer_thread.h": [
+      "app/src/test/cpp/screen_viewer_test.cpp",
+      "app/src/test/cpp/viewer_laws_test.cpp"
+    ],
+    "app/src/main/cpp/window_mailbox.h": [
+      "app/src/test/cpp/picture_thread_test.cpp"
+    ]
+  },
+  "exemptions": {
+    "app/src/main/java/com/tinkernorth/dish/core/jni/InstrumentationNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/ModelTableNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/MoonlightControlSocket.kt": "JNI bridge loading libsatellite.so (native peer tested by moonlight_control_socket_test.cpp)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/MoonlightNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/PhysicalSlotNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/PlaySurfaceNativeGateway.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/SessionNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/SlotReportNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/SteamBleNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/jni/UsbDirectNative.kt": "JNI bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest and instrumented tests)",
+    "app/src/main/java/com/tinkernorth/dish/core/net/LanDiscoverySource.kt": "Pure port interface implemented by Android NSD/mDNS discovery sources",
+    "app/src/main/java/com/tinkernorth/dish/core/net/SatellitePairingPort.kt": "Pure port interface exercised via FakeSatellitePairingPort across composer/UI suites",
+    "app/src/main/java/com/tinkernorth/dish/core/net/WakeOnLanPort.kt": "Pure port interface exercised via WakeOnLanSenderTest and FakeWakeOnLanPort",
+    "app/src/main/java/com/tinkernorth/dish/composer/BindingOrchestratorPort.kt": "Pure port interface exercised via FakeBindingOrchestrator",
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/BluetoothGamepadBridge.kt": "JNI static upcall bridge loading libsatellite.so",
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/FeedbackBridge.kt": "JNI static upcall bridge loading libsatellite.so (verified by NativeLookupKeepRulesTest)",
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/FrameworkPadProbe.kt": "Android InputDevice attach-time probe requiring framework hardware APIs",
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/InputDeviceVibrators.kt": "Android API < 31 legacy InputDevice.getVibrator wrapper",
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/MicMuteBridge.kt": "JNI static upcall bridge loading libsatellite.so",
+    "app/src/main/java/com/tinkernorth/dish/hotpath/input/MoonlightGamepadBridge.kt": "JNI static upcall bridge loading libsatellite.so",
+    "app/src/main/cpp/aaudio_output.cpp": "Android NDK AAudio hardware output backend (exercised on API 35/28 emulators)",
+    "app/src/main/cpp/adpf_hint.h": "Android NDK ADPF performance-hint session wrapper header",
+    "app/src/main/cpp/codec_decoder.cpp": "Android NDK AMediaCodec hardware video decoder backend (exercised on API 35/28/24 emulators)",
+    "app/src/main/cpp/codec_decoder.h": "Android NDK AMediaCodec hardware video decoder interface header",
+    "app/src/main/cpp/dispatch.h": "JNI callback dispatch glue header requiring JVM JNIEnv",
+    "app/src/main/cpp/game_activity_glue.cpp": "Android GameActivity NDK native entry point (exercised on emulators)",
+    "app/src/main/cpp/jni_bridges.cpp": "JNI native entry points requiring Android ART JNIEnv (verified by NativeLookupKeepRulesTest)",
+    "app/src/main/cpp/jni_helpers.h": "JNIEnv RAII helper header requiring Android ART JNIEnv",
+    "app/src/main/cpp/jni_marshal.h": "JNI array/string marshaling header requiring Android ART JNIEnv",
+    "app/src/main/cpp/log_port.h": "Thin platform log sink header (Android __android_log_print vs host stderr)",
+    "app/src/main/cpp/media_jni_common.h": "Shared JNI media bridge macros requiring Android ART JNIEnv",
+    "app/src/main/cpp/model_instrumentation_jni.cpp": "JNI entry points for model tables & hot-path latency bench (verified by NativeLookupKeepRulesTest)",
+    "app/src/main/cpp/moonlight_jni.cpp": "JNI entry points for Moonlight native viewer & control socket (verified by NativeLookupKeepRulesTest)",
+    "app/src/main/cpp/opensl_output.cpp": "Android NDK OpenSL ES API 24-25 fallback audio output (exercised on API 24 emulator)",
+    "app/src/main/cpp/opensl_output.h": "Android NDK OpenSL ES fallback audio output header",
+    "app/src/main/cpp/physical_usb_jni.cpp": "JNI entry points for USB direct host bridge (verified by NativeLookupKeepRulesTest)",
+    "app/src/main/cpp/platform_codec.cpp": "Android NDK Surface/AMediaCodec platform selector (exercised on emulators)",
+    "app/src/main/cpp/platform_codec.h": "Android NDK Surface/AMediaCodec platform selector header",
+    "app/src/main/cpp/screen_jni.cpp": "JNI entry points for Satellite Screen native viewer (verified by NativeLookupKeepRulesTest)",
+    "app/src/main/cpp/session_jni.cpp": "JNI entry points for Satellite UDP session lifecycle (verified by NativeLookupKeepRulesTest)",
+    "app/src/main/cpp/thread_priority.h": "OS thread priority / QoS platform wrapper header",
+    "app/src/main/cpp/usb_host.cpp": "Linux usbdevfs / Android UsbDeviceConnection URB polling host (exercised on real hardware)",
+    "app/src/main/cpp/usb_host.h": "Linux usbdevfs / Android UsbDeviceConnection URB polling host header",
+    "app/src/main/cpp/usb_transport_linux.cpp": "Linux usbdevfs ioctl transport backend (pure pipeline tested via usb_report_pipeline_test.cpp)",
+    "app/src/main/cpp/usb_transport_linux.h": "Linux usbdevfs ioctl transport backend header",
+    "app/src/main/cpp/viewer_link.h": "JNI viewer link callback interface requiring Android JNIEnv",
+    "app/src/main/cpp/waiting_codec.cpp": "Android NDK AMediaCodec synchronous API 24-26 decoder backend (exercised on API 24 emulator)"
+  }
+}

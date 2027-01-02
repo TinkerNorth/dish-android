@@ -25,6 +25,21 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(DISH_SANITIZERS "off" CACHE STRING "Sanitizer mode: off, asan_ubsan, or tsan")
 set_property(CACHE DISH_SANITIZERS PROPERTY STRINGS "off" "asan_ubsan" "tsan")
 
+# Optional Clang 18 source-based + MC/DC coverage instrumentation for first-party targets only
+# (never instruments third-party sodium_host, opus, or googletest).
+option(DISH_COVERAGE "Enable Clang source-based + MC/DC coverage instrumentation" OFF)
+
+function(dish_apply_coverage target)
+    if(NOT DISH_COVERAGE)
+        return()
+    endif()
+    # Apply -fcoverage-mcdc uniformly across all first-party coverage targets so shared header
+    # templates/inlines never mix MC/DC and non-MC/DC records during llvm-profdata merge /
+    # llvm-cov export on Clang/LLVM 18.
+    target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc)
+    target_link_options(${target} PRIVATE -fprofile-instr-generate)
+endfunction()
+
 function(dish_apply_sanitizers target)
     if(DISH_SANITIZERS STREQUAL "off")
         return()
@@ -511,7 +526,8 @@ if(DISH_FUZZ)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/fuzz/write_seeds.py"
                 "${CMAKE_SOURCE_DIR}/fuzz/corpus" "${CMAKE_BINARY_DIR}/seeds"
         VERBATIM)
-    foreach(fuzz_target fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane)
+    foreach(fuzz_target fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane
+                        fuzz_moonlight_media)
         add_executable(${fuzz_target}
             "fuzz/${fuzz_target}.cpp"
             ${USB_PARSER_SOURCES}
@@ -527,6 +543,13 @@ if(DISH_FUZZ)
     endforeach()
 endif()
 
+# Stateful property & model-checking suite over pure C++ state machines, rings, FEC, and counters.
+add_executable(property_stateful_test property_stateful_test.cpp)
+set_target_properties(property_stateful_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_include_directories(property_stateful_test PRIVATE "${SATELLITE_CPP}" "${CMAKE_SOURCE_DIR}")
+target_compile_options(property_stateful_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(property_stateful_test PRIVATE GTest::gtest_main dish_screen)
+
 # Which locks each thread role takes and what it allocates on the hot path, held to lists that only shrink.
 add_executable(lock_laws_test lock_laws_test.cpp counted_heap.cpp)
 target_compile_options(lock_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -537,7 +560,7 @@ target_link_libraries(lock_laws_test PRIVATE GTest::gtest_main fake_satellite di
 # fuzz, and cross-compiled qemu builds whose runtimes issue syscalls or cannot use seccomp notif.
 set(DISH_HAS_SYSCALL_LAWS FALSE)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
-   DISH_SANITIZERS STREQUAL "off" AND NOT DISH_FUZZ)
+   DISH_SANITIZERS STREQUAL "off" AND NOT DISH_FUZZ AND NOT DISH_COVERAGE)
     set(DISH_HAS_SYSCALL_LAWS TRUE)
     add_executable(syscall_laws_test syscall_laws_test.cpp)
     target_compile_options(syscall_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -604,6 +627,7 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     usb_parser_io_test
     byte_boundaries_test
     fuzz_corpus_test
+    property_stateful_test
     lock_laws_test
     dish_screen
     dish_screen_lockstats
@@ -611,6 +635,7 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
 )
 foreach(t ${DISH_ALL_FIRST_PARTY_TARGETS})
     dish_apply_sanitizers(${t})
+    dish_apply_coverage(${t})
 endforeach()
 foreach(bench bench_send_path bench_send_path_lockstats)
     if(TARGET ${bench})
@@ -664,6 +689,7 @@ gtest_discover_tests(audio_codec_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_connection_ids_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(byte_boundaries_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(fuzz_corpus_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(property_stateful_test DISCOVERY_MODE PRE_TEST)
 set(SERIAL_SCREEN_TESTS media_loopback_test screen_viewer_test viewer_laws_test
     moonlight_viewer_laws_test)
 foreach(unit_test ${SCREEN_UNIT_TESTS})

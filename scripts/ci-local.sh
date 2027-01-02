@@ -114,6 +114,12 @@ EXPECTED_VERSION_CODE="$code" python3 scripts/check_play_metadata.py
 step "Release script tests"
 python3 -m unittest discover -s scripts -p '*_test.py' -t scripts
 
+step "Coverage, test-map, and mutation script tests"
+python3 -I -m unittest discover -s scripts -p 'test_*.py' -t scripts
+
+step "Test map (docs/TEST_MAP.md) is current"
+python3 -I scripts/generate_test_map.py --check
+
 step "The media lane's vectors are what the reference writes"
 python3 tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors
 
@@ -154,8 +160,11 @@ ensure_gitleaks
 step "Android lint"
 "${GRADLE[@]}" lintGithubDebug lintPlayDebug lintAmazonDebug
 
-step "JVM unit tests"
-"${GRADLE[@]}" testGithubDebugUnitTest testPlayDebugUnitTest testAmazonDebugUnitTest
+step "JVM unit tests and Kotlin coverage gate"
+"${GRADLE[@]}" jacocoGithubDebugXmlReport testPlayDebugUnitTest testAmazonDebugUnitTest
+python3 -I scripts/check_coverage.py \
+  --jacoco app/build/reports/jacoco/githubDebug/report.xml \
+  --ratchet scripts/coverage-ratchet.json
 
 step "Compose compiler stability & skippability metrics"
 "${GRADLE[@]}" :app:verifyComposeMetrics -Pdish.composeMetrics=true -Pkotlin.incremental=false

@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "title": "Native C++ Coverage + MC/DC Gate (`dish-android`, Clang 18 `llvm-cov`)",
+  "hysteresis_pct": 0.25,
+  "min_diff_lines_for_gate": 10,
+  "min_diff_branches_for_gate": 6,
+  "auto_ratchet_nudge_delta_pct": 1.0,
+  "max_coverage_exclusions": 0,
+  "source_prefixes": [
+    "app/src/main/cpp/"
+  ],
+  "scan_roots": [
+    "app/src/main/cpp"
+  ],
+  "exclude_patterns": [],
+  "path_guards": {
+    "app/src/main/cpp/": [
+      "line",
+      "region",
+      "function",
+      "branch",
+      "mcdc"
+    ],
+    "app/src/main/cpp/moonlight_": [
+      "line",
+      "branch",
+      "mcdc"
+    ],
+    "app/src/main/cpp/usb_parser": [
+      "line",
+      "branch",
+      "mcdc"
+    ]
+  },
+  "tiers": {
+    "tier0_pure_core": {
+      "include": [
+        "^app/src/main/cpp/(?:aaudio_sizing|audio_jitter|audio_resampler|bits|bridge_connection_ids|codec_keys|codec_output|decoder_load|direct_feedback_router|media_path|message_tally|moonlight_cipher_table|mpmc_ring|picture_config_mailbox|playback_buffer|replay_window|screen_wire|secret|send_counter|sound_callbacks|spsc_ring|stream_clock|tracked_mutex|turn_queue|usb_device_table|viewer_table|window_mailbox|wire_encoders|worker_wake)\\.h$",
+        "^app/src/main/cpp/(?:audio_codec|cursor_mailbox|frame_store|gamepad_input|gf256|hotpath_latency|lane_receiver|media_crypto|moonlight_audio_reassembler|moonlight_crypto|moonlight_video_reassembler|shard_rebuild|sound_decoder|usb_hid_descriptor|usb_parsers|usb_parsers_internal|usb_parser_[a-z]+|viewer_identity)\\.(?:cpp|h)$"
+      ],
+      "exclude": [],
+      "floors": {
+        "line": 95.0,
+        "region": 94.5,
+        "function": 96.5,
+        "branch": 88.5,
+        "mcdc": 68.5
+      },
+      "north_star": {
+        "line": 96.0,
+        "region": 95.5,
+        "function": 97.5,
+        "branch": 91.0,
+        "mcdc": 80.0
+      },
+      "diff_floors": {
+        "line": 90.0,
+        "branch": 85.0
+      }
+    },
+    "tier1_domain_engine": {
+      "include": [
+        "^app/src/main/cpp/"
+      ],
+      "exclude": [],
+      "floors": {
+        "line": 90.5,
+        "region": 87.5,
+        "function": 92.5,
+        "branch": 74.5,
+        "mcdc": 49.0
+      },
+      "north_star": {
+        "line": 95.0,
+        "region": 93.0,
+        "function": 96.0,
+        "branch": 85.0,
+        "mcdc": 65.0
+      },
+      "diff_floors": {
+        "line": 85.0,
+        "branch": 75.0
+      }
+    }
+  }
+}

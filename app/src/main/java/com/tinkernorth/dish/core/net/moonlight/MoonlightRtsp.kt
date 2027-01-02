@@ -60,7 +60,7 @@ internal data class Response(
         val start = transport.indexOf(marker, ignoreCase = true)
         if (start < 0) return null
         val digits = transport.substring(start + marker.length).takeWhile { it.isDigit() }
-        return digits.toIntOrNull()
+        return digits.toIntOrNull()?.takeIf { it in MIN_RTSP_PORT..MAX_RTSP_PORT }
     }
 
     /**
@@ -205,3 +205,5 @@ internal const val CONTENT_LENGTH = "content-length"
 private const val CSEQ = "cseq"
 private const val TRANSPORT = "transport"
 private const val CLIENT_VERSION = "14"
+private const val MIN_RTSP_PORT = 1
+private const val MAX_RTSP_PORT = 65535

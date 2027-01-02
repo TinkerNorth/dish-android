@@ -201,7 +201,7 @@ internal class MoonlightHttp11Client(
             "\r\n"
     }
 
-    private fun readReply(input: InputStream): MoonlightHttpGateway.Reply {
+    internal fun readReply(input: InputStream): MoonlightHttpGateway.Reply {
         val lines = readHead(input)
         if (lines == null) {
             Log.w(TAG, "host closed before finishing a response head")

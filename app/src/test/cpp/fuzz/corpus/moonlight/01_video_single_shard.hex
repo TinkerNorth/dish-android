@@ -1,0 +1,6 @@
+# Valid Moonlight RTP video packet (V=2, X=1, PT=96, seq=1, frame=1, SOF|EOF|PIC, 1 data shard)
+# Selector 0x00 (video RTP stream) + 2B length 0x0030 (48 bytes) + 48B packet
+00 00 30
+90 60 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+00 01 00 00 01 00 00 00 07 00 10 00 00 00 40 00
+01 00 00 02 00 00 00 00 00 00 00 01 65 AA BB CC

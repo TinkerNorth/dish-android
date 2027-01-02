@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "title": "Kotlin JVM Coverage Gate (`dish-android`)",
+  "hysteresis_pct": 0.25,
+  "min_diff_lines_for_gate": 10,
+  "min_diff_branches_for_gate": 6,
+  "auto_ratchet_nudge_delta_pct": 1.0,
+  "max_coverage_exclusions": 0,
+  "source_prefixes": [
+    "app/src/"
+  ],
+  "source_roots": [
+    "app/src/main/java",
+    "app/src/github/java",
+    "app/src/donate/java",
+    "app/src/play/java",
+    "app/src/amazon/java",
+    "app/src/storeUpdates/java"
+  ],
+  "scan_roots": [
+    "app/src/main/java",
+    "app/src/github/java",
+    "app/src/donate/java",
+    "app/src/play/java",
+    "app/src/amazon/java",
+    "app/src/storeUpdates/java"
+  ],
+  "exclude_patterns": [
+    "^app/src/main/java/com/tinkernorth/dish/bench/",
+    "^app/src/main/java/com/tinkernorth/dish/di/",
+    "^app/src/benchFixtures/",
+    "^app/src/test"
+  ],
+  "path_guards": {
+    "app/src/main/java/com/tinkernorth/dish/core/": [
+      "line",
+      "branch",
+      "instruction",
+      "function"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/composer/": [
+      "line",
+      "branch",
+      "function"
+    ],
+    "app/src/main/java/com/tinkernorth/dish/hotpath/": [
+      "line",
+      "branch",
+      "function"
+    ]
+  },
+  "tiers": {
+    "tier0_pure_core": {
+      "include": [
+        "^app/src/main/java/com/tinkernorth/dish/core/",
+        "^app/src/main/java/com/tinkernorth/dish/architecture/",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/"
+      ],
+      "exclude": [
+        "^app/src/main/java/com/tinkernorth/dish/core/jni/",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/audio/SpeakerAudioBridge\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/input/BluetoothGamepadBridge\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/input/FeedbackBridge\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/input/MicMuteBridge\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/input/MoonlightGamepadBridge\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/input/RumbleBridge\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/input/SteamBleBridge\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/overlay/GamepadActivityHost\\.kt$",
+        "^app/src/main/java/com/tinkernorth/dish/hotpath/overlay/PadTouchpadCapture\\.kt$"
+      ],
+      "floors": {
+        "line": 94.0,
+        "branch": 78.5,
+        "instruction": 89.0,
+        "function": 87.0
+      },
+      "north_star": {
+        "line": 95.0,
+        "branch": 90.0,
+        "instruction": 95.0,
+        "function": 95.0
+      },
+      "diff_floors": {
+        "line": 90.0,
+        "branch": 85.0
+      }
+    },
+    "tier1_domain_engine": {
+      "include": [
+        "^app/src/main/java/com/tinkernorth/dish/composer/",
+        "^app/src/main/java/com/tinkernorth/dish/repository/",
+        "^app/src/main/java/com/tinkernorth/dish/runtime/"
+      ],
+      "exclude": [],
+      "floors": {
+        "line": 84.0,
+        "branch": 76.5,
+        "function": 82.5
+      },
+      "north_star": {
+        "line": 90.0,
+        "branch": 80.0,
+        "function": 90.0
+      },
+      "diff_floors": {
+        "line": 80.0,
+        "branch": 75.0
+      }
+    },
+    "tier2_ui_logic": {
+      "include": [
+        "^app/src/main/java/com/tinkernorth/dish/ui/.*(?:ViewModel|Reducer|Reducers|Mapper|Mappers|Parser|Projection|Formatter|Policy|DeepLink|Resolver|Model|Models|State|States|Helper|Logic)\\.kt$"
+      ],
+      "exclude": [],
+      "floors": {
+        "line": 80.0,
+        "branch": 60.0
+      },
+      "north_star": {
+        "line": 80.0,
+        "branch": 70.0
+      },
+      "diff_floors": {
+        "line": 75.0,
+        "branch": 68.0
+      }
+    },
+    "tier3_platform_glue": {
+      "include": [
+        "^app/src/"
+      ],
+      "exclude": [],
+      "floors": {
+        "line": 35.5
+      },
+      "north_star": {
+        "line": 45.0
+      },
+      "diff_floors": {}
+    }
+  }
+}

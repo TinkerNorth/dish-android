@@ -302,7 +302,7 @@ class BluetoothHostPairingMachine(
         connId: String,
         error: BtPairingError,
     ): BtPairingTransition {
-        if (state.activeConnId != connId) return BtPairingTransition(state)
+        if (!state.open || state.activeConnId != connId) return BtPairingTransition(state)
         val cleanup = cleanupEffects(state, stopScanner = false)
         val resumed = resumeScannerIfReady(clearActiveTracking(state))
         val next =
@@ -320,6 +320,7 @@ class BluetoothHostPairingMachine(
         state: BtPairingState,
         tempId: String,
     ): BtPairingTransition {
+        if (!state.open) return BtPairingTransition(state)
         val cleanup = if (state.activeConnId == tempId) cleanupEffects(state, stopScanner = false) else emptyList()
         val base = if (state.activeConnId == tempId) clearActiveTracking(state) else state
         val next = base.copy(discoverableUntilElapsedMs = null, discoverabilityExpired = true)

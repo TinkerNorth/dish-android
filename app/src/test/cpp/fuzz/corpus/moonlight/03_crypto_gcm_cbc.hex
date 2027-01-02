@@ -1,0 +1,7 @@
+# Encrypted Moonlight audio + AES-128-GCM / CBC crypto exercise
+# Selector 0x02 (crypto + encrypted audio)
+02
+2B 7E 15 16 28 AE D2 A6 AB F7 15 88 09 CF 4F 3C
+CA FE BA BE FA CE DB AD DE CA F8 88
+D9 31 32 25 F8 84 06 E5 A5 59 09 C5 AF F5 26 9A
+86 A7 A9 53 15 34 F7 DA 2E 4C 30 3D 8A 31 8A 72
