@@ -52,20 +52,20 @@ class MoonlightDirectSendStrictModeTest {
         val peer = AndroidLoopbackEnetPeer(key)
         val transport = UdpControlTransport("127.0.0.1", peer.port)
         val session = MoonlightControlSession(key, 0x1234, transport, System::currentTimeMillis)
-        val pumpRunning = AtomicBoolean(true)
-        var pumpThread: Thread? = null
         try {
             assertTrue("Android must use native POSIX control socket", transport.isUsingNativeSocket)
             assertTrue("ENet loopback handshake failed", session.connect(handshakeTimeoutMs = 2_000))
+            // Enable async pump mode WITHOUT starting a background pump thread yet, so every hot
+            // send below is deterministically uncontended and MUST execute socket I/O directly on
+            // the Android Main (UI) Thread under StrictMode penaltyDeathOnNetwork().
             session.enableAsyncPump()
-            pumpThread = Thread(AndroidPumpRunner(session, pumpRunning), "strictmode-moonlight-pump").also { it.start() }
 
             val failure = AtomicReference<Throwable?>(null)
             val mainRunner = MainThreadStrictModeSendRunner(session, failure)
             InstrumentationRegistry.getInstrumentation().runOnMainSync(mainRunner)
 
             assertNull("UI-thread direct send threw under StrictMode penaltyDeathOnNetwork", failure.get())
-            assertTrue("expected direct flushes on main thread, saw ${session.directFlushCount}", session.directFlushCount >= 6L)
+            assertEquals("every UI-thread send must flush directly on main thread", 6L, session.directFlushCount)
             assertEquals("uncontended UI-thread sends must not wake pump", 0L, session.overflowWakeupCount)
 
             val deadline = System.currentTimeMillis() + 2_000L
@@ -76,10 +76,10 @@ class MoonlightDirectSendStrictModeTest {
             assertTrue("expected >= 6 control packets at loopback peer, saw $received", received >= 6)
             assertEquals("sequence errors at loopback peer", 0, peer.seqErrors.get())
             assertEquals("decrypt errors at loopback peer", 0, peer.decryptErrors.get())
+
+            // Drain peer ACKs via pump() to confirm native receiveInto() works end-to-end too.
+            session.pump()
         } finally {
-            pumpRunning.set(false)
-            session.requestStop()
-            pumpThread?.join(2_000)
             session.stop()
             peer.close()
         }
@@ -130,17 +130,6 @@ private class MainThreadStrictModeSendRunner(
             failure.set(t)
         } finally {
             StrictMode.setThreadPolicy(previous)
-        }
-    }
-}
-
-private class AndroidPumpRunner(
-    private val session: MoonlightControlSession,
-    private val running: AtomicBoolean,
-) : Runnable {
-    override fun run() {
-        while (running.get() && session.state == MoonlightControlSession.State.CONNECTED) {
-            session.pump()
         }
     }
 }
