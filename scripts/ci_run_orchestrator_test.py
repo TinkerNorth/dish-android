@@ -526,6 +526,99 @@ class DeviceLaneExecutionGuardWorkflowTest(unittest.TestCase):
         self.assertIn("instrumented-tv", gate)
         self.assertIn("--require-suite github-api36-tv", gate)
 
+    def test_main_rejects_empty_filter_or_required_class_arguments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            common = [
+                "--app-apk",
+                "a.apk",
+                "--test-apk",
+                "t.apk",
+                "--util-dir",
+                "u",
+                "--results-dir",
+                tmp,
+                "--suite-name",
+                "tv",
+            ]
+            self.assertEqual(2, orch.main([*common, "--class", ""]))
+            self.assertEqual(2, orch.main([*common, "--class", "   "]))
+            self.assertEqual(2, orch.main([*common, "--require-passed-class", ""]))
+            self.assertEqual(2, orch.main([*common, "--require-passed-class", " , "]))
+            self.assertEqual(2, orch.main([*common, "--not-package", ""]))
+
+    def test_install_apks_uses_bounded_timeout_and_captures_evidence_on_install_timeout(self):
+        class FakeLogcat:
+            def __init__(self, max_bytes):
+                self.max_bytes = max_bytes
+
+            def start(self):
+                pass
+
+            def stop(self):
+                return b"01-01 00:00:00.000  1  1 W PackageManager: stalled\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            util_dir = Path(tmp) / "util"
+            util_dir.mkdir()
+            (util_dir / "orchestrator-1.6.1.apk").write_bytes(b"apk")
+            (util_dir / "test-services-1.6.0.apk").write_bytes(b"apk")
+            seen = []
+
+            def fake_run_adb(args, capture=False, timeout=orch.DEFAULT_ADB_TIMEOUT_S):
+                seen.append((args, timeout))
+                if capture:
+                    return subprocess.CompletedProcess(["adb", *args], 0, stdout="36\n", stderr="")
+                if any("orchestrator" in a for a in args):
+                    raise subprocess.TimeoutExpired(["adb", *args], timeout)
+                return subprocess.CompletedProcess(["adb", *args], 0, stdout="Success\n", stderr="")
+
+            results = Path(tmp) / "results"
+            common = [
+                "--app-apk",
+                "app.apk",
+                "--test-apk",
+                "test.apk",
+                "--util-dir",
+                str(util_dir),
+                "--results-dir",
+                str(results),
+                "--suite-name",
+                "tv-timeout",
+            ]
+            with (
+                mock.patch.object(orch, "run_adb", side_effect=fake_run_adb),
+                mock.patch.object(orch, "LogcatRecorder", FakeLogcat),
+                mock.patch.object(orch, "capture_crash_log", return_value=False),
+                mock.patch.object(orch, "capture_failure_screenshot", return_value=False),
+                mock.patch.object(orch, "collect_device_media", return_value=[]),
+            ):
+                rc = orch.main(common)
+
+            self.assertEqual(1, rc)
+            self.assertTrue((results / "tv-timeout.logcat.txt").is_file())
+            self.assertTrue((results / "TEST-tv-timeout.xml").is_file())
+            install_timeouts = [timeout for args, timeout in seen if args and args[0] == "install"]
+            self.assertEqual([orch.DEFAULT_ADB_INSTALL_TIMEOUT_S] * 3, install_timeouts)
+
+    def test_android_emulator_runner_scripts_never_assign_line_local_shell_variables(self):
+        # reactivecircus/android-emulator-runner runs every line of `script:` in a fresh /usr/bin/sh -c,
+        # so assigning VAR=... on one line leaves $VAR empty on subsequent lines.
+        offenders = []
+        for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = wf.read_text(encoding="utf-8")
+            for job_name, job_body in rt.jobs(text):
+                for step in rt.live_steps(job_body):
+                    if "reactivecircus/android-emulator-runner@" not in step:
+                        continue
+                    match = re.search(r"(?m)^(\s+)script:\s*\|\s*\n((?:\1[ \t]+.*\n?)*)", step)
+                    if not match:
+                        continue
+                    for line in match.group(2).splitlines():
+                        stripped = line.strip()
+                        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", stripped):
+                            offenders.append(f"{wf.name}:{job_name}: {stripped}")
+        self.assertEqual([], offenders)
+
     def test_screenshot_capture_script_rejects_zero_executed_tests(self):
         capture = (ROOT / "scripts/ci_capture_screenshots.sh").read_text(encoding="utf-8")
         self.assertIn('grep -qE "OK \\([1-9][0-9]* tests?\\)"', capture)

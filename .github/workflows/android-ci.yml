@@ -497,27 +497,15 @@ jobs:
           name: android-test-apks
           path: app/build/outputs
 
-      - name: Resolve emulator environment
+      - name: Resolve Android SDK path
         id: emu-env
-        run: |
-          echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
-          cpu_vendor="$(awk -F: '/vendor_id/{gsub(/ /,"",$2); print $2; exit}' /proc/cpuinfo || echo unknown)"
-          echo "cpu_vendor=${cpu_vendor}" >> "$GITHUB_OUTPUT"
+        run: echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Android TV API 36 system image
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.emu-env.outputs.android_home }}/system-images/android-36/android-tv/x86_64
           key: android-sysimg-36-android-tv-x86_64-v1
-
-      - name: Cache Android TV API 36 AVD snapshot
-        id: avd-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-36-android-tv-x86_64-tv_1080p-2c-3g-${{ steps.emu-env.outputs.cpu_vendor }}-v1
 
       - name: Enable KVM
         run: |
@@ -526,37 +514,23 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Create Android TV API 36 AVD snapshot on cache miss
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 36
-          target: android-tv
-          arch: x86_64
-          profile: tv_1080p
-          avd-name: dish-api36-tv
-          cores: 2
-          ram-size: 3072M
-          force-avd-creation: false
-          disable-animations: true
-          emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: bash scripts/ci_system_dialogs.sh
-
       - name: Run Android TV instrumented tests
+        # Cold boot (-no-snapshot) with the cached system image takes ~33s and avoids QuickBoot
+        # snapshot PackageManager hangs on Android TV API 36. Pass TV_CLASSES via step env because
+        # android-emulator-runner executes each line of `script:` in a separate /usr/bin/sh -c.
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          TV_CLASSES: com.tinkernorth.dish.integration.TvCriticalFlowE2eTest,com.tinkernorth.dish.integration.TvPlayAndNavigationIntegrationTest,com.tinkernorth.dish.ui.screens.TvDrawerAndPlayBackComposeTest,com.tinkernorth.dish.ui.screens.TvMultiStreamDrawersComposeTest,com.tinkernorth.dish.ui.main.PlayAudioDarkCinemaAndTvTest
         with:
           api-level: 36
           target: android-tv
           arch: x86_64
           profile: tv_1080p
-          avd-name: dish-api36-tv
           cores: 2
           ram-size: 3072M
-          force-avd-creation: false
           disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
-            TV_CLASSES="com.tinkernorth.dish.integration.TvCriticalFlowE2eTest,com.tinkernorth.dish.integration.TvPlayAndNavigationIntegrationTest,com.tinkernorth.dish.ui.screens.TvDrawerAndPlayBackComposeTest,com.tinkernorth.dish.ui.screens.TvMultiStreamDrawersComposeTest,com.tinkernorth.dish.ui.main.PlayAudioDarkCinemaAndTvTest"
             bash scripts/ci_system_dialogs.sh || { bash scripts/ci_run_orchestrator.sh --collect-evidence-only --results-dir app/build/outputs/androidTest-results --suite-name github-api36-tv-preflight; exit 1; }
             bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name github-api36-tv --class "$TV_CLASSES" --fail-on-skipped --require-passed-class "$TV_CLASSES"
 

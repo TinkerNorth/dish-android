@@ -27,6 +27,7 @@ import glob
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import threading
@@ -53,6 +54,8 @@ DEFAULT_LOGCAT_MAX_BYTES = 16 * 1024 * 1024
 DEFAULT_CRASH_LOG_MAX_BYTES = 2 * 1024 * 1024
 DEFAULT_SCREENSHOT_MAX_BYTES = 8 * 1024 * 1024
 DEFAULT_MEDIA_MAX_BYTES = 32 * 1024 * 1024
+DEFAULT_ADB_TIMEOUT_S = 30
+DEFAULT_ADB_INSTALL_TIMEOUT_S = 180
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MEDIA_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm")
 DEVICE_MEDIA_DIRS = ("/sdcard/Pictures", "/sdcard/Movies")
@@ -296,9 +299,13 @@ def write_junit_xml(summary: InstrumentationSummary, suite_name: str, output_pat
     tree.write(output_path, encoding="utf-8", xml_declaration=True)
 
 
-def run_adb(args: list[str], capture: bool = False) -> subprocess.CompletedProcess:
+def run_adb(
+    args: list[str],
+    capture: bool = False,
+    timeout: int | float = DEFAULT_ADB_TIMEOUT_S,
+) -> subprocess.CompletedProcess:
     cmd = ["adb", *args]
-    return subprocess.run(cmd, check=True, capture_output=capture, text=True)
+    return subprocess.run(cmd, check=True, capture_output=capture, text=True, timeout=timeout)
 
 
 def device_sdk_level() -> int:
@@ -306,13 +313,21 @@ def device_sdk_level() -> int:
     return int(out)
 
 
-def install_apks(app_apk: str, test_apk: str, util_dir: str, skip_app_install: bool):
+def install_apks(
+    app_apk: str,
+    test_apk: str,
+    util_dir: str,
+    skip_app_install: bool,
+    install_timeout: int | float = DEFAULT_ADB_INSTALL_TIMEOUT_S,
+):
     sdk = device_sdk_level()
     print(f"Target emulator SDK: API {sdk}", flush=True)
     if not skip_app_install:
         # Deliberately omit `-g` so permission-offer tests start without pre-granted runtime permissions.
-        run_adb(["install", "-r", "-t", app_apk])
-    run_adb(["install", "-r", "-t", test_apk])
+        print(f"Installing {os.path.basename(app_apk)}...", flush=True)
+        run_adb(["install", "-r", "-t", app_apk], timeout=install_timeout)
+    print(f"Installing {os.path.basename(test_apk)}...", flush=True)
+    run_adb(["install", "-r", "-t", test_apk], timeout=install_timeout)
 
     util_apks = sorted(glob.glob(os.path.join(util_dir, "*.apk")))
     has_orchestrator = any("orchestrator" in os.path.basename(p) for p in util_apks)
@@ -324,7 +339,8 @@ def install_apks(app_apk: str, test_apk: str, util_dir: str, skip_app_install: b
     if sdk >= 30:
         install_flags.append("--force-queryable")
     for apk in util_apks:
-        run_adb([*install_flags, apk])
+        print(f"Installing {os.path.basename(apk)}...", flush=True)
+        run_adb([*install_flags, apk], timeout=install_timeout)
 
 
 def build_discovery_command(
@@ -856,9 +872,21 @@ def main(argv: list[str]) -> int:
             return 1
         return 0
 
-    if not opts.suite_name:
-        print("::error::--suite-name is required", file=sys.stderr)
+    if not opts.suite_name or not opts.suite_name.strip():
+        print("::error::--suite-name is required and must be non-empty", file=sys.stderr)
         return 2
+
+    for flag, value in (
+        ("--class", opts.test_class),
+        ("--not-package", opts.not_package),
+        ("--require-passed-class", opts.require_passed_class),
+    ):
+        if value is not None and not value.strip():
+            print(
+                f"::error::{flag} was passed with an empty value (check shell variable scoping/quoting)",
+                file=sys.stderr,
+            )
+            return 2
 
     results_dir.mkdir(parents=True, exist_ok=True)
     if opts.collect_evidence_only:
@@ -885,6 +913,9 @@ def main(argv: list[str]) -> int:
         if opts.require_passed_class
         else []
     )
+    if opts.require_passed_class is not None and not required_classes:
+        print("::error::--require-passed-class must list at least one class name", file=sys.stderr)
+        return 2
     log_path = results_dir / f"{opts.suite_name}.log"
     xml_path = results_dir / f"TEST-{opts.suite_name}.xml"
     summary_json_path = results_dir / f"SUMMARY-{opts.suite_name}.json"
@@ -902,6 +933,13 @@ def main(argv: list[str]) -> int:
     expected_tests: set[tuple[str, str]] | None = None
     reasons: list[str] = []
     adb_rc = 0
+    active_proc: subprocess.Popen | None = None
+    prev_sigterm = None
+    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+        def _handle_sigterm(_signum, _frame):
+            raise RuntimeError("terminated by SIGTERM")
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
     try:
         install_apks(opts.app_apk, opts.test_apk, opts.util_dir, opts.skip_app_install)
         services_cp = resolve_services_classpath()
@@ -928,7 +966,7 @@ def main(argv: list[str]) -> int:
         )
 
         print(f"Running Orchestrator suite '{opts.suite_name}'...", flush=True)
-        proc = subprocess.Popen(
+        active_proc = subprocess.Popen(
             ["adb", "shell", remote_cmd],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -936,12 +974,13 @@ def main(argv: list[str]) -> int:
             encoding="utf-8",
             errors="replace",
         )
-        assert proc.stdout is not None
+        assert active_proc.stdout is not None
         with open(log_path, "w", encoding="utf-8") as log_file:
-            for line in proc.stdout:
+            for line in active_proc.stdout:
                 log_file.write(line)
                 parser.feed_line(line)
-        adb_rc = proc.wait()
+        adb_rc = active_proc.wait()
+        active_proc = None
 
         summary = parser.summary
         reasons = summary.failure_reasons(
@@ -953,9 +992,17 @@ def main(argv: list[str]) -> int:
         if adb_rc != 0:
             reasons.insert(0, f"adb shell exited with status {adb_rc}")
     except Exception as exc:
+        if active_proc is not None and active_proc.poll() is None:
+            active_proc.terminate()
+            try:
+                active_proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                active_proc.kill()
         parser.summary.instrumentation_failed.append(str(exc))
         reasons = [f"runner setup failed: {exc}"]
     finally:
+        if prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
         write_junit_xml(parser.summary, opts.suite_name, xml_path)
         write_suite_summary_json(
             output_path=summary_json_path,
