@@ -91,15 +91,19 @@ internal class MoonlightSessionLauncher(
         callbacks.publishSessionHosts()
         if (!verifyPairedForPlay(conn, host)) return false
         val rikey = randomBytes(RIKEY_LEN)
-        val rikeyId = randomMoonlightRiKeyId()
-        val rtsp = negotiatePlayRtsp(conn, host, request, rikey, rikeyId) ?: return false
-        attachMoonlightPlayMedia(conn, host, request, rtsp, rikey, rikeyId)
-        val session = connectPlayControl(conn, host, request.announce, rtsp, rikey) ?: return false
-        val resolvedName = request.appName.ifEmpty { runCatching { appTitleFor(host, request.appId) }.getOrNull().orEmpty() }
-        conn.markLive(session, request.appId, resolvedName)
-        callbacks.rememberLiveSession(host, request.appId, resolvedName)
-        callbacks.publishSessionHosts()
-        return true
+        return try {
+            val rikeyId = randomMoonlightRiKeyId()
+            val rtsp = negotiatePlayRtsp(conn, host, request, rikey, rikeyId) ?: return false
+            attachMoonlightPlayMedia(conn, host, request, rtsp, rikey, rikeyId)
+            val session = connectPlayControl(conn, host, request.announce, rtsp, rikey) ?: return false
+            val resolvedName = request.appName.ifEmpty { runCatching { appTitleFor(host, request.appId) }.getOrNull().orEmpty() }
+            conn.markLive(session, request.appId, resolvedName)
+            callbacks.rememberLiveSession(host, request.appId, resolvedName)
+            callbacks.publishSessionHosts()
+            true
+        } finally {
+            rikey.fill(0)
+        }
     }
 
     private suspend fun verifyPairedForPlay(
@@ -121,36 +125,40 @@ internal class MoonlightSessionLauncher(
         request: MoonlightPlayStreamRequest,
     ): Boolean {
         val rikey = randomBytes(RIKEY_LEN)
-        val rikeyId = randomMoonlightRiKeyId()
-        val announce = request.announce
-        val mode = "${announce.width}x${announce.height}x${announce.fps}"
-        val options = moonlightLaunchOptionsFor(host, request)
-        val reply =
-            gateway.getHttps(
-                resume(
-                    address = host.address,
-                    httpsPort = host.httpsPort,
-                    uniqueId = deviceId,
-                    rikeyHex = bytesToHex(rikey),
-                    rikeyId = rikeyId,
-                    mode = mode,
-                    options = options,
-                ),
-                host.id,
-            )
-        val status = parseStatus(reply.body)
-        val resumedPort = parseRtspPort(reply.body)?.takeIf { reply.ok && status?.ok != false }
-        val rtspPort =
-            resumedPort ?: openSession(conn, host, request.appId, bytesToHex(rikey), rikeyId, mode, options)
-                ?: return false
-        val rtsp = MoonlightRtspClient(host.address, rtspPort).handshake(announce) ?: return false
-        attachMoonlightPlayMedia(conn, host, request, rtsp, rikey, rikeyId)
-        val session = connectPlayControl(conn, host, announce, rtsp, rikey, cancelHostOnFailure = false) ?: return false
-        val resolvedName = request.appName.ifEmpty { conn.sessionAppName.orEmpty() }
-        conn.markLive(session, request.appId, resolvedName)
-        callbacks.rememberLiveSession(host, request.appId, resolvedName)
-        callbacks.publishSessionHosts()
-        return true
+        return try {
+            val rikeyId = randomMoonlightRiKeyId()
+            val announce = request.announce
+            val mode = "${announce.width}x${announce.height}x${announce.fps}"
+            val options = moonlightLaunchOptionsFor(host, request)
+            val reply =
+                gateway.getHttps(
+                    resume(
+                        address = host.address,
+                        httpsPort = host.httpsPort,
+                        uniqueId = deviceId,
+                        rikeyHex = bytesToHex(rikey),
+                        rikeyId = rikeyId,
+                        mode = mode,
+                        options = options,
+                    ),
+                    host.id,
+                )
+            val status = parseStatus(reply.body)
+            val resumedPort = parseRtspPort(reply.body)?.takeIf { reply.ok && status?.ok != false }
+            val rtspPort =
+                resumedPort ?: openSession(conn, host, request.appId, bytesToHex(rikey), rikeyId, mode, options)
+                    ?: return false
+            val rtsp = MoonlightRtspClient(host.address, rtspPort).handshake(announce) ?: return false
+            attachMoonlightPlayMedia(conn, host, request, rtsp, rikey, rikeyId)
+            val session = connectPlayControl(conn, host, announce, rtsp, rikey, cancelHostOnFailure = false) ?: return false
+            val resolvedName = request.appName.ifEmpty { conn.sessionAppName.orEmpty() }
+            conn.markLive(session, request.appId, resolvedName)
+            callbacks.rememberLiveSession(host, request.appId, resolvedName)
+            callbacks.publishSessionHosts()
+            true
+        } finally {
+            rikey.fill(0)
+        }
     }
 
     private suspend fun negotiatePlayRtsp(
@@ -221,47 +229,52 @@ internal class MoonlightSessionLauncher(
         appName: String,
     ) {
         val rikey = randomBytes(RIKEY_LEN)
-        val rikeyId = randomMoonlightRiKeyId()
-        val rtspPort = openSession(conn, host, appId, bytesToHex(rikey), rikeyId) ?: return
-        val rtsp = MoonlightRtspClient(host.address, rtspPort).handshake(LAUNCH_WIDTH, LAUNCH_HEIGHT, LAUNCH_FPS)
-        if (rtsp == null) {
-            Log.w(TAG, "RTSP setup failed on ${host.address}:$rtspPort")
-            giveUp(conn, host)
-            return
+        try {
+            val rikeyId = randomMoonlightRiKeyId()
+            val rtspPort = openSession(conn, host, appId, bytesToHex(rikey), rikeyId) ?: return
+            val rtsp = MoonlightRtspClient(host.address, rtspPort).handshake(LAUNCH_WIDTH, LAUNCH_HEIGHT, LAUNCH_FPS)
+            if (rtsp == null) {
+                Log.w(TAG, "RTSP setup failed on ${host.address}:$rtspPort")
+                giveUp(conn, host)
+                return
+            }
+            // Before the control channel, not after: the host counts its initial
+            // ping deadline from its own session start, so the media ports get
+            // their first datagram at the earliest moment we know their numbers.
+            runCatching { UdpMediaPinger(host.address, rtsp.videoPort, rtsp.audioPort, rtsp.pingPayload) }
+                .onSuccess(conn::startMediaPings)
+                .onFailure { Log.w(TAG, "no media ping sockets for ${host.address}: ${it.message}") }
+            val transport =
+                runCatching { UdpControlTransport(host.address, rtsp.controlPort) }
+                    .onFailure { Log.w(TAG, "no control socket to ${host.address}:${rtsp.controlPort}: ${it.message}") }
+                    .getOrNull()
+            if (transport == null) {
+                giveUp(conn, host)
+                return
+            }
+            val adapter = MoonlightControlEventAdapter(this, conn, host)
+            val session =
+                MoonlightControlSession(
+                    rikey = rikey,
+                    enetConnectData = rtsp.enetConnectData,
+                    transport = transport,
+                    clock = System::currentTimeMillis,
+                    onEvent = adapter::onEvent,
+                )
+            if (!session.connect()) {
+                Log.w(TAG, "control channel refused on ${host.address}:${rtsp.controlPort}")
+                bestEffort { session.stop() }
+                giveUp(conn, host)
+                return
+            }
+            val resolvedName = appName.ifEmpty { runCatching { appTitleFor(host, appId) }.getOrNull().orEmpty() }
+            Log.i(TAG, "live on ${host.address}, control ${rtsp.controlPort}, ${conn.padCount} pad(s)")
+            conn.markLive(session, appId, resolvedName)
+            callbacks.rememberLiveSession(host, appId, resolvedName)
+            callbacks.publishSessionHosts()
+        } finally {
+            rikey.fill(0)
         }
-        // Before the control channel, not after: the host counts its initial
-        // ping deadline from its own session start, so the media ports get
-        // their first datagram at the earliest moment we know their numbers.
-        runCatching { UdpMediaPinger(host.address, rtsp.videoPort, rtsp.audioPort, rtsp.pingPayload) }
-            .onSuccess(conn::startMediaPings)
-            .onFailure { Log.w(TAG, "no media ping sockets for ${host.address}: ${it.message}") }
-        val transport =
-            runCatching { UdpControlTransport(host.address, rtsp.controlPort) }
-                .onFailure { Log.w(TAG, "no control socket to ${host.address}:${rtsp.controlPort}: ${it.message}") }
-                .getOrNull()
-        if (transport == null) {
-            giveUp(conn, host)
-            return
-        }
-        val adapter = MoonlightControlEventAdapter(this, conn, host)
-        val session =
-            MoonlightControlSession(
-                rikey = rikey,
-                enetConnectData = rtsp.enetConnectData,
-                transport = transport,
-                clock = System::currentTimeMillis,
-                onEvent = adapter::onEvent,
-            )
-        if (!session.connect()) {
-            Log.w(TAG, "control channel refused on ${host.address}:${rtsp.controlPort}")
-            giveUp(conn, host)
-            return
-        }
-        val resolvedName = appName.ifEmpty { runCatching { appTitleFor(host, appId) }.getOrNull().orEmpty() }
-        Log.i(TAG, "live on ${host.address}, control ${rtsp.controlPort}, ${conn.padCount} pad(s)")
-        conn.markLive(session, appId, resolvedName)
-        callbacks.rememberLiveSession(host, appId, resolvedName)
-        callbacks.publishSessionHosts()
     }
 
     private fun appTitleFor(

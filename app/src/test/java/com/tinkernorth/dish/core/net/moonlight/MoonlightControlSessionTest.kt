@@ -435,9 +435,34 @@ class MoonlightControlSessionTest {
         assertEquals(listOf(1, 2, 3, 4), sent.map { controlSeqOf(it) })
     }
 
+    private fun reliablePayloadsIn(sent: List<ByteArray>): List<ByteArray> {
+        val payloads = mutableListOf<ByteArray>()
+        for (datagram in sent) {
+            val buf = ByteBuffer.wrap(datagram).order(ByteOrder.BIG_ENDIAN)
+            if (buf.remaining() < EnetProtocol.FULL_HEADER_LEN) continue
+            buf.short // peerField
+            buf.short // sentTime
+            while (buf.remaining() >= EnetProtocol.COMMAND_HEADER_LEN) {
+                val cmd = buf.get().toInt() and EnetProtocol.COMMAND_MASK
+                buf.get() // channelId
+                buf.short // reliableSeq
+                if (cmd != EnetProtocol.COMMAND_SEND_RELIABLE || buf.remaining() < 2) break
+                val len = buf.short.toInt() and EnetProtocol.U16_MASK
+                if (buf.remaining() < len) break
+                val sealed = ByteArray(len)
+                buf.get(sealed)
+                payloads += sealed
+            }
+        }
+        return payloads
+    }
+
+    private fun controlSeqOfSealed(sealed: ByteArray): Int =
+        ByteBuffer.wrap(sealed, CONTROL_HEADER_LEN, Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).int
+
     // Wolf skips a CONTROLLER_ARRIVAL for a number it still holds, and drops a pad on the
     // CONTROLLER_MULTI that names its number with its bit cleared, so a replug is that unplug
-    // and then the arrival, in this order on the one reliable channel.
+    // and then the arrival, in this order on the one reliable channel (coalesced in one datagram).
     @Test
     fun `a replug sends the pad's unplug and then its arrival as the new type`() {
         val transport = FakeTransport()
@@ -448,8 +473,10 @@ class MoonlightControlSessionTest {
                 controllerMulti(REPLUG_NUMBER, OTHER_PADS_MASK, 0, 0, 0, 0, 0, 0, 0),
                 controllerArrival(REPLUG_NUMBER, PLAYSTATION, REPLUG_CAPS, REPLUG_BUTTONS),
             )
-        assertEquals(expected.map(::bytesToHex), transport.sent.map { bytesToHex(plaintextOf(it)) })
-        assertEquals(listOf(0, 1), transport.sent.map { controlSeqOf(it) })
+        assertEquals("replug pair should coalesce into one UDP datagram", 1, transport.sent.size)
+        val sealedCommands = reliablePayloadsIn(transport.sent)
+        assertEquals(expected.map(::bytesToHex), sealedCommands.map { bytesToHex(MoonlightHotSealer(key).open(it)!!) })
+        assertEquals(listOf(0, 1), sealedCommands.map(::controlSeqOfSealed))
     }
 
     @Test
@@ -664,7 +691,7 @@ class MoonlightControlSessionTest {
     }
 
     @Test
-    fun `async pump mode enqueues hot input lock-free, wakes transport, and drains via single-owner pump`() {
+    fun `async pump mode sends hot input directly with zero wakeups while deferring cold sends to pump`() {
         val transport = WakeupTrackingTransport()
         transport.inbound.addLast(verifyConnectDatagram())
         val session = MoonlightControlSession(key, 0x1234, transport, { clock }, enetRandom = { CONNECT_ID })
@@ -672,18 +699,37 @@ class MoonlightControlSessionTest {
         transport.sent.clear()
 
         session.enableAsyncPump()
+        val wakeupsAfterEnable = transport.wakeups
+
+        // Hot input calls send directly on the calling thread with ZERO transport wakeups.
         session.sendControllerState(0, 1, BTN_A, 0, 0, 0, 0, 0, 0)
         session.sendTouchEvent(TOUCH_EVENT_DOWN, 1, 0.5f, 0.5f, 1.0f)
         session.sendPenEvent(TOUCH_EVENT_MOVE, 1, 0, 0.25f, 0.75f, 0.5f)
-        // Input thread never calls transport.send directly in async pump mode.
-        assertTrue(transport.sent.isEmpty())
-        assertTrue(transport.wakeups >= 3)
-
-        session.pump()
         assertEquals(3, transport.sent.size)
+        assertEquals(wakeupsAfterEnable, transport.wakeups)
         assertEquals(listOf(0, 1, 2), transport.sent.map { controlSeqOf(it) })
         assertEquals(bytesToHex(touchEvent(TOUCH_EVENT_DOWN, 1, 0.5f, 0.5f, 1.0f)), bytesToHex(plaintextOf(transport.sent[1])))
         assertEquals(bytesToHex(penEvent(TOUCH_EVENT_MOVE, 1, 0, 0.25f, 0.75f, 0.5f)), bytesToHex(plaintextOf(transport.sent[2])))
+
+        // Cold / low-priority commands defer to the pump thread and wake the transport.
+        transport.sent.clear()
+        session.sendControllerBattery(0, BATTERY_CHARGING, 80)
+        session.sendIdrRequest()
+        assertTrue(transport.sent.isEmpty())
+        assertEquals(wakeupsAfterEnable + 2, transport.wakeups)
+
+        session.pump()
+        val deferredPayloads = reliablePayloadsIn(transport.sent)
+        assertEquals(2, deferredPayloads.size)
+        assertEquals(listOf(3, 4), deferredPayloads.map(::controlSeqOfSealed))
+        assertEquals(
+            bytesToHex(controllerBattery(0, BATTERY_CHARGING, 80)),
+            bytesToHex(MoonlightHotSealer(key).open(deferredPayloads[0])!!),
+        )
+        assertEquals(
+            bytesToHex(requestIdrFrame()),
+            bytesToHex(MoonlightHotSealer(key).open(deferredPayloads[1])!!),
+        )
     }
 
     @Test
