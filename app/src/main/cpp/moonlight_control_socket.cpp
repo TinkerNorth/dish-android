@@ -22,6 +22,8 @@ constexpr size_t kIpv4Bytes = 4U;
 constexpr size_t kIpv6Bytes = 16U;
 constexpr int64_t kNsPerSecond = 1'000'000'000LL;
 constexpr int64_t kNsPerMs = 1'000'000LL;
+constexpr uint32_t kPollIn = static_cast<uint32_t>(POLLIN);
+constexpr uint32_t kPollErr = static_cast<uint32_t>(POLLERR);
 
 int64_t monotonicNs() noexcept {
     timespec ts{};
@@ -109,9 +111,9 @@ bool bindLoopbackAndConnectV6(const int sockFd, const uint8_t* addrBytes, const 
 
 int pollSocketAndWake(const int sockFd, const int wakeFd, const int timeoutMs,
                       const std::atomic<uint64_t>& slotTag, const uint64_t expectedTag,
-                      short& sockRevents, short& wakeRevents) noexcept {
-    sockRevents = 0;
-    wakeRevents = 0;
+                      uint32_t& sockRevents, uint32_t& wakeRevents) noexcept {
+    sockRevents = 0U;
+    wakeRevents = 0U;
     const int64_t deadlineNs = monotonicNs() + static_cast<int64_t>(timeoutMs) * kNsPerMs;
     int remainingMs = timeoutMs;
     for (;;) {
@@ -129,8 +131,8 @@ int pollSocketAndWake(const int sockFd, const int wakeFd, const int timeoutMs,
             continue;
         }
         if (rc > 0) {
-            sockRevents = watched[0].revents;
-            wakeRevents = watched[1].revents;
+            sockRevents = static_cast<uint32_t>(static_cast<uint16_t>(watched[0].revents));
+            wakeRevents = static_cast<uint32_t>(static_cast<uint16_t>(watched[1].revents));
         }
         return rc;
     }
@@ -229,15 +231,15 @@ int MoonlightControlSocketTable::receive(const int32_t handle, uint8_t* dst, con
         const int wakeFd = wakeFds_[i];
         result = readNonBlocking(sockFd, dst, cap);
         if (result == 0 && timeoutMs > 0) {
-            short sockRevents = 0;
-            short wakeRevents = 0;
+            uint32_t sockRevents = 0U;
+            uint32_t wakeRevents = 0U;
             const int rc = pollSocketAndWake(sockFd, wakeFd, timeoutMs, tags_[i], expected,
                                              sockRevents, wakeRevents);
             if (rc > 0 && tags_[i].load(std::memory_order_seq_cst) == expected) {
-                if ((wakeRevents & POLLIN) != 0) drainWakeToken(wakeFd);
-                if ((sockRevents & (POLLIN | POLLERR)) != 0) {
+                if ((wakeRevents & kPollIn) != 0U) drainWakeToken(wakeFd);
+                if ((sockRevents & (kPollIn | kPollErr)) != 0U) {
                     result = readNonBlocking(sockFd, dst, cap);
-                    if (result == 0 && (sockRevents & POLLERR) != 0) clearSocketError(sockFd);
+                    if (result == 0 && (sockRevents & kPollErr) != 0U) clearSocketError(sockFd);
                 }
             }
         }
