@@ -67,6 +67,29 @@ object MoonlightNative {
 
     external fun destroyCipher(handle: Int)
 
+    external fun openControlSocket(
+        addrBytes: ByteArray,
+        scopeId: Int,
+        port: Int,
+    ): Int
+
+    external fun sendControlSocket(
+        handle: Int,
+        datagram: ByteArray,
+        length: Int,
+    ): Int
+
+    external fun receiveControlSocket(
+        handle: Int,
+        dst: ByteArray,
+        maxLen: Int,
+        timeoutMs: Int,
+    ): Int
+
+    external fun wakeControlSocket(handle: Int)
+
+    external fun closeControlSocket(handle: Int)
+
     external fun sealControlGcm(
         handle: Int,
         seq: Long,

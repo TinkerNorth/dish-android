@@ -389,7 +389,12 @@ The Kotlin → JNI → `sendto()` chain runs at gamepad polling rate
   flush one coalesced UDP datagram directly through
   `UdpControlTransport.kt` with zero cross-thread hop or wakeup on the
   uncontended path (capped at 8 weighted commands per turn, waking the
-  pump thread only on overflow or deferred cold commands). Inbound
+  pump thread only on overflow or deferred cold commands). On Android,
+  `UdpControlTransport.kt` routes control datagrams through
+  `MoonlightControlSocket.kt` (`moonlight_control_socket.cpp`), using
+  non-blocking POSIX `send(..., MSG_DONTWAIT)` and `poll()` + `eventfd`
+  so UI-thread inputs send directly without tripping `BlockGuard` /
+  `StrictMode`. Inbound
   `receiveInto`, AES-GCM `open`, and event callbacks run outside the
   turn, while ENet state updates, ticks, handshake, and teardown
   serialize under `alone` / `aloneExclusive`.

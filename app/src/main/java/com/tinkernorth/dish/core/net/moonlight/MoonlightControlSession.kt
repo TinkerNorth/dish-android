@@ -190,21 +190,9 @@ class MoonlightControlSession
                 cleanupFailedConnect()
                 return false
             }
-            var started = false
-            val sent =
-                runCatching {
-                    turnQueue.aloneExclusive {
-                        if (!stopRequested.get() && sealer.hasValidKey && state == State.IDLE) {
-                            state = State.CONNECTING
-                            val pkt = enet.connect()
-                            publishSnapshots()
-                            datagramSink.send(pkt, pkt.size)
-                            started = true
-                        }
-                    }
-                }.isSuccess
-            if (!sent || !started) {
-                cleanupFailedConnect()
+            val startResult = beginHandshake()
+            if (startResult != HANDSHAKE_STARTED) {
+                if (startResult == HANDSHAKE_FAILED) cleanupFailedConnect()
                 return false
             }
             val settled = runCatching { pumpUntilHandshakeSettles(clock.nowMs() + handshakeTimeoutMs) }.isSuccess
@@ -213,6 +201,25 @@ class MoonlightControlSession
                 return false
             }
             return finalizeHandshake()
+        }
+
+        private fun beginHandshake(): Int {
+            var outcome = HANDSHAKE_FAILED
+            val sent =
+                runCatching {
+                    turnQueue.aloneExclusive {
+                        if (state == State.CONNECTED || state == State.CONNECTING) {
+                            outcome = HANDSHAKE_ALREADY_ACTIVE
+                        } else if (!stopRequested.get() && sealer.hasValidKey && state == State.IDLE) {
+                            state = State.CONNECTING
+                            val pkt = enet.connect()
+                            publishSnapshots()
+                            datagramSink.send(pkt, pkt.size)
+                            outcome = HANDSHAKE_STARTED
+                        }
+                    }
+                }.isSuccess
+            return if (sent) outcome else HANDSHAKE_FAILED
         }
 
         private fun finalizeHandshake(): Boolean {
@@ -899,6 +906,9 @@ class MoonlightControlSession
                     (CONTROLLER_MULTI_LEN + 24) +
                     (CONTROLLER_ARRIVAL_LEN + 24)
             private const val DEFAULT_HANDSHAKE_TIMEOUT_MS = 5000
+            private const val HANDSHAKE_FAILED = 0
+            private const val HANDSHAKE_STARTED = 1
+            private const val HANDSHAKE_ALREADY_ACTIVE = 2
             private const val HANDSHAKE_POLL_MS = 100
             private const val RECEIVE_POLL_MS = 10
             private const val RECEIVE_BUDGET = 16

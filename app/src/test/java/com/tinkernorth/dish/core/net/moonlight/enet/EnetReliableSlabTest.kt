@@ -335,6 +335,65 @@ class EnetReliableSlabTest {
     }
 
     @Test
+    fun `N1 compound datagrams with ACK plus trailing reliable, ping, or disconnect never take ACK-only drop path`() {
+        val client = connectedClient()
+        val sink = RecordingDatagramSink()
+        val payload = ByteArray(24) { 0x55 }
+        now = 2_000L
+        assertTrue(client.queueReliable(payload, 0, payload.size, sink))
+        client.flushPending(sink)
+        assertTrue(client.hasPendingReliable(EnetClient.DATA_CHANNEL, 1))
+
+        // Compound 1: ACK(seq=1) + SEND_RELIABLE(host seq=1).
+        val hostPayload = byteArrayOf(0x11, 0x22, 0x33, 0x44)
+        val wRel =
+            EnetWriter(
+                EnetProtocol.FULL_HEADER_LEN +
+                    EnetProtocol.ACKNOWLEDGE_LEN +
+                    EnetProtocol.SEND_RELIABLE_HEADER_LEN +
+                    hostPayload.size,
+            )
+        wRel.u16(EnetProtocol.HEADER_FLAG_SENT_TIME or (SLAB_HOST_SESSION shl EnetProtocol.HEADER_SESSION_SHIFT))
+        wRel.u16(2_005)
+        commandHeader(wRel, EnetProtocol.COMMAND_ACKNOWLEDGE, EnetClient.DATA_CHANNEL, 1)
+        wRel.u16(1)
+        wRel.u16(2_000)
+        commandHeader(wRel, EnetProtocol.COMMAND_SEND_RELIABLE or EnetProtocol.FLAG_ACKNOWLEDGE, EnetClient.DATA_CHANNEL, 1)
+        wRel.u16(hostPayload.size)
+        wRel.bytes(hostPayload)
+
+        now = 2_010L
+        val acksForRel = client.onDatagram(wRel.toByteArray())
+        assertFalse("ACK inside compound datagram must still retire slab slot 1", client.hasPendingReliable(EnetClient.DATA_CHANNEL, 1))
+        assertEquals("trailing SEND_RELIABLE must be acknowledged", 1, acksForRel.size)
+        assertEquals("trailing SEND_RELIABLE payload must be delivered", 1, client.received.size)
+        assertTrue(client.received.removeFirst().contentEquals(hostPayload))
+
+        // Compound 2: ACK + PING (8B + 4B = 12B, not divisible by 8).
+        val wPing = EnetWriter(EnetProtocol.FULL_HEADER_LEN + EnetProtocol.ACKNOWLEDGE_LEN + EnetProtocol.PING_LEN)
+        wPing.u16(EnetProtocol.HEADER_FLAG_SENT_TIME or (SLAB_HOST_SESSION shl EnetProtocol.HEADER_SESSION_SHIFT))
+        wPing.u16(2_015)
+        commandHeader(wPing, EnetProtocol.COMMAND_ACKNOWLEDGE, EnetClient.DATA_CHANNEL, 1)
+        wPing.u16(1)
+        wPing.u16(2_000)
+        commandHeader(wPing, EnetProtocol.COMMAND_PING or EnetProtocol.FLAG_ACKNOWLEDGE, EnetProtocol.SYSTEM_CHANNEL, 2)
+        val acksForPing = client.onDatagram(wPing.toByteArray())
+        assertEquals("trailing PING must be acknowledged", 1, acksForPing.size)
+
+        // Compound 3: ACK + DISCONNECT (8B + 8B = 16B — divisible by 8, must still reject ACK-only fast path!).
+        val wDisc = EnetWriter(EnetProtocol.FULL_HEADER_LEN + EnetProtocol.ACKNOWLEDGE_LEN + EnetProtocol.DISCONNECT_LEN)
+        wDisc.u16(EnetProtocol.HEADER_FLAG_SENT_TIME or (SLAB_HOST_SESSION shl EnetProtocol.HEADER_SESSION_SHIFT))
+        wDisc.u16(2_020)
+        commandHeader(wDisc, EnetProtocol.COMMAND_ACKNOWLEDGE, EnetClient.DATA_CHANNEL, 1)
+        wDisc.u16(1)
+        wDisc.u16(2_000)
+        commandHeader(wDisc, EnetProtocol.COMMAND_DISCONNECT or EnetProtocol.FLAG_UNSEQUENCED, EnetProtocol.SYSTEM_CHANNEL, 0)
+        wDisc.u32(0)
+        assertTrue(client.onDatagram(wDisc.toByteArray()).isEmpty())
+        assertEquals("trailing DISCONNECT must disconnect client", EnetClient.State.DISCONNECTED, client.state)
+    }
+
+    @Test
     fun `zero-allocation law for slab queueReliable, flushPending, ACK-only onDatagram, and idle tickInto`() {
         val cycle = freshAppInstanceOf(ZeroAllocSlabCycle::class.java) as Runnable
         repeat(5) { cycle.run() }

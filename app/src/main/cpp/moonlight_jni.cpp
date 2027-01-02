@@ -19,6 +19,7 @@
 #include "media_jni_common.h"
 #include "media_path.h"
 #include "moonlight_cipher_table.h"
+#include "moonlight_control_socket.h"
 #include "moonlight_crypto.h"
 #include "moonlight_viewer.h"
 #include "udp_socket.h"
@@ -32,6 +33,11 @@ using namespace dish_screen;
 
 MoonlightCipherTable& ciphers() {
     static MoonlightCipherTable t;
+    return t;
+}
+
+MoonlightControlSocketTable& controlSockets() {
+    static MoonlightControlSocketTable t;
     return t;
 }
 
@@ -102,6 +108,76 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_create
 JNIEXPORT void JNICALL
 Java_com_tinkernorth_dish_core_jni_MoonlightNative_destroyCipher(JNIEnv*, jobject, jint handle) {
     guardedVoid([handle] { ciphers().destroy(handle); });
+}
+
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openControlSocket(
+    JNIEnv* env, jobject, jbyteArray addrBytes, jint scopeId, jint port) {
+    return guarded(jint{0}, [&]() -> jint {
+        if (addrBytes == nullptr || port < 1 || port > 65535) return 0;
+        const jsize addrLen = env->GetArrayLength(addrBytes);
+        if (addrLen != 4 && addrLen != 16) return 0;
+        std::array<uint8_t, 16> raw{};
+        env->GetByteArrayRegion(addrBytes, 0, addrLen, reinterpret_cast<jbyte*>(raw.data()));
+        if (env->ExceptionCheck() != JNI_FALSE) {
+            env->ExceptionClear();
+            return 0;
+        }
+        return static_cast<jint>(controlSockets().open(raw.data(), static_cast<size_t>(addrLen),
+                                                       static_cast<uint32_t>(scopeId),
+                                                       static_cast<uint16_t>(port)));
+    });
+}
+
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_sendControlSocket(
+    JNIEnv* env, jobject, jint handle, jbyteArray datagram, jint length) {
+    return guarded(jint{0}, [&]() -> jint {
+        if (handle <= 0 || datagram == nullptr || length <= 0 ||
+            length > static_cast<jint>(MoonlightControlSocketTable::kMaxDatagramBytes)) {
+            return 0;
+        }
+        if (env->GetArrayLength(datagram) < length) return 0;
+        std::array<uint8_t, MoonlightControlSocketTable::kMaxDatagramBytes> stackBuf{};
+        env->GetByteArrayRegion(datagram, 0, length, reinterpret_cast<jbyte*>(stackBuf.data()));
+        if (env->ExceptionCheck() != JNI_FALSE) {
+            env->ExceptionClear();
+            return 0;
+        }
+        return static_cast<jint>(
+            controlSockets().send(handle, stackBuf.data(), static_cast<size_t>(length)));
+    });
+}
+
+JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_receiveControlSocket(
+    JNIEnv* env, jobject, jint handle, jbyteArray dst, jint maxLen, jint timeoutMs) {
+    return guarded(jint{0}, [&]() -> jint {
+        if (handle <= 0 || dst == nullptr || maxLen <= 0) return 0;
+        const jsize dstLen = env->GetArrayLength(dst);
+        const jsize cap =
+            std::min<jsize>(std::min<jsize>(dstLen, maxLen),
+                            static_cast<jsize>(MoonlightControlSocketTable::kMaxDatagramBytes));
+        if (cap <= 0) return 0;
+        std::array<uint8_t, MoonlightControlSocketTable::kMaxDatagramBytes> stackBuf{};
+        const int n =
+            controlSockets().receive(handle, stackBuf.data(), static_cast<size_t>(cap), timeoutMs);
+        if (n <= 0) return 0;
+        env->SetByteArrayRegion(dst, 0, static_cast<jsize>(n),
+                                reinterpret_cast<const jbyte*>(stackBuf.data()));
+        if (env->ExceptionCheck() != JNI_FALSE) {
+            env->ExceptionClear();
+            return 0;
+        }
+        return static_cast<jint>(n);
+    });
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_wakeControlSocket(
+    JNIEnv*, jobject, jint handle) {
+    guardedVoid([handle] { controlSockets().wake(handle); });
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_closeControlSocket(
+    JNIEnv*, jobject, jint handle) {
+    guardedVoid([handle] { controlSockets().close(handle); });
 }
 
 JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_sealControlGcm(

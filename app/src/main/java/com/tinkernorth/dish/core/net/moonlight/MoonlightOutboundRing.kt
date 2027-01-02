@@ -105,6 +105,7 @@ internal class MoonlightOutboundRing : TurnRing<MoonlightOutboundRing.Slot> {
 
     override fun releaseNext(slot: Slot) {
         val pos = dequeuePos.get()
+        slot.payload?.fill(0)
         slot.payload = null
         slot.sessionEpoch = 0
         dequeuePos.set(pos + 1L)
@@ -122,12 +123,14 @@ internal class MoonlightOutboundRing : TurnRing<MoonlightOutboundRing.Slot> {
         }
     }
 
-    /** Zeroes all slot payloads/fields on teardown (called inside `alone` after producers are gated). */
+    /**
+     * Zeroes and drains every published slot on teardown (called inside `aloneExclusive` after
+     * admission is closed). Previously released slots are already scrubbed inside [releaseNext], so
+     * unclaimed or mid-claim producer slots are deliberately not scanned to avoid racing a producer
+     * stalled between [claimSlot] and [publishSlot].
+     */
     fun wipeAllSlots() {
         discardAll()
-        for (i in slots.indices) {
-            slots[i].clearSensitiveFields()
-        }
     }
 
     companion object {

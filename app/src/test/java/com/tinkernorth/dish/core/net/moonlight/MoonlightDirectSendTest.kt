@@ -396,12 +396,14 @@ internal class ConnectedIdlePumpZeroAllocWorkload : Runnable {
 
 internal class UdpTransportSliceZeroAllocWorkload : Runnable {
     private val sinkSocket = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
-    private val transport = UdpControlTransport("127.0.0.1", sinkSocket.localPort)
-    private val payload = ByteArray(64) { 0x33 }
+    private val transport = UdpControlTransport("127.0.0.1", sinkSocket.localPort, preferNative = false)
+    private val payloadA = ByteArray(64) { 0x33 }
+    private val payloadB = ByteArray(12) { 0x44 }
 
     override fun run() {
         repeat(50) {
-            transport.send(payload, payload.size)
+            transport.send(payloadA, payloadA.size)
+            transport.send(payloadB, payloadB.size)
         }
     }
 
@@ -839,15 +841,89 @@ class MoonlightDirectSendTest {
             peerSocket.close()
         }
 
-        // Zero-alloc steady-state slice send on UdpControlTransport.
+        // Zero-alloc steady-state slice send on UdpControlTransport across 2 alternating buffers (N2).
         val sliceWorkload = freshAppInstanceOf(UdpTransportSliceZeroAllocWorkload::class.java) as Runnable
         try {
             repeat(5) { sliceWorkload.run() }
             val allocated = fewestAllocatedBytesDuring(5, sliceWorkload::run)
-            assertEquals("UdpControlTransport slice send must allocate 0 bytes", 0L, allocated)
+            assertEquals("UdpControlTransport 2-buffer alternating send must allocate 0 bytes", 0L, allocated)
         } finally {
             sliceWorkload.javaClass.getMethod("close").invoke(sliceWorkload)
         }
+    }
+
+    @Test
+    fun `B2 UdpControlTransport suppresses PortUnreachableException on send and receiveInto`() {
+        val closedSocket = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+        val closedPort = closedSocket.localPort
+        closedSocket.close()
+
+        val transport = UdpControlTransport("127.0.0.1", closedPort, preferNative = false)
+        try {
+            val payload = ByteArray(32) { 0x5A }
+            val recvBuf = ByteArray(128)
+            repeat(6) {
+                transport.send(payload, payload.size)
+                assertEquals(0, transport.receiveInto(recvBuf, 10))
+            }
+        } finally {
+            transport.close()
+        }
+    }
+
+    @Test
+    fun `B2 UdpControlTransport concurrent close racing active receiveInto never throws ClosedSelectorException`() {
+        val peerSocket = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+        try {
+            val failures = AtomicInteger(0)
+            repeat(30) { iter ->
+                val transport = UdpControlTransport("127.0.0.1", peerSocket.localPort, preferNative = false)
+                val ready = CountDownLatch(1)
+                val receiver = Thread(ReceiveRaceRunner(transport, ready, failures), "udp-close-rx-$iter")
+                receiver.start()
+                assertTrue(ready.await(DS_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                Thread.yield()
+                transport.close()
+                receiver.join(DS_TIMEOUT_MS)
+                assertFalse("receiver hung on iteration $iter", receiver.isAlive)
+            }
+            assertEquals("concurrent close racing receiveInto must never throw", 0, failures.get())
+        } finally {
+            peerSocket.close()
+        }
+    }
+
+    @Test
+    fun `N4 duplicate connect on an already connected session returns false without closing it`() {
+        val transport = DirectTestTransport()
+        transport.inbound.add(dsVerifyConnect())
+        val session = MoonlightControlSession(key, 0x1234, transport, { 1_000L }, { DS_CONNECT_ID })
+        assertTrue(session.connect())
+        transport.sent.clear()
+
+        assertFalse("duplicate connect must return false", session.connect())
+        assertEquals("live session must remain CONNECTED", MoonlightControlSession.State.CONNECTED, session.state)
+        assertFalse("transport must remain open", transport.closed.get())
+
+        session.sendControllerState(0, 1, BTN_A, 0, 0, 0, 0, 0, 0)
+        assertEquals("live session must still send normally after duplicate connect", 1, transport.sent.size)
+        session.stop()
+    }
+}
+
+private class ReceiveRaceRunner(
+    private val transport: UdpControlTransport,
+    private val ready: CountDownLatch,
+    private val failures: AtomicInteger,
+) : Runnable {
+    override fun run() {
+        val buf = ByteArray(128)
+        ready.countDown()
+        val ok =
+            runCatching {
+                repeat(4) { transport.receiveInto(buf, 25) }
+            }.isSuccess
+        if (!ok) failures.incrementAndGet()
     }
 }
 

@@ -422,6 +422,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "${SATELLITE_CPP}/media_socket.cpp"
         "${SATELLITE_CPP}/media_receiver.cpp"
         "${SATELLITE_CPP}/screen_viewer.cpp"
+        "${SATELLITE_CPP}/moonlight_control_socket.cpp"
         "${SATELLITE_CPP}/moonlight_viewer.cpp")
 endif()
 add_library(dish_screen STATIC ${SCREEN_SOURCES})
@@ -443,7 +444,8 @@ set(SCREEN_UNIT_TESTS replay_window_test media_crypto_test screen_wire_test shar
     media_path_test waiting_decoder_test queue_output_test
     audio_resampler_test moonlight_media_test protocol7_wire_test)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND SCREEN_UNIT_TESTS media_loopback_test screen_viewer_test viewer_shortage_test)
+    list(APPEND SCREEN_UNIT_TESTS media_loopback_test screen_viewer_test viewer_shortage_test
+        moonlight_control_socket_test)
 endif()
 foreach(unit_test ${SCREEN_UNIT_TESTS})
     add_executable(${unit_test} ${unit_test}.cpp)
