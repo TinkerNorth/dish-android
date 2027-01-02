@@ -30,6 +30,7 @@ import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -85,6 +86,15 @@ internal interface SatelliteBroadcastDiscovery {
 internal class UdpSatelliteBroadcastDiscovery(
     private val onSocketBound: ((Int) -> Unit)? = null,
 ) : SatelliteBroadcastDiscovery {
+    private var bindAddress: InetAddress? = null
+
+    internal constructor(
+        bindAddress: InetAddress,
+        onSocketBound: ((Int) -> Unit)? = null,
+    ) : this(onSocketBound) {
+        this.bindAddress = bindAddress
+    }
+
     override suspend fun discover(
         port: Int,
         timeoutMs: Int,
@@ -108,9 +118,10 @@ internal class UdpSatelliteBroadcastDiscovery(
 
     private fun openDiscoverySocket(port: Int): DatagramSocket? =
         try {
+            val target = bindAddress?.let { InetSocketAddress(it, port) } ?: InetSocketAddress(port)
             DatagramSocket(null).apply {
                 reuseAddress = true
-                bind(InetSocketAddress(port))
+                bind(target)
                 soTimeout = DISCOVERY_POLL_MS
             }
         } catch (_: IOException) {

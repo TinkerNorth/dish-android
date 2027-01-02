@@ -113,12 +113,13 @@ class DishScreenshots {
             .single()
             .fieldValue("wakeStateController")
 
+    // RFC 5737 TEST-NET-1 documentation addresses: never routable on a developer's home LAN.
     private val gamingServer =
-        DiscoveredServer(name = "Gaming PC", ip = "192.168.1.50", machineId = "gaming-pc")
+        DiscoveredServer(name = "Gaming PC", ip = "192.0.2.50", machineId = "gaming-pc")
     private val officeServer =
-        DiscoveredServer(name = "Office PC", ip = "192.168.1.52", machineId = "office-pc")
+        DiscoveredServer(name = "Office PC", ip = "192.0.2.52", machineId = "office-pc")
     private val livingRoomServer =
-        DiscoveredServer(name = "Living Room PC", ip = "192.168.1.51", machineId = "living-room-pc")
+        DiscoveredServer(name = "Living Room PC", ip = "192.0.2.51", machineId = "living-room-pc")
     private val gamingId get() = satelliteConnectionIdFor(gamingServer)
 
     private fun liveSession(server: DiscoveredServer): SatelliteConnection {

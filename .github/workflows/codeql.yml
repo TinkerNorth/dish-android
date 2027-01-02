@@ -45,7 +45,7 @@ jobs:
         uses: ./.github/actions/setup-android-sdk
         with:
           with-gradle: "true"
-          with-ndk: ${{ matrix.language == 'cpp' }}
+          with-ndk: "true"
           with-ccache: "false"
           with-cmake-deps: "false"
 

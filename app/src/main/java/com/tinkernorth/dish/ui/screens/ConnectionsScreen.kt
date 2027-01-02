@@ -44,6 +44,7 @@ import com.tinkernorth.dish.ui.kit.DishTwoPaneListDetailScaffold
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
@@ -258,7 +259,7 @@ private fun ConnectionsListPane(
 private fun Modifier.connectionsTitleModifier(
     isTv: Boolean,
     inset: Dp,
-): Modifier = if (isTv) padding(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL) else padding(horizontal = inset)
+): Modifier = if (isTv) padding(start = TV_HALO_GUTTER, top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL) else padding(horizontal = inset)
 
 @Composable
 private fun ConnectionsPinnedHeader(

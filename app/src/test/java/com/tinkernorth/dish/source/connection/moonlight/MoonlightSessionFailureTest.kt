@@ -23,6 +23,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
 
 /**
  * What the manager says when a session will not start, and what it does about it.
@@ -41,9 +43,9 @@ class MoonlightSessionFailureTest {
 
     private val remembered =
         RememberedMoonlight(
-            id = "moonlight:10.0.0.5",
+            id = "moonlight:127.0.0.1",
             name = "PC",
-            address = "10.0.0.5",
+            address = "127.0.0.1",
             uniqueId = "abc",
             lastAppId = "1",
             lastAppName = "Desktop",
@@ -175,13 +177,18 @@ class MoonlightSessionFailureTest {
             collector.cancel()
         }
 
+    private fun closedLoopbackRtspUrl(): String {
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        return "rtsp://127.0.0.1:$port"
+    }
+
     // M18. The host started an app on our behalf, so a setup that then fails takes it back
     // down; otherwise every later attempt is refused by the app we ourselves left running.
     @Test
     fun `a launch that succeeds and a stream that does not is cancelled again`() =
         runTest(dispatcher) {
             every { gateway.getHttps(match { it.contains("/launch") }, any()) } returns
-                reply("""<root status_code="200"><sessionUrl0>rtsp://10.0.0.5:48010</sessionUrl0></root>""")
+                reply("""<root status_code="200"><sessionUrl0>${closedLoopbackRtspUrl()}</sessionUrl0></root>""")
             val seen = mutableListOf<MoonlightConnectionEvent>()
             val collector = collectEvents(seen)
 
@@ -198,7 +205,7 @@ class MoonlightSessionFailureTest {
     fun `a fifth pad on one host is reported full rather than silently dropped`() =
         runTest(dispatcher) {
             every { gateway.getHttps(match { it.contains("/launch") }, any()) } returns
-                reply("""<root status_code="200"><sessionUrl0>rtsp://10.0.0.5:48010</sessionUrl0></root>""")
+                reply("""<root status_code="200"><sessionUrl0>${closedLoopbackRtspUrl()}</sessionUrl0></root>""")
             bindOnePad()
             val seen = mutableListOf<MoonlightConnectionEvent>()
             val collector = collectEvents(seen)
@@ -304,7 +311,7 @@ class MoonlightSessionFailureTest {
     fun `a launch the host answers as a resume of this device's session goes on to the stream without asking`() =
         runTest(dispatcher) {
             every { gateway.getHttps(match { it.contains("/launch") }, any()) } returns
-                reply("""<root status_code="200"><sessionUrl0>rtsp://10.0.0.5:48010</sessionUrl0><resume>1</resume></root>""")
+                reply("""<root status_code="200"><sessionUrl0>${closedLoopbackRtspUrl()}</sessionUrl0><resume>1</resume></root>""")
             val seen = mutableListOf<MoonlightConnectionEvent>()
             val collector = collectEvents(seen)
 

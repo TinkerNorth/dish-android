@@ -16,9 +16,12 @@
 # app: its tests fail on its own crashes, and the screenshot capture checks
 # the crash log.
 
-# Hide ANR and crash dialogs system-wide from now on.
+# Hide ANR and crash dialogs system-wide from now on, and disable ADB package verification
+# so Play-enabled images (such as Android TV) cannot stall `adb install` on test utility APKs.
 hide_error_dialogs() {
   adb shell settings put global hide_error_dialogs 1
+  adb shell settings put global verifier_verify_adb_installs 0 >/dev/null 2>&1 || true
+  adb shell settings put global package_verifier_enable 0 >/dev/null 2>&1 || true
 }
 
 # The window titles Android gives its system error dialogs.

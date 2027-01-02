@@ -7,6 +7,7 @@ import com.tinkernorth.dish.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Constructor
 import java.lang.reflect.Method
 
 /**
@@ -16,7 +17,9 @@ import java.lang.reflect.Method
  *    method rule.
  * 2. `baseline-prof.txt` covers every required hot Compose entry point's exact JVM descriptor
  *    (`L...;->name(desc)`), and `startup-prof.txt` covers every core cold-startup symbol.
- * 3. Zero exact non-synthetic `Lcom/tinkernorth/dish/ui/...` method or class-only rules are stale.
+ * 3. Every `Lcom/tinkernorth/dish/...` class, constructor, and method rule resolves against the
+ *    compiled classes (all rules in the Play flavor, which generates the profiles, with only the
+ *    five Hilt `-IA` D8 synthetic-marker constructors explicitly exempted).
  * 4. Neither profile contains bench-only fixture classes (`ActiveBenchFixtureSeeder`), and
  *    `startup-prof.txt` contains zero `SetupInputActivity` cold-start entries.
  */
@@ -56,19 +59,29 @@ class BaselineProfileFreshnessTest {
     }
 
     @Test
-    fun `baseline profile contains zero stale non-synthetic dish ui method or class rules`() {
+    fun `baseline profile resolves every dish class, constructor, and method rule`() {
         assertTrue("Expected baseline-prof.txt at ${baselineProfileFile.absolutePath}", baselineProfileFile.isFile)
+        val lines = baselineProfileFile.readLines()
         val stale =
-            findStaleUiProfileEntries(
-                lines = baselineProfileFile.readLines(),
+            findStaleDishProfileEntries(
+                lines = lines,
                 classLoader = javaClass.classLoader,
-                includePlayDonate = BuildConfig.FLAVOR == "play",
+                isPlayFlavor = BuildConfig.FLAVOR == "play",
             )
         assertEquals(
-            "Stale exact dish/ui descriptors or classes in baseline-prof.txt (regenerate baseline profile)",
+            "Stale com/tinkernorth/dish/ rules in baseline-prof.txt (regenerate baseline profile)",
             emptyList<String>(),
             stale,
         )
+        if (BuildConfig.FLAVOR == "play") {
+            val targets = parseBaselineMethodTargets(lines)
+            val unusedExemptions = EXEMPT_HILT_D8_IA_CONSTRUCTORS.filterNot(targets::contains).sorted()
+            assertEquals(
+                "Stale Hilt -IA exemptions in BaselineProfileFreshnessTest (remove unused exemptions)",
+                emptyList<String>(),
+                unusedExemptions,
+            )
+        }
     }
 
     @Test
@@ -102,23 +115,23 @@ class BaselineProfileFreshnessTest {
     }
 
     @Test
-    fun `startup profile contains zero stale non-synthetic dish ui method or class rules`() {
+    fun `startup profile resolves every dish class, constructor, and method rule`() {
         assertTrue("Expected startup-prof.txt at ${startupProfileFile.absolutePath}", startupProfileFile.isFile)
         val stale =
-            findStaleUiProfileEntries(
+            findStaleDishProfileEntries(
                 lines = startupProfileFile.readLines(),
                 classLoader = javaClass.classLoader,
-                includePlayDonate = BuildConfig.FLAVOR == "play",
+                isPlayFlavor = BuildConfig.FLAVOR == "play",
             )
         assertEquals(
-            "Stale exact dish/ui descriptors or classes in startup-prof.txt (regenerate baseline profile)",
+            "Stale com/tinkernorth/dish/ rules in startup-prof.txt (regenerate baseline profile)",
             emptyList<String>(),
             stale,
         )
     }
 
     @Test
-    fun `freshness parser catches missing hot descriptors, invalid HRF prefixes, and stale method or class rules`() {
+    fun `freshness parser catches missing hot descriptors, invalid HRF prefixes, and stale dish rules outside ui`() {
         val sampleClass = SampleDescriptorTarget::class.java
         val method = sampleClass.declaredMethods.first { it.name == "ping" }
         assertEquals("(IZ[Ljava/lang/String;)Ljava/lang/String;", jvmMethodDescriptor(method))
@@ -132,21 +145,31 @@ class BaselineProfileFreshnessTest {
         assertEquals(required, findMissingHotComposables(required, parseBaselineMethodTargets(unprefixedLines)))
         assertEquals(unprefixedLines, findInvalidHrfMethodLines(presentLines + unprefixedLines + listOf("# comment", "Lcom/foo/Bar;")))
 
-        val syntheticAndStaleLines =
+        val probeLines =
             listOf(
                 "HSPLcom/tinkernorth/dish/ui/kit/DishPrimitivesKt;->DishCardBody(I)V",
                 "Lcom/tinkernorth/dish/ui/kit/DeletedLegacyBarKt;",
+                "Lcom/tinkernorth/dish/source/DeletedNonUiStore;",
+                "HSPLcom/tinkernorth/dish/DishApplication;->deletedMethod()V",
+                "SPLcom/tinkernorth/dish/DishApplication;-><init>(I)V",
+                "SPLcom/tinkernorth/dish/DishApplication;-><init>()V",
+                "SPLcom/tinkernorth/dish/DishApplication;-><clinit>()V",
+                "HSPLcom/tinkernorth/dish/source/DeletedOwner\$\$ExternalSyntheticLambda0;->run()V",
+                "HSPLcom/tinkernorth/dish/DishApplication\$\$ExternalSyntheticLambda0;->run()V",
+                "HSPLcom/tinkernorth/dish/DishApplication;->\$r8\$lambda\$fake()V",
+                "HSPLcom/tinkernorth/dish/DishApplication;->-$\$Nest\$fgetfake()V",
+                "HSPLcom/tinkernorth/dish/DishApplication;-><init>(Lcom/tinkernorth/dish/DishApplication-IA;)V",
                 "Lcom/tinkernorth/dish/ui/kit/DishPrimitivesKt;",
-                "Lcom/tinkernorth/dish/ui/kit/DishPrimitivesKt\$WhenMappings;",
-                "SPLcom/tinkernorth/dish/ui/kit/DishPrimitivesKt;->DishCard\$lambda\$0()V",
-                "SPLcom/tinkernorth/dish/ui/kit/DishPrimitivesKt\$\$ExternalSyntheticLambda0;->invoke()V",
-                "SPLcom/tinkernorth/dish/ui/kit/DishPrimitivesKt;-><init>()V",
-                "SPLcom/tinkernorth/dish/ui/kit/DishPrimitivesKt;-><clinit>()V",
                 "HSPLcom/tinkernorth/dish/ui/kit/*;->*(*)*",
             )
-        val stale = findStaleUiProfileEntries(syntheticAndStaleLines, javaClass.classLoader, includePlayDonate = true)
+        val stale = findStaleDishProfileEntries(probeLines, javaClass.classLoader, isPlayFlavor = true)
         assertEquals(
             listOf(
+                "Lcom/tinkernorth/dish/DishApplication;-><init>(I)V",
+                "Lcom/tinkernorth/dish/DishApplication;-><init>(Lcom/tinkernorth/dish/DishApplication-IA;)V",
+                "Lcom/tinkernorth/dish/DishApplication;->deletedMethod()V",
+                "Lcom/tinkernorth/dish/source/DeletedNonUiStore;",
+                "Lcom/tinkernorth/dish/source/DeletedOwner\$\$ExternalSyntheticLambda0;->run()V",
                 "Lcom/tinkernorth/dish/ui/kit/DeletedLegacyBarKt;",
                 "Lcom/tinkernorth/dish/ui/kit/DishPrimitivesKt;->DishCardBody(I)V",
             ),
@@ -198,7 +221,7 @@ internal data class RequiredProfileSymbol(
     val requireComposer: Boolean = true,
 )
 
-internal data class ParsedUiMethodRule(
+internal data class ParsedDishMethodRule(
     val classInternalName: String,
     val methodName: String,
     val methodDescriptor: String,
@@ -291,15 +314,15 @@ internal fun findMissingHotComposables(
     profileTargets: Set<String>,
 ): List<String> = requiredDescriptors.filterNot(profileTargets::contains)
 
-internal fun findStaleUiProfileEntries(
+internal fun findStaleDishProfileEntries(
     lines: List<String>,
     classLoader: ClassLoader?,
-    includePlayDonate: Boolean,
+    isPlayFlavor: Boolean,
 ): List<String> {
-    val methodCache = HashMap<String, Set<String>?>()
+    val memberCache = HashMap<String, Set<String>?>()
     val stale = mutableListOf<String>()
     for (raw in lines) {
-        val staleEntry = checkStaleUiProfileLine(raw, classLoader, includePlayDonate, methodCache)
+        val staleEntry = checkStaleDishProfileLine(raw, classLoader, isPlayFlavor, memberCache)
         if (staleEntry != null) {
             stale.add(staleEntry)
         }
@@ -307,73 +330,80 @@ internal fun findStaleUiProfileEntries(
     return stale.distinct().sorted()
 }
 
-private fun checkStaleUiProfileLine(
+private fun checkStaleDishProfileLine(
     rawLine: String,
     classLoader: ClassLoader?,
-    includePlayDonate: Boolean,
-    methodCache: MutableMap<String, Set<String>?>,
+    isPlayFlavor: Boolean,
+    memberCache: MutableMap<String, Set<String>?>,
 ): String? {
-    val methodRule = parseExactNonSyntheticUiMethodRule(rawLine, includePlayDonate)
+    val methodRule = parseExactDishMethodRule(rawLine, isPlayFlavor)
     if (methodRule != null) {
-        val declared = declaredMethodSignatures(methodRule.classInternalName, classLoader, methodCache)
-        val key = "${methodRule.methodName}${methodRule.methodDescriptor}"
-        return if (declared == null || key !in declared) methodRule.target else null
+        return checkDishMethodRule(methodRule, classLoader, memberCache)
     }
-    val classInternal = parseExactNonSyntheticUiClassRule(rawLine, includePlayDonate) ?: return null
-    val declared = declaredMethodSignatures(classInternal, classLoader, methodCache)
+    val classInternal = parseExactDishClassRule(rawLine, isPlayFlavor) ?: return null
+    val resolvedClass = resolveClassOwner(classInternal)
+    val declared = declaredMemberSignatures(resolvedClass, classLoader, memberCache)
     return if (declared == null) "L$classInternal;" else null
 }
 
-private fun parseExactNonSyntheticUiMethodRule(
+private fun checkDishMethodRule(
+    rule: ParsedDishMethodRule,
+    classLoader: ClassLoader?,
+    memberCache: MutableMap<String, Set<String>?>,
+): String? {
+    if (rule.classInternalName.contains(EXTERNAL_SYNTHETIC_MARKER)) {
+        val owner = resolveClassOwner(rule.classInternalName)
+        return if (declaredMemberSignatures(owner, classLoader, memberCache) == null) rule.target else null
+    }
+    val declared = declaredMemberSignatures(rule.classInternalName, classLoader, memberCache) ?: return rule.target
+    if (isD8OrStaticInitMember(rule)) {
+        return null
+    }
+    val key = "${rule.methodName}${rule.methodDescriptor}"
+    return if (key in declared) null else rule.target
+}
+
+private fun isD8OrStaticInitMember(rule: ParsedDishMethodRule): Boolean =
+    rule.methodName == "<clinit>" ||
+        rule.methodName.contains(R8_LAMBDA_MARKER) ||
+        rule.methodName.contains(EXTERNAL_SYNTHETIC_MARKER) ||
+        rule.methodName.startsWith(D8_NEST_ACCESS_PREFIX) ||
+        rule.target in EXEMPT_HILT_D8_IA_CONSTRUCTORS
+
+private fun resolveClassOwner(classInternalName: String): String = classInternalName.substringBefore(EXTERNAL_SYNTHETIC_MARKER)
+
+private fun parseExactDishMethodRule(
     rawLine: String,
-    includePlayDonate: Boolean,
-): ParsedUiMethodRule? {
+    isPlayFlavor: Boolean,
+): ParsedDishMethodRule? {
     val line = rawLine.trim()
     if (line.isEmpty() || line.startsWith("#") || line.contains('*')) return null
-    val match = UI_METHOD_RULE_REGEX.matchEntire(line) ?: return null
+    val match = DISH_METHOD_RULE_REGEX.matchEntire(line) ?: return null
     val classInternal = match.groupValues[1]
-    val methodName = match.groupValues[2]
-    val methodDesc = match.groupValues[3]
-    if (!includePlayDonate && classInternal.startsWith(DONATE_PACKAGE_PREFIX)) return null
-    return if (isSyntheticProfileClass(classInternal) || isSyntheticProfileMethod(methodName)) {
+    val skipForFlavor = !isPlayFlavor && isFlavorDivergentDishClass(classInternal)
+    return if (skipForFlavor) {
         null
     } else {
-        ParsedUiMethodRule(classInternal, methodName, methodDesc)
+        ParsedDishMethodRule(classInternal, match.groupValues[2], match.groupValues[3])
     }
 }
 
-private fun parseExactNonSyntheticUiClassRule(
+private fun parseExactDishClassRule(
     rawLine: String,
-    includePlayDonate: Boolean,
+    isPlayFlavor: Boolean,
 ): String? {
     val line = rawLine.trim()
     if (line.isEmpty() || line.startsWith("#") || line.contains('*')) return null
-    val match = UI_CLASS_RULE_REGEX.matchEntire(line) ?: return null
+    val match = DISH_CLASS_RULE_REGEX.matchEntire(line) ?: return null
     val classInternal = match.groupValues[1]
-    if (!includePlayDonate && classInternal.startsWith(DONATE_PACKAGE_PREFIX)) return null
-    return if (isSyntheticProfileClass(classInternal)) null else classInternal
+    val skipForFlavor = !isPlayFlavor && isFlavorDivergentDishClass(classInternal)
+    return if (skipForFlavor) null else classInternal
 }
 
-private fun isSyntheticProfileClass(classInternalName: String): Boolean =
-    classInternalName.contains("\$lambda") ||
-        classInternalName.contains("\$\$ExternalSynthetic") ||
-        classInternalName.contains("\$\$inlined\$") ||
-        classInternalName.contains("ComposableSingletons\$") ||
-        classInternalName.contains("LiveLiterals\$") ||
-        classInternalName.contains("\$WhenMappings") ||
-        classInternalName.contains("\$DefaultImpls") ||
-        ANONYMOUS_CLASS_REGEX.containsMatchIn(classInternalName)
+private fun isFlavorDivergentDishClass(classInternalName: String): Boolean =
+    FLAVOR_DIVERGENT_CLASS_PREFIXES.any(classInternalName::startsWith)
 
-private fun isSyntheticProfileMethod(methodName: String): Boolean =
-    methodName == "<init>" ||
-        methodName == "<clinit>" ||
-        methodName == "\$values" ||
-        methodName.contains("\$lambda") ||
-        methodName.contains("\$\$ExternalSynthetic") ||
-        methodName.startsWith("access\$") ||
-        methodName.endsWith("\$default")
-
-private fun declaredMethodSignatures(
+private fun declaredMemberSignatures(
     classInternalName: String,
     classLoader: ClassLoader?,
     cache: MutableMap<String, Set<String>?>,
@@ -386,14 +416,20 @@ private fun declaredMethodSignatures(
             } catch (_: ClassNotFoundException) {
                 return@getOrPut null
             }
-        clazz.declaredMethods
-            .map { method -> "${method.name}${jvmMethodDescriptor(method)}" }
-            .toHashSet()
+        val signatures = HashSet<String>()
+        clazz.declaredMethods.mapTo(signatures) { method -> "${method.name}${jvmMethodDescriptor(method)}" }
+        clazz.declaredConstructors.mapTo(signatures) { ctor -> "<init>${jvmConstructorDescriptor(ctor)}" }
+        signatures
     }
 
 internal fun jvmMethodDescriptor(method: Method): String {
     val params = method.parameterTypes.joinToString(separator = "", transform = ::jvmTypeDescriptor)
     return "($params)${jvmTypeDescriptor(method.returnType)}"
+}
+
+internal fun jvmConstructorDescriptor(constructor: Constructor<*>): String {
+    val params = constructor.parameterTypes.joinToString(separator = "", transform = ::jvmTypeDescriptor)
+    return "($params)V"
 }
 
 internal fun jvmTypeDescriptor(type: Class<*>): String =
@@ -412,14 +448,51 @@ internal fun jvmTypeDescriptor(type: Class<*>): String =
     }
 
 private const val COMPOSER_CLASS_NAME = "androidx.compose.runtime.Composer"
-private const val DONATE_PACKAGE_PREFIX = "com/tinkernorth/dish/ui/donate/"
 private const val SETUP_INPUT_MARKER = "SetupInput"
-private val ANONYMOUS_CLASS_REGEX = Regex("""\$\d+""")
+private const val EXTERNAL_SYNTHETIC_MARKER = "\$\$ExternalSynthetic"
+private const val R8_LAMBDA_MARKER = "\$r8\$lambda\$"
+private const val D8_NEST_ACCESS_PREFIX = "-\$\$Nest\$"
 private val VALID_METHOD_RULE_REGEX = Regex("""^[HSP]+(L[^;]+;->.+)$""")
-private val UI_METHOD_RULE_REGEX = Regex("""^[HSP]+L(com/tinkernorth/dish/ui/[^;]+);->([^(]+)(\([^)]*\).+)$""")
-private val UI_CLASS_RULE_REGEX = Regex("""^L(com/tinkernorth/dish/ui/[^;]+);$""")
+private val DISH_METHOD_RULE_REGEX = Regex("""^[HSP]+L(com/tinkernorth/dish/[^;]+);->([^(]+)(\([^)]*\).+)$""")
+private val DISH_CLASS_RULE_REGEX = Regex("""^L(com/tinkernorth/dish/[^;]+);$""")
 private val BENCH_FIXTURE_RULE_REGEX = Regex("""com/tinkernorth/dish/bench/ActiveBenchFixture""")
 private val HILT_GENERATED_INJECTOR_REGEX = Regex("""SetupInput[^;]*_GeneratedInjector;""")
+
+// Classes whose bytecode exists only in the Play flavor (which generates the profiles) or varies
+// across distribution flavors. Ignored on GitHub/Amazon unit-test runs; never ignored on Play.
+private val FLAVOR_DIVERGENT_CLASS_PREFIXES =
+    listOf(
+        "com/tinkernorth/dish/ui/donate/",
+        "com/tinkernorth/dish/source/billing/",
+        "com/tinkernorth/dish/di/BillingModule",
+        "com/tinkernorth/dish/source/store/SupporterPlanStore",
+        "com/tinkernorth/dish/source/update/NoUpdateNotices",
+        "com/tinkernorth/dish/di/UpdateModule",
+        "com/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC",
+    )
+
+// D8 replaces javac's synthetic `$1` marker class on private nested Hilt builder constructors
+// with a `-IA` marker class during DEX compilation, so these five constructors carry `-IA` in
+// generated ART profiles while compiled JVM bytecode carries `$1`.
+private val EXEMPT_HILT_D8_IA_CONSTRUCTORS =
+    setOf(
+        "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ActivityCBuilder;->" +
+            "<init>(Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ComponentImpl;" +
+            "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ActivityRetainedCImpl;" +
+            "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC-IA;)V",
+        "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ActivityRetainedCBuilder;->" +
+            "<init>(Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ComponentImpl;" +
+            "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC-IA;)V",
+        "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$Builder;->" +
+            "<init>(Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC-IA;)V",
+        "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ServiceCBuilder;->" +
+            "<init>(Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ComponentImpl;" +
+            "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC-IA;)V",
+        "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ViewModelCBuilder;->" +
+            "<init>(Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ComponentImpl;" +
+            "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC\$ActivityRetainedCImpl;" +
+            "Lcom/tinkernorth/dish/DaggerDishApplication_HiltComponents_SingletonC-IA;)V",
+    )
 
 private val REQUIRED_STARTUP_SYMBOLS =
     listOf(
@@ -463,6 +536,7 @@ private val REQUIRED_HOT_COMPOSABLES =
         RequiredProfileSymbol("com.tinkernorth.dish.ui.screens.HomeScreenKt", "HomeScreen"),
         RequiredProfileSymbol("com.tinkernorth.dish.ui.screens.ControllersScreenKt", "ControllersScreen"),
         RequiredProfileSymbol("com.tinkernorth.dish.ui.screens.ConnectionsScreenKt", "ConnectionsScreen"),
+        RequiredProfileSymbol("com.tinkernorth.dish.ui.screens.ConnectionsEmptyCardsKt", "ConnectionsEmptyDiscoveryCanvas"),
         RequiredProfileSymbol("com.tinkernorth.dish.ui.screens.SettingsScreenKt", "SettingsScreen"),
         RequiredProfileSymbol("com.tinkernorth.dish.ui.screens.DishNavChromeKt", "DishAppChrome"),
         RequiredProfileSymbol("com.tinkernorth.dish.ui.screens.DishFloatingDockKt", "FloatingDockOverlay"),

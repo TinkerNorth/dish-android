@@ -113,41 +113,77 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
                 openTvSettingsViaDrawer()
                 assertTrue(
                     "Settings on TV should show This TV",
-                    await { hasUiText(context.getString(R.string.dish_this_tv)) },
+                    await { hasUiText(context.getString(R.string.dish_this_tv), ignoreCase = true) },
                 )
                 assertFalse("Leaving Dish must be omitted on TV", hasUiText(context.getString(R.string.settings_leave_title)))
                 assertTrue(
-                    "Forwarded features must be shown on TV (D-97)",
-                    hasUiText(context.getString(R.string.settings_section_forwarded_features)),
-                )
-                assertTrue(
-                    "entering Settings on TV must move D-pad focus into Settings content",
+                    "entering Settings on TV must move D-pad focus into Settings content " +
+                        "(focused=${describeFocusedNodesForTest(instrumentation, context)})",
                     await { hasFocusedNodeInsideContent() },
                 )
-                shell("input keyevent KEYCODE_DPAD_DOWN")
-                assertTrue(
-                    "DPAD_DOWN on TV Settings must keep focus inside Settings content",
-                    await { hasFocusedNodeInsideContent() },
-                )
-                shell("input keyevent KEYCODE_DPAD_LEFT")
+                assertTvSettingsShowsForwardedFeaturesWithoutLeavingDish()
+                openTvDrawerFromContent()
                 shell("input keyevent KEYCODE_DPAD_UP")
                 shell("input keyevent KEYCODE_DPAD_CENTER")
-                assertTrue(
-                    "entering Connections on TV must move D-pad focus into Connections content",
+                val connectionsFocused =
                     await {
                         hasUiText(context.getString(R.string.dish_custom_connection)) &&
                             hasFocusedNodeInsideContent()
-                    },
+                    }
+                assertTrue(
+                    "entering Connections on TV must move D-pad focus into Connections content " +
+                        "(focused=${describeFocusedNodesForTest(instrumentation, context)}, " +
+                        "visible=${dumpVisibleText(context.packageName)})",
+                    connectionsFocused,
                 )
                 shell("input keyevent KEYCODE_DPAD_RIGHT")
                 assertTrue(
-                    "DPAD_RIGHT on TV Connections must navigate across header actions",
+                    "DPAD_RIGHT on TV Connections must navigate across header actions " +
+                        "(focused=${describeFocusedNodesForTest(instrumentation, context)})",
                     await { hasFocusedNodeInsideContent() },
                 )
             }
         } finally {
             prefs.edit().putBoolean("onboarding_welcome_completed", true).commit()
         }
+    }
+
+    private fun assertTvSettingsShowsForwardedFeaturesWithoutLeavingDish() {
+        val forwardedLabel = context.getString(R.string.settings_section_forwarded_features)
+        val leaveLabel = context.getString(R.string.settings_leave_title)
+        // DishEyebrow renders section headings in locale uppercase (e.g. "FORWARDED FEATURES").
+        var foundForwarded = hasUiText(forwardedLabel, ignoreCase = true)
+        var steps = 0
+        while (!foundForwarded && steps < MAX_TV_SETTINGS_SCROLL_STEPS) {
+            shell("input keyevent KEYCODE_DPAD_DOWN")
+            assertTrue(
+                "DPAD_DOWN step ${steps + 1} on TV Settings must keep focus inside Settings content",
+                await { hasFocusedNodeInsideContent() },
+            )
+            assertFalse("Leaving Dish must remain omitted on TV while scrolling Settings", hasUiText(leaveLabel))
+            foundForwarded = hasUiText(forwardedLabel, ignoreCase = true)
+            steps += 1
+        }
+        val visible = if (foundForwarded) "" else dumpVisibleText(context.packageName)
+        assertTrue(
+            "Forwarded features must be shown on TV (D-97) after scrolling Settings (steps=$steps, visible=$visible)",
+            foundForwarded,
+        )
+    }
+
+    private fun openTvDrawerFromContent() {
+        val connectionsLabel = context.getString(R.string.nav_connections)
+        val controllersLabel = context.getString(R.string.nav_controllers)
+        var steps = 0
+        while (steps < MAX_TV_DRAWER_OPEN_LEFT_STEPS) {
+            shell("input keyevent KEYCODE_DPAD_LEFT")
+            if (hasUiText(controllersLabel) && hasUiText(connectionsLabel)) return
+            steps += 1
+        }
+        assertTrue(
+            "DPAD_LEFT from TV content should expand drawer showing Controllers and Connections",
+            await { hasUiText(controllersLabel) && hasUiText(connectionsLabel) },
+        )
     }
 
     @Test
@@ -420,23 +456,12 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
         return view.visibility == View.VISIBLE && view.isFocusable
     }
 
-    private fun hasUiText(text: String): Boolean = appWindowRoots().any { root -> hasVisibleText(root, text) }
+    private fun hasUiText(
+        text: String,
+        ignoreCase: Boolean = false,
+    ): Boolean = appWindowRoots().any { root -> hasVisibleText(root, text, ignoreCase = ignoreCase) }
 
-    private fun hasFocusedNodeInsideContent(): Boolean = appWindowRoots().any(::findFocusedContentNode)
-
-    private fun findFocusedContentNode(node: AccessibilityNodeInfo): Boolean {
-        val contentStartPx = (136f * context.resources.displayMetrics.density).toInt()
-        if (node.isFocused) {
-            val bounds = android.graphics.Rect()
-            node.getBoundsInScreen(bounds)
-            if (bounds.left >= contentStartPx) return true
-        }
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            if (findFocusedContentNode(child)) return true
-        }
-        return false
-    }
+    private fun hasFocusedNodeInsideContent(): Boolean = hasFocusedNodeInsideTvContentForTest(instrumentation, context)
 
     private fun clickUiLabel(label: String) {
         assertTrue(
@@ -484,5 +509,10 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
                 .mapNotNull { it.root }
                 .filter { it.packageName?.toString() in allowedPackages }
         return listOfNotNull(active) + fromWindows
+    }
+
+    private companion object {
+        const val MAX_TV_SETTINGS_SCROLL_STEPS = 16
+        const val MAX_TV_DRAWER_OPEN_LEFT_STEPS = 6
     }
 }

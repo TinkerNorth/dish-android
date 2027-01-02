@@ -28,7 +28,11 @@ class UdpControlTransport(
 
     init {
         channel.configureBlocking(false)
-        channel.connect(InetSocketAddress(address, port))
+        val remote = InetSocketAddress(address, port)
+        if (remote.address?.isLoopbackAddress == true) {
+            channel.bind(InetSocketAddress(remote.address, 0))
+        }
+        channel.connect(remote)
         channel.register(selector, SelectionKey.OP_READ)
     }
 

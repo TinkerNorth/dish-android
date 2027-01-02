@@ -53,6 +53,8 @@ class DecoderLoad {
     // Judges once everything that happened has been told. `atTheDoor` is how many more frames
     // could be decoded and have not been given yet.
     void judge(const size_t atTheDoor, const uint64_t nowUs) noexcept {
+        const bool wasWaitingAtDoor = waitingAtDoor_;
+        waitingAtDoor_ = atTheDoor > 0;
         const auto held = static_cast<uint32_t>(count_ + atTheDoor);
         if (leftCount_ > 0) {
             const uint32_t picturesLeft = leftCount_;
@@ -75,7 +77,12 @@ class DecoderLoad {
             behind_ = true;
             behindSinceUs_ = nowUs;
         }
-        if (behind_ && nowUs - behindSinceUs_ >= LONGEST_BEHIND_US) teach(held);
+        // A decoder whose input queue is already full (atTheDoor > 0) is not holding frames back
+        // waiting for one more to spur output; teaching keepsUpWith_ while frames sit unfed at the
+        // door releases the host to overflow FrameStore's slots during a long software-decode
+        // stall.
+        if (behind_ && wasWaitingAtDoor && atTheDoor == 0) behindSinceUs_ = nowUs;
+        if (behind_ && atTheDoor == 0 && nowUs - behindSinceUs_ >= LONGEST_BEHIND_US) teach(held);
     }
 
     // Mean time one picture takes in units of 10 us, over the last four samples within 2 s; 0 when
@@ -122,7 +129,8 @@ class DecoderLoad {
     // When judge or hasStopped next has something new to say if nothing happens until then.
     uint64_t nextUs() const noexcept {
         const uint64_t stopped = givenAtUs_ == NEVER ? NEVER : givenAtUs_ + STOPPED_AFTER_US;
-        return behind_ ? std::min(stopped, behindSinceUs_ + LONGEST_BEHIND_US) : stopped;
+        return (behind_ && !waitingAtDoor_) ? std::min(stopped, behindSinceUs_ + LONGEST_BEHIND_US)
+                                            : stopped;
     }
 
   private:
@@ -192,6 +200,7 @@ class DecoderLoad {
     bool returnsPictures_ = false;
     bool hasPrevLeft_ = false;
     bool behind_ = false;
+    bool waitingAtDoor_ = false;
     bool isTaught_ = false;
     bool givenSinceTaught_ = false;
     std::array<DecodeSample, DECODE_SAMPLES> decodeSamples_{};

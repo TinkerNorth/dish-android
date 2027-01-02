@@ -364,8 +364,10 @@ void FrameStore::handOver(Slot& slot) noexcept {
     const uint32_t skipped = slot.frame - newestDecoded_ - 1;
     const uint32_t droppedWhole = dropOlderThan(slot.frame) + wholeGivenUp_;
     wholeGivenUp_ = 0;
-    // Whole frames passed over while the decoder held nothing were not lost on the way.
-    lost_ += holdsReference_ ? skipped : skipped - droppedWhole;
+    // Whole frames passed over while the decoder held nothing, or intentionally shed when jumping
+    // straight to a newer complete IDR keyframe without any prior gap, were not lost on the way.
+    const bool idrCatchUp = slot.keyframe && givenUp_ == 0 && droppedWhole == skipped;
+    lost_ += (holdsReference_ && !idrCatchUp) ? skipped : skipped - droppedWhole;
     if (slot.keyframe) {
         decodedBefore_ = 0;
     } else {

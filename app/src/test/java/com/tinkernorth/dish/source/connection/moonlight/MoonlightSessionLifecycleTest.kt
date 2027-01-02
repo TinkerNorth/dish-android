@@ -56,9 +56,9 @@ class MoonlightSessionLifecycleTest {
 
     private val remembered =
         RememberedMoonlight(
-            id = "moonlight:10.0.0.5",
+            id = "moonlight:127.0.0.1",
             name = "PC",
-            address = "10.0.0.5",
+            address = "127.0.0.1",
             uniqueId = "abc",
             lastAppId = "1",
             lastAppName = "Desktop",

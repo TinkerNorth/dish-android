@@ -105,6 +105,7 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
     @Test
     fun theScreenBeneathNeitherDrawsNorMovesWhileDimmedAndComesBackAsItWas() {
         ActivityScenario.launch(DiagnosticsActivity::class.java).use { scenario ->
+            assertTrue("the status bar should show before the dim", await { scenario.showsTheStatusBar() })
             instrumentation.waitForIdleSync()
             val before = scenario.screenBeneath()
             assertTrue("the screen should dim", scenario.dims())
@@ -116,6 +117,7 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
             assertEquals("the screen beneath should keep its room for the bars", before.padding, dimmed.padding)
 
             tapTheMiddleOf(scenario)
+            assertTrue("a tap should wake the screen", await { !scenario.isDimmed() })
             assertTrue("waking should give the status bar back", await { scenario.showsTheStatusBar() })
 
             assertEquals("the screen should come back as it was", before, scenario.screenBeneath())
