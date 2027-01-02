@@ -139,4 +139,58 @@ class SatelliteHttpClientVerifierTest {
         assertEquals(0, binReply.status)
         assertEquals(0, binReply.bytes.size)
     }
+
+    @Test
+    fun `304 Not Modified and 204 No Content with non-zero Content-Length are not rejected as truncated`() {
+        val notModifiedConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 304
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 4096L
+                every { getHeaderField("ETag") } returns "\"etag-v1\""
+                every { inputStream } returns ByteArray(0).inputStream()
+                every { errorStream } returns null
+            }
+        val textClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { notModifiedConn },
+            )
+        val notModifiedReply = textClient.getCatalog(lanHost, 9877, acceptLanguage = "en", etag = "\"etag-v1\"")
+        assertEquals(304, notModifiedReply.status)
+        assertEquals("\"etag-v1\"", notModifiedReply.etag)
+        assertEquals("", notModifiedReply.body)
+
+        val noContentConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 204
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 128L
+                every { inputStream } returns ByteArray(0).inputStream()
+                every { errorStream } returns null
+            }
+        val noContentClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { noContentConn },
+            )
+        val noContentText = noContentClient.getServerCapabilities(lanHost, 9877)
+        assertEquals(204, noContentText.status)
+
+        val noContentBin =
+            noContentClient.screenBytes(
+                ip = lanHost,
+                port = 9877,
+                route = ScreenRoute.AppArt("app1", ScreenRoute.ART_VARIANT_COVER),
+                deviceId = "dev-1",
+                hmacProof = "proof",
+                acceptLanguage = "en",
+            )
+        assertEquals(204, noContentBin.status)
+        assertEquals(0, noContentBin.bytes.size)
+    }
 }

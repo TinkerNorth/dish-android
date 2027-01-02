@@ -525,12 +525,9 @@ class SatelliteHttpClient
                 if (options.singleDeadline) deadline = RequestDeadline(options.timeoutMs, conn).also(watch)
                 if (body != null) conn.writeBody(body)
                 val status = conn.responseCode
-                val succeeded = status in SUCCESS_STATUSES
-                val stream = if (succeeded) conn.inputStream else conn.errorStream
-                val rawBytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-                val declaredLength = if (conn.contentEncoding == null) conn.contentLengthLong else -1L
-                if (declaredLength >= 0L && rawBytes.size.toLong() != declaredLength) {
-                    log.warn(TAG, "$method $path truncated: got ${rawBytes.size} of $declaredLength bytes")
+                val rawBytes = readCheckedTextBody(conn, method, status)
+                if (rawBytes == null) {
+                    log.warn(TAG, "$method $path truncated response (declared ${conn.contentLengthLong} bytes)")
                     return HttpReply(0, requestFailedBody("truncated response"), null)
                 }
                 val text = rawBytes.toString(Charsets.UTF_8)
@@ -580,7 +577,7 @@ class SatelliteHttpClient
                 val status = conn.responseCode
                 val etag = conn.getHeaderField(HEADER_ETAG)
                 val contentType = conn.contentType
-                val outcome = readBoundedHttpResponse(conn, status, maxBytes)
+                val outcome = readBoundedHttpResponse(conn, method, status, maxBytes)
                 pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe && !outcome.aborted
                 if (outcome.aborted) {
                     BinaryHttpReply(0, ByteArray(0), null, null)
@@ -596,12 +593,25 @@ class SatelliteHttpClient
             }
         }
 
+        private fun readCheckedTextBody(
+            conn: HttpsURLConnection,
+            method: String,
+            status: Int,
+        ): ByteArray? {
+            if (isBodylessHttpResponse(method, status)) return ByteArray(0)
+            val stream = if (status in SUCCESS_STATUSES) conn.inputStream else conn.errorStream
+            val rawBytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            val declaredLength = if (conn.contentEncoding == null) conn.contentLengthLong else -1L
+            return if (declaredLength >= 0L && rawBytes.size.toLong() != declaredLength) null else rawBytes
+        }
+
         private fun readBoundedHttpResponse(
             conn: HttpsURLConnection,
+            method: String,
             status: Int,
             maxBytes: Int,
         ): BoundedReadOutcome {
-            if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
+            if (isBodylessHttpResponse(method, status)) {
                 return BoundedReadOutcome(ByteArray(0), aborted = false)
             }
             val declaredLength = if (conn.contentEncoding == null) conn.contentLengthLong else -1L
@@ -701,6 +711,14 @@ class SatelliteHttpClient
     }
 
 private const val BINARY_COPY_BUFFER = 16 * 1024
+
+private fun isBodylessHttpResponse(
+    method: String,
+    status: Int,
+): Boolean =
+    status == HttpURLConnection.HTTP_NOT_MODIFIED ||
+        status == HttpURLConnection.HTTP_NO_CONTENT ||
+        method == "HEAD"
 
 internal fun readBoundedBytes(
     input: java.io.InputStream,

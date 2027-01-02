@@ -285,9 +285,9 @@ internal class MoonlightHttp11Client(
 
     /**
      * Body framing, in the precedence RFC 9112 gives it: Transfer-Encoding wins over
-     * Content-Length (and must end in `chunked` — unknown transfer codings are rejected),
-     * duplicate conflicting or non-digit Content-Length values are rejected, and with neither
-     * the body runs to the close we asked for.
+     * Content-Length (and must be exclusively `chunked` — compound or unknown transfer codings
+     * are rejected), duplicate conflicting or non-digit Content-Length values are rejected, and
+     * with neither the body runs to the close we asked for.
      */
     private fun readBodyBytes(
         input: InputStream,
@@ -313,7 +313,7 @@ internal class MoonlightHttp11Client(
                 .flatMap { it.split(',') }
                 .map { it.trim().lowercase(Locale.ROOT) }
                 .filter { it.isNotEmpty() }
-        if (codings.isEmpty() || codings.last() != CHUNKED) return null
+        if (codings != listOf(CHUNKED)) return null
         return readChunked(input, maxBytes)
     }
 

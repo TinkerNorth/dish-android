@@ -533,6 +533,15 @@ class MoonlightHttp11ClientTest {
         assertEquals(0, client().get(nonFinalChunked).status)
         server.close()
 
+        // Compound transfer codings (even ending in chunked) and duplicate chunked must be rejected.
+        val compoundGzipChunked = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n") }
+        assertEquals(0, client().get(compoundGzipChunked).status)
+        server.close()
+
+        val duplicateChunked = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n") }
+        assertEquals(0, client().get(duplicateChunked).status)
+        server.close()
+
         // Signed Content-Length (+4) is invalid RFC 9112 syntax.
         val signedLength = host { it.send("HTTP/1.1 200 OK\r\nContent-Length: +4\r\n\r\ntest") }
         assertEquals(0, client().get(signedLength).status)
