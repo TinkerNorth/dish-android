@@ -527,7 +527,13 @@ class SatelliteHttpClient
                 val status = conn.responseCode
                 val succeeded = status in SUCCESS_STATUSES
                 val stream = if (succeeded) conn.inputStream else conn.errorStream
-                val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+                val rawBytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+                val declaredLength = if (conn.contentEncoding == null) conn.contentLengthLong else -1L
+                if (declaredLength >= 0L && rawBytes.size.toLong() != declaredLength) {
+                    log.warn(TAG, "$method $path truncated: got ${rawBytes.size} of $declaredLength bytes")
+                    return HttpReply(0, requestFailedBody("truncated response"), null)
+                }
+                val text = rawBytes.toString(Charsets.UTF_8)
                 log.info(TAG, "$method $path -> HTTP $status (${text.length} bytes)")
                 // Fully drained: leave normal sockets in the keep-alive pool; never pool read-only probes.
                 pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe
@@ -598,12 +604,14 @@ class SatelliteHttpClient
             if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
                 return BoundedReadOutcome(ByteArray(0), aborted = false)
             }
-            if (conn.contentLengthLong > maxBytes.toLong()) {
+            val declaredLength = if (conn.contentEncoding == null) conn.contentLengthLong else -1L
+            if (declaredLength > maxBytes.toLong()) {
                 return BoundedReadOutcome(ByteArray(0), aborted = true)
             }
             val stream = if (status in SUCCESS_STATUSES) conn.inputStream else conn.errorStream
             val bytes = if (stream != null) stream.use { readBoundedBytes(it, maxBytes) } else ByteArray(0)
-            return if (bytes == null) {
+            val truncated = bytes == null || (declaredLength >= 0L && bytes.size.toLong() != declaredLength)
+            return if (truncated) {
                 BoundedReadOutcome(ByteArray(0), aborted = true)
             } else {
                 BoundedReadOutcome(bytes, aborted = false)

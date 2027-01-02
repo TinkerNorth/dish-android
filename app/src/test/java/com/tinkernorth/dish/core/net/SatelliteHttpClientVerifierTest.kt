@@ -2,12 +2,13 @@
 
 package com.tinkernorth.dish.core.net
 
-import com.tinkernorth.dish.core.net.Unpinned
-import com.tinkernorth.dish.core.net.sha256FingerprintHex
+import com.tinkernorth.dish.core.model.NoOpCoreLogSink
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import io.mockk.every
 import io.mockk.mockk
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -86,9 +87,56 @@ class SatelliteHttpClientVerifierTest {
     fun `readBoundedBytes returns exact bytes up to maxBytes and null on overflow`() {
         val exact = ByteArray(16) { it.toByte() }
         val ok = readBoundedBytes(exact.inputStream(), maxBytes = 16)
-        org.junit.Assert.assertArrayEquals(exact, ok)
+        assertArrayEquals(exact, ok)
 
         val tooLarge = ByteArray(17) { it.toByte() }
         assertNull(readBoundedBytes(tooLarge.inputStream(), maxBytes = 16))
+    }
+
+    @Test
+    fun `truncated Content-Length text and binary Satellite responses are rejected as unreachable`() {
+        val truncatedTextConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 200
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 100L
+                every { inputStream } returns "{\"ok\":true".toByteArray(Charsets.UTF_8).inputStream()
+            }
+        val textClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { truncatedTextConn },
+            )
+        val textReply = textClient.getServerCapabilities(lanHost, 9877)
+        assertEquals(0, textReply.status)
+
+        val truncatedBinConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 200
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 64L
+                every { contentType } returns "image/png"
+                every { inputStream } returns ByteArray(16) { 1 }.inputStream()
+            }
+        val binClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { truncatedBinConn },
+            )
+        val binReply =
+            binClient.screenBytes(
+                ip = lanHost,
+                port = 9877,
+                route = ScreenRoute.AppArt("app1", ScreenRoute.ART_VARIANT_COVER),
+                deviceId = "dev-1",
+                hmacProof = "proof",
+                acceptLanguage = "en",
+            )
+        assertEquals(0, binReply.status)
+        assertEquals(0, binReply.bytes.size)
     }
 }

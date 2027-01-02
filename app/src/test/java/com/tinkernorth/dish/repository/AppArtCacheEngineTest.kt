@@ -43,26 +43,22 @@ class AppArtCacheEngineTest {
             bytes: ByteArray,
             maxWidthPx: Int,
             maxHeightPx: Int,
-        ): String? = if (hasSupportedImageHeader(bytes)) bytes.decodeToString() else null
+        ): String? = if (hasCompleteSupportedImage(bytes)) bytes.decodeToString() else null
 
         override fun byteCountOf(image: String): Int = image.length.coerceAtLeast(1)
     }
 
-    private fun pngBytes(tag: String): ByteArray =
-        byteArrayOf(
-            0x89.toByte(),
-            0x50,
-            0x4E,
-            0x47,
-            0x0D,
-            0x0A,
-            0x1A,
-            0x0A,
-            0x00,
-            0x00,
-            0x00,
-            0x0D,
-        ) + tag.encodeToByteArray()
+    private fun pngBytes(tag: String): ByteArray {
+        val sig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val payload = tag.encodeToByteArray()
+        val textChunk =
+            byteArrayOf(0, 0, 0, payload.size.toByte()) +
+                "tEXt".toByteArray(Charsets.US_ASCII) +
+                payload +
+                ByteArray(4)
+        val iend = byteArrayOf(0, 0, 0, 0) + "IEND".toByteArray(Charsets.US_ASCII) + ByteArray(4)
+        return sig + textChunk + iend
+    }
 
     @Test
     fun `Moonlight SWR serves fresh disk art for 24h, revalidates after 6h, and evicts host on forget`() =

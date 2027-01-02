@@ -29,27 +29,9 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 class AppArtRepositoryTest {
-    private val fakePng =
-        byteArrayOf(
-            0x89.toByte(),
-            0x50,
-            0x4E,
-            0x47,
-            0x0D,
-            0x0A,
-            0x1A,
-            0x0A,
-            0x00,
-            0x00,
-            0x00,
-            0x0D,
-            0x49,
-            0x48,
-            0x44,
-            0x52,
-        )
+    private val fakePng = buildCompleteTestPng(extraPayloadBytes = 0)
 
-    private val fakePngV2 = fakePng + byteArrayOf(1, 2, 3, 4)
+    private val fakePngV2 = buildCompleteTestPng(extraPayloadBytes = 4)
 
     @Test
     fun `cache stores valid artwork on disk, revalidates via ETag 304, serves offline, and deduplicates concurrent loads`() =
@@ -146,12 +128,17 @@ class AppArtRepositoryTest {
         }
 
     @Test
-    fun `magic header validation rejects corrupt payloads and computeInSampleSize downsamples cleanly`() {
-        assertTrue(hasSupportedImageHeader(fakePng))
-        assertTrue(hasSupportedImageHeader(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0)))
-        assertTrue(hasSupportedImageHeader("RIFFxxxxWEBP".toByteArray(Charsets.US_ASCII)))
-        assertFalse(hasSupportedImageHeader("<html>not an image</html>".toByteArray(Charsets.UTF_8)))
-        assertFalse(hasSupportedImageHeader(byteArrayOf(1, 2, 3)))
+    fun `complete image framing validation rejects corrupt or truncated payloads and computeInSampleSize works`() {
+        val validJpeg =
+            byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) +
+                ByteArray(6) +
+                byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+        val validWebp = "RIFF".toByteArray(Charsets.US_ASCII) + byteArrayOf(4, 0, 0, 0) + "WEBP".toByteArray(Charsets.US_ASCII)
+        assertTrue(hasCompleteSupportedImage(fakePng))
+        assertTrue(hasCompleteSupportedImage(validJpeg))
+        assertTrue(hasCompleteSupportedImage(validWebp))
+        assertFalse(hasCompleteSupportedImage("<html>not an image</html>".toByteArray(Charsets.UTF_8)))
+        assertFalse(hasCompleteSupportedImage(byteArrayOf(1, 2, 3)))
 
         assertEquals(1, computeInSampleSize(400, 600, 420, 630))
         assertEquals(2, computeInSampleSize(1200, 1800, 420, 630))
@@ -163,7 +150,7 @@ class AppArtRepositoryTest {
         runBlocking {
             val dir = Files.createTempDirectory("dish-art-evict").toFile()
             try {
-                val payload = fakePng + ByteArray(40)
+                val payload = buildCompleteTestPng(extraPayloadBytes = 40)
                 val mem = LinkedHashMap<String, ByteArray>()
                 val engine =
                     AppArtCacheEngine(
@@ -317,6 +304,42 @@ class AppArtRepositoryTest {
                 dir.deleteRecursively()
             }
         }
+
+    @Test
+    fun `truncated PNG, JPEG, and WebP covers are never cached as complete`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("dish-art-truncated").toFile()
+            try {
+                // Valid PNG header + IHDR header, cut short before IEND.
+                val truncatedPng = fakePng.copyOfRange(0, 18)
+                // Valid JPEG header, cut short before FF D9 EOI.
+                val truncatedJpeg =
+                    byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(8)
+                // Valid WebP header declaring 200-byte RIFF payload, cut short at 16 bytes.
+                val truncatedWebp =
+                    "RIFF".toByteArray(Charsets.US_ASCII) +
+                        byteArrayOf(200.toByte(), 0, 0, 0) +
+                        "WEBPVP8 ".toByteArray(Charsets.US_ASCII)
+
+                for ((index, truncated) in listOf(truncatedPng, truncatedJpeg, truncatedWebp).withIndex()) {
+                    val mem = LinkedHashMap<String, ByteArray>()
+                    val engine =
+                        AppArtCacheEngine(
+                            cacheDir = dir,
+                            transport = FakeArtTransport(AppArtFetchResult(HttpURLConnection.HTTP_OK, truncated, null)),
+                            decoder = FakeArtDecoder(validateHeader = true),
+                            ioDispatcher = Dispatchers.IO,
+                            memoryCache = MapAppArtMemoryCache(mem),
+                        )
+                    val loaded = engine.load("${MoonlightHost.ID_PREFIX}host-1", "app-$index", "cover")
+                    assertNull("Truncated image #$index must not be returned as complete", loaded)
+                    val cachedFiles = dir.listFiles()?.filter { it.name.endsWith(".img") }.orEmpty()
+                    assertEquals("Truncated image #$index must not be written to disk cache", 0, cachedFiles.size)
+                }
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
 }
 
 private class CancellableArtTransport(
@@ -363,6 +386,28 @@ private class FakeArtTransport(
     }
 }
 
+private fun buildCompleteTestPng(extraPayloadBytes: Int): ByteArray {
+    val sig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+    val ihdr = byteArrayOf(0, 0, 0, 13, 'I'.code.toByte(), 'H'.code.toByte(), 'D'.code.toByte(), 'R'.code.toByte()) + ByteArray(13 + 4)
+    val extra =
+        if (extraPayloadBytes > 0) {
+            byteArrayOf(
+                0,
+                0,
+                0,
+                extraPayloadBytes.toByte(),
+                't'.code.toByte(),
+                'E'.code.toByte(),
+                'X'.code.toByte(),
+                't'.code.toByte(),
+            ) + ByteArray(extraPayloadBytes) { 0x41 } + ByteArray(4)
+        } else {
+            ByteArray(0)
+        }
+    val iend = byteArrayOf(0, 0, 0, 0, 'I'.code.toByte(), 'E'.code.toByte(), 'N'.code.toByte(), 'D'.code.toByte(), 0, 0, 0, 0)
+    return sig + ihdr + extra + iend
+}
+
 private class FakeArtDecoder(
     private val validateHeader: Boolean,
 ) : AppArtImageDecoder<ByteArray> {
@@ -370,7 +415,7 @@ private class FakeArtDecoder(
         bytes: ByteArray,
         maxWidthPx: Int,
         maxHeightPx: Int,
-    ): ByteArray? = if (validateHeader) bytes.takeIf(::hasSupportedImageHeader) else bytes
+    ): ByteArray? = if (validateHeader) bytes.takeIf(::hasCompleteSupportedImage) else bytes
 
     override fun byteCountOf(image: ByteArray): Int = image.size
 }

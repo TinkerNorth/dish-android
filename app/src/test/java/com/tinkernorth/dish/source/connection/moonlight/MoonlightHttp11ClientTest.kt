@@ -514,6 +514,44 @@ class MoonlightHttp11ClientTest {
         }
     }
 
+    @Test
+    fun `rejects conflicting Content-Length, unknown Transfer-Encoding, and truncated binary covers`() {
+        // Conflicting duplicate Content-Length headers must be rejected, not resolved by last-wins.
+        val dupLength =
+            host {
+                it.send("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nContent-Length: 10\r\n\r\n1234567890")
+            }
+        assertEquals(0, client().get(dupLength).status)
+        server.close()
+
+        // Unknown / non-chunked Transfer-Encoding must be rejected rather than falling through.
+        val unknownTe = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\nbody") }
+        assertEquals(0, client().get(unknownTe).status)
+        server.close()
+
+        val nonFinalChunked = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, gzip\r\n\r\n2\r\nhi\r\n0\r\n\r\n") }
+        assertEquals(0, client().get(nonFinalChunked).status)
+        server.close()
+
+        // Signed Content-Length (+4) is invalid RFC 9112 syntax.
+        val signedLength = host { it.send("HTTP/1.1 200 OK\r\nContent-Length: +4\r\n\r\ntest") }
+        assertEquals(0, client().get(signedLength).status)
+        server.close()
+
+        // Truncated binary cover (Content-Length 64, host drops after 12 bytes) must be unreachable.
+        val truncatedCover = host { it.send("HTTP/1.1 200 OK\r\nContent-Length: 64\r\n\r\n0123456789ab") }
+        val coverReply = client().getBytes(truncatedCover, maxBodyBytes = 1024)
+        assertEquals(0, coverReply.status)
+        assertEquals(0, coverReply.bytes.size)
+        server.close()
+
+        // Truncated chunked binary cover (missing terminating 0 chunk) must be unreachable.
+        val truncatedChunked = host { it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n") }
+        val chunkedReply = client().getBytes(truncatedChunked, maxBodyBytes = 1024)
+        assertEquals(0, chunkedReply.status)
+        assertEquals(0, chunkedReply.bytes.size)
+    }
+
     private companion object {
         const val TIMEOUT = 4_000
         const val READ_TIMEOUT_SHORT = 300
