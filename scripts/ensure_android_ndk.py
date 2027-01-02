@@ -26,6 +26,8 @@ from pathlib import Path
 
 DEFAULT_ATTEMPTS = 3
 DEFAULT_BACKOFF_S = 5.0
+DEFAULT_PROBE_TIMEOUT_S = 30
+DEFAULT_INSTALL_TIMEOUT_S = 300
 
 
 def parse_source_properties(path: Path) -> dict[str, str]:
@@ -50,10 +52,22 @@ def is_valid_xml(path: Path) -> bool:
         return False
 
 
-def default_probe(cmd: list[str]) -> tuple[int, str]:
+def _decode_stream(value: str | bytes | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace").strip()
+    return value.strip()
+
+
+def default_probe(cmd: list[str], timeout_s: float = DEFAULT_PROBE_TIMEOUT_S) -> tuple[int, str]:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout_s)
         return proc.returncode, (proc.stdout + "\n" + proc.stderr).strip()
+    except subprocess.TimeoutExpired as exc:
+        partial = "\n".join(p for p in (_decode_stream(exc.stdout), _decode_stream(exc.stderr)) if p)
+        msg = f"probe timed out after {timeout_s}s"
+        return 124, f"{msg}\n{partial}".strip()
     except OSError as exc:
         return 127, str(exc)
 
@@ -166,13 +180,23 @@ def purge_corrupt_state(sdk_root: Path, purge_ndk: str | None, purge_cmake: str 
             shutil.rmtree(target, ignore_errors=False)
 
 
-def default_sdkmanager_runner(sdkmanager: Path, packages: list[str]) -> tuple[int, str]:
-    proc = subprocess.run(
-        [str(sdkmanager), *packages],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def default_sdkmanager_runner(
+    sdkmanager: Path,
+    packages: list[str],
+    timeout_s: float = DEFAULT_INSTALL_TIMEOUT_S,
+) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            [str(sdkmanager), *packages],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout_s,
+        )
+    except subprocess.TimeoutExpired as exc:
+        partial = "\n".join(p for p in (_decode_stream(exc.stdout), _decode_stream(exc.stderr)) if p)
+        msg = f"sdkmanager timed out after {timeout_s}s"
+        return 124, f"{msg}\n{partial}".strip()
     output = "\n".join(part for part in (proc.stdout.strip(), proc.stderr.strip()) if part)
     return proc.returncode, output
 

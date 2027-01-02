@@ -8,9 +8,11 @@
 import os
 import re
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import ensure_android_ndk as ndk_setup
 import release_toolchain_test as rt
@@ -186,6 +188,18 @@ class EnsureAndroidNdkVerificationTest(unittest.TestCase):
 
             cmake_defects = ndk_setup.verify_cmake(sdk, self.CMAKE, probe=lambda _: (0, "cmake version 3.18.1"))
             self.assertTrue(any("CMake --version check failed" in d for d in cmake_defects), cmake_defects)
+
+    def test_default_sdkmanager_runner_passes_bounded_timeout_and_converts_timeout_to_retryable_rc(self):
+        with mock.patch.object(
+            ndk_setup.subprocess,
+            "run",
+            side_effect=subprocess.TimeoutExpired(cmd=["sdkmanager"], timeout=300, output=b"downloading...", stderr=b""),
+        ) as run_mock:
+            rc, output = ndk_setup.default_sdkmanager_runner(Path("/fake/sdkmanager"), [f"ndk;{self.NDK}"])
+        self.assertEqual(124, rc)
+        self.assertIn("timed out after 300s", output)
+        self.assertIn("downloading...", output)
+        self.assertEqual(ndk_setup.DEFAULT_INSTALL_TIMEOUT_S, run_mock.call_args.kwargs["timeout"])
 
 
 class SingleVerifiedNdkSetupInvariantTest(unittest.TestCase):
