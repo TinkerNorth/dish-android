@@ -506,6 +506,25 @@ class DeviceLaneExecutionGuardWorkflowTest(unittest.TestCase):
             "--require-passed-class com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest",
             api35,
         )
+        tv = rt.job(ci, "instrumented-tv")
+        self.assertIn("target: android-tv", tv)
+        self.assertIn("arch: x86_64", tv)
+        self.assertIn("profile: tv_1080p", tv)
+        self.assertIn("cores: 2", tv)
+        self.assertIn("--suite-name github-api36-tv", tv)
+        self.assertIn("--fail-on-skipped", tv)
+        self.assertIn("--require-passed-class", tv)
+        for cls in (
+            "com.tinkernorth.dish.integration.TvCriticalFlowE2eTest",
+            "com.tinkernorth.dish.integration.TvPlayAndNavigationIntegrationTest",
+            "com.tinkernorth.dish.ui.screens.TvDrawerAndPlayBackComposeTest",
+            "com.tinkernorth.dish.ui.screens.TvMultiStreamDrawersComposeTest",
+            "com.tinkernorth.dish.ui.main.PlayAudioDarkCinemaAndTvTest",
+        ):
+            self.assertIn(cls, tv)
+        gate = rt.job(ci, "instrumented")
+        self.assertIn("instrumented-tv", gate)
+        self.assertIn("--require-suite github-api36-tv", gate)
 
     def test_screenshot_capture_script_rejects_zero_executed_tests(self):
         capture = (ROOT / "scripts/ci_capture_screenshots.sh").read_text(encoding="utf-8")
