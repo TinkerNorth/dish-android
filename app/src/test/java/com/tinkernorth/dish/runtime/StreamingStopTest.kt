@@ -102,6 +102,10 @@ class StreamingStopTest {
         stop.stopEverything()
 
         verifyOrder {
+            soundAlone.clearOnStopAll()
+            screenController.stopAllImmediately()
+            moonlight.disconnectAll()
+            btRegistry.disconnectAll()
             rumble.cancelAll()
             usbManager.releaseAllDirect()
         }

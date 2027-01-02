@@ -111,10 +111,13 @@ class SuppressionRulesTest {
                 if (ok || flag) {
                     Unit
                 }
+                if (ok) Unit else Unit
+                if (ok) { Unit } else { Unit }
+                if (ok) Unit else flag.hashCode()
                 return if (ok) Unit else null
             }
             """.trimIndent()
-        assertEquals(listOf(4, 5), scanQuietUnitSuppressions(sample))
+        assertEquals(listOf(4, 5, 8, 9), scanQuietUnitSuppressions(sample))
     }
 
     private fun collectRepoSuppressions(): Map<String, List<String>> {
@@ -276,8 +279,23 @@ private fun quietUnitBodyEnd(
     val closeParen = openParen?.let(closeForOpen::get)
     val bodyEnd = closeParen?.let { nextSignificant(tokens, it + 1) }?.let { matchEmptyUnitBody(tokens, it) }
     val after = bodyEnd?.let { nextSignificant(tokens, it + 1) }
-    val continuesExpr = after != null && (tokens[after].text == "else" || tokens[after].kind == TokKind.DOT)
-    return if (continuesExpr) null else bodyEnd
+    return when {
+        bodyEnd == null -> null
+        after == null -> bodyEnd
+        tokens[after].kind == TokKind.DOT -> null
+        tokens[after].text != "else" -> bodyEnd
+        else -> matchEmptyElseUnitEnd(tokens, after)
+    }
+}
+
+private fun matchEmptyElseUnitEnd(
+    tokens: List<Tok>,
+    elseIndex: Int,
+): Int? {
+    val elseEnd = nextSignificant(tokens, elseIndex + 1)?.let { matchEmptyUnitBody(tokens, it) }
+    val afterElse = elseEnd?.let { nextSignificant(tokens, it + 1) }
+    val continuesExpr = afterElse != null && tokens[afterElse].kind == TokKind.DOT
+    return if (continuesExpr) null else elseEnd
 }
 
 private fun matchEmptyUnitBody(

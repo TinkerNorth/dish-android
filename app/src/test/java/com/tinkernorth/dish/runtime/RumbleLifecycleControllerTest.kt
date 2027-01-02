@@ -109,6 +109,21 @@ class RumbleLifecycleControllerTest {
         }
 
     @Test
+    fun `detaching a Direct USB synthetic pad silences and evicts its tracked slot`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val f = Fixture(this)
+            val padA = PhysicalGamepadRegistry.Device(id = -1000, name = "DualSense", descriptor = "usb-a")
+            val padB = PhysicalGamepadRegistry.Device(id = -1001, name = "Xbox", descriptor = "usb-b")
+            f.devices.value = mapOf(-1000 to padA, -1001 to padB)
+
+            // Unplug padA while padB stays attached.
+            f.devices.value = mapOf(-1001 to padB)
+            verify(exactly = 1) { f.rumble.cancelSlot("-1000") }
+            verify(exactly = 1) { f.rumble.forgetDirectUsb(-1000) }
+            verify(exactly = 0) { f.rumble.forgetDirectUsb(-1001) }
+        }
+
+    @Test
     fun `saved Moonlight bindings follow pad descriptor identity regardless of connection order`() {
         val (ctx, backing) = mapBackedPrefs()
         val json = Json { ignoreUnknownKeys = true }
@@ -162,6 +177,7 @@ class RumbleLifecycleControllerTest {
         val bindings = MutableStateFlow<Map<String, String>>(emptyMap())
         val satConns = MutableStateFlow<Map<String, SatelliteConnection>>(emptyMap())
         val mlConns = MutableStateFlow<Map<String, MoonlightConnection>>(emptyMap())
+        val devices = MutableStateFlow<Map<Int, PhysicalGamepadRegistry.Device>>(emptyMap())
         val hub =
             mockk<ConnectionCoordinator> {
                 every { this@mockk.bindings } returns this@Fixture.bindings
@@ -174,7 +190,12 @@ class RumbleLifecycleControllerTest {
             mockk<MoonlightConnectionManager> {
                 every { connections } returns mlConns
             }
+        val registry =
+            mockk<PhysicalGamepadRegistry> {
+                every { this@mockk.devices } returns this@Fixture.devices
+            }
         val rumble = mockk<RumbleRouter>(relaxed = true)
-        val controller = RumbleLifecycleController(hub, satellite, moonlight, rumble, scope.backgroundScope).also { it.start() }
+        val controller =
+            RumbleLifecycleController(hub, satellite, moonlight, registry, rumble, scope.backgroundScope).also { it.start() }
     }
 }

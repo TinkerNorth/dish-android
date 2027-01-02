@@ -53,12 +53,14 @@ class StreamingStop
         // Asked of the managers themselves, not of the connections summary, which follows them a
         // moment later and says nothing of a satellite waiting to retry. Active PC screen, sound,
         // and Moonlight streams are stopped immediately rather than waiting on ACCESS_GRACE_MS.
+        // Motors are silenced after session disconnects (so no in-flight packet can re-start a
+        // motor) and before RELEASE_DIRECT hands back claimed USB devices.
         private fun closeSessions() {
-            rumble.cancelAll()
             soundAlone.clearOnStopAll()
             screenController.stopAllImmediately()
             satellite.disconnectAll()
             moonlight.disconnectAll()
             btRegistry.disconnectAll()
+            rumble.cancelAll()
         }
     }

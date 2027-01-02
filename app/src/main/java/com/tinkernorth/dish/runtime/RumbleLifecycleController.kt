@@ -6,6 +6,7 @@ package com.tinkernorth.dish.runtime
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.RumbleRouter
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -80,13 +82,18 @@ class RumbleLifecycleController
         private val hub: ConnectionCoordinator,
         private val satellite: SatelliteConnectionManager,
         private val moonlight: MoonlightConnectionManager,
+        private val registry: PhysicalGamepadRegistry,
         private val rumble: RumbleRouter,
         private val scope: CoroutineScope,
     ) : DefaultLifecycleObserver {
         private var watchJob: Job? = null
+        private var deviceWatchJob: Job? = null
 
         @Volatile
         private var lastActiveSlots: Map<String, String> = emptyMap()
+
+        @Volatile
+        private var lastDirectUsbIds: Set<Int> = emptySet()
 
         @OptIn(ExperimentalCoroutinesApi::class)
         fun start() {
@@ -98,6 +105,13 @@ class RumbleLifecycleController
                     combine(hub.bindings, satLive, mlLive, ::activeRumbleSlotsFor)
                         .distinctUntilChanged()
                         .collect(::applyTransition)
+                }
+            deviceWatchJob =
+                scope.launch {
+                    registry.devices
+                        .map { devices -> devices.keys.filter { it < 0 }.toSet() }
+                        .distinctUntilChanged()
+                        .collect(::applyDirectUsbDevices)
                 }
         }
 
@@ -130,6 +144,17 @@ class RumbleLifecycleController
             lastActiveSlots = next
             for (slotId in slotsToSilenceAfterTransition(previous, next)) {
                 rumble.cancelSlot(slotId)
+            }
+        }
+
+        private fun applyDirectUsbDevices(next: Set<Int>) {
+            val previous = lastDirectUsbIds
+            lastDirectUsbIds = next
+            for (removedId in previous) {
+                if (removedId !in next) {
+                    rumble.cancelSlot(removedId.toString())
+                    rumble.forgetDirectUsb(removedId)
+                }
             }
         }
 

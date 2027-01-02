@@ -356,6 +356,23 @@ class RumbleRouterTest {
         }
     }
 
+    @Test
+    fun `forgetDirectUsb frees slots so more than 16 USB replugs remain tracked by cancelAll`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        for (i in 0 until 24) {
+            val id = -1000 - i
+            h.router.dispatchToSlot(id.toString(), strongMagnitude = 8_000, weakMagnitude = 4_000, durationMs = 200)
+            h.router.forgetDirectUsb(id)
+        }
+        val activeId = -2025
+        h.router.dispatchToSlot(activeId.toString(), strongMagnitude = 10_000, weakMagnitude = 10_000, durationMs = 200)
+
+        h.router.cancelAll()
+
+        verify(exactly = 1) { h.native.sendUsbRumble(activeId, 0, 0, 0) }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(activeId, 0, 0, 0) }
+    }
+
     // ---- activity, the bench entry and the slot-addressed entry ----
 
     @Test
@@ -682,11 +699,34 @@ private class CountingHapticExecutor : Executor {
     }
 }
 
+private class CountingDirectUsbRumbleSink : DirectUsbRumbleSink {
+    var writes = 0L
+
+    override fun sendUsbRumble(
+        deviceId: Int,
+        strong: Int,
+        weak: Int,
+        durationMs: Int,
+    ) {
+        writes += (deviceId.toLong() and 1L) + 1L
+    }
+
+    override fun sendUsbTriggerRumble(
+        deviceId: Int,
+        leftMagnitude: Int,
+        rightMagnitude: Int,
+        durationMs: Int,
+    ) {
+        writes += (deviceId.toLong() and 1L) + 1L
+    }
+}
+
 internal class RumbleRouterDispatchCycle :
     Runnable,
     LongSupplier {
     private val sessions = emptyMap<String, SatelliteConnection>()
     private val phoneRoute = FeedbackRoute(RumbleTarget.Phone, VIRTUAL_SLOT_ID, LightSource("sat:1", 0))
+    private val directUsbRoute = FeedbackRoute(RumbleTarget.DirectUsb(-1000), "-1000", LightSource("sat:1", 1))
     private val staticRoutes =
         FeedbackRoutes(
             sessions = sessions,
@@ -694,12 +734,13 @@ internal class RumbleRouterDispatchCycle :
             states = emptyArray(),
             slots = emptyArray(),
             handles = IntArray(0),
-            routeHandles = intArrayOf(RUMBLE_DISPATCH_HANDLE),
-            routeControllers = intArrayOf(0),
-            routes = arrayOf(phoneRoute),
+            routeHandles = intArrayOf(RUMBLE_DISPATCH_HANDLE, RUMBLE_DISPATCH_HANDLE),
+            routeControllers = intArrayOf(0, 1),
+            routes = arrayOf(phoneRoute, directUsbRoute),
         )
     private val activity = FeedbackActivityStore()
     private val executor = CountingHapticExecutor()
+    private val usbSink = CountingDirectUsbRumbleSink()
     private val context =
         mockk<Context>(relaxed = true) {
             every { getSystemService(any<String>()) } returns null
@@ -710,8 +751,7 @@ internal class RumbleRouterDispatchCycle :
     private val router =
         RumbleRouter(
             context = context,
-            satellite = mockk(relaxed = true),
-            native = PhysicalInputNative(),
+            usbSink = usbSink,
             rumbleEnabled = rumbleEnabled,
             feedbackActivity = activity,
             sdkInt = Build.VERSION_CODES.S,
@@ -721,8 +761,9 @@ internal class RumbleRouterDispatchCycle :
         )
 
     init {
-        // Warm per-slot FeedbackActivityStore bucket once (attach time).
+        // Warm per-slot FeedbackActivityStore buckets once (attach time).
         router.dispatch(RUMBLE_DISPATCH_HANDLE, 0, 10_000, 5_000, 100)
+        router.dispatch(RUMBLE_DISPATCH_HANDLE, 1, 10_000, 5_000, 100)
     }
 
     override fun run() {
@@ -730,10 +771,17 @@ internal class RumbleRouterDispatchCycle :
             val strong = (i * 31) and 0xFFFF
             val weak = (i * 17) and 0xFFFF
             router.dispatch(RUMBLE_DISPATCH_HANDLE, 0, strong, weak, 120)
+            router.dispatch(RUMBLE_DISPATCH_HANDLE, 1, strong, weak, 120)
             router.dispatchToRoute(phoneRoute, strong, weak, 120)
+            router.dispatchToRoute(directUsbRoute, strong, weak, 120)
             router.dispatchToSlot(VIRTUAL_SLOT_ID, strong, weak, 120)
+            router.driveDirectTriggers(-1000, strong, weak, 120)
+            router.cancelSlot(VIRTUAL_SLOT_ID)
+            router.cancelSlot("-1000")
+            router.cancelSlot("42")
+            router.cancelAll()
         }
     }
 
-    override fun getAsLong(): Long = executor.scheduled
+    override fun getAsLong(): Long = executor.scheduled + usbSink.writes
 }
