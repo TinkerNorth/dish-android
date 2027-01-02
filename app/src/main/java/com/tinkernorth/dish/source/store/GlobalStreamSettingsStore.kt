@@ -5,7 +5,6 @@ package com.tinkernorth.dish.source.store
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
@@ -20,6 +19,7 @@ import com.tinkernorth.dish.core.model.streamHdrPreferenceOf
 import com.tinkernorth.dish.core.model.streamResolutionPresetOf
 import com.tinkernorth.dish.core.model.streamSessionModePreferenceOf
 import com.tinkernorth.dish.core.model.streamSoundStrategyPreferenceOf
+import com.tinkernorth.dish.repository.SafeJsonPref
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -31,33 +31,33 @@ import javax.inject.Singleton
  * frame pacing / 4:2:0 color) and is inherited by every PC and game unless overridden.
  */
 @Singleton
-class GlobalStreamSettingsStore
+class GlobalStreamSettingsStore private constructor(
+    private val storage: SafeJsonPref<PersistedStreamOverrideDto>,
+) : AbstractStateSource<StreamQuickSettings>(
+        initialState = storage.read().toStreamQuickSettings(),
+    ) {
     @Inject
     constructor(
         @ApplicationContext context: Context,
-    ) : AbstractStateSource<StreamQuickSettings>(
-            initialState = loadGlobalStreamSettings(context),
-        ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    ) : this(createGlobalStreamStorage(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)))
 
-        fun update(settings: StreamQuickSettings) {
-            val normalized = settings.normalized()
-            prefs.edit { putString(PREF_DEFAULTS, encodeGlobalStreamSettings(normalized)) }
+    fun update(settings: StreamQuickSettings) {
+        val normalized = settings.normalized()
+        if (storage.write(normalized.toPersistedDto())) {
             setState(normalized)
         }
-
-        fun reset() {
-            val defaults = StreamQuickSettings()
-            prefs.edit { remove(PREF_DEFAULTS) }
-            setState(defaults)
-        }
-
-        companion object {
-            const val PREFS_NAME = "dish_global_stream_settings"
-            const val PREF_DEFAULTS = "stream_defaults"
-        }
     }
+
+    fun reset() {
+        storage.clear()
+        setState(StreamQuickSettings())
+    }
+
+    companion object {
+        const val PREFS_NAME = "dish_global_stream_settings"
+        const val PREF_DEFAULTS = "stream_defaults"
+    }
+}
 
 @Serializable
 internal data class PersistedStreamOverrideDto(
@@ -119,46 +119,51 @@ internal fun decodeStreamOverride(raw: String?): StreamSettingsOverride {
     )
 }
 
-internal fun encodeGlobalStreamSettings(s: StreamQuickSettings): String {
-    val n = s.normalized()
-    val dto =
-        PersistedStreamOverrideDto(
-            resolution = n.resolution.wire,
-            refreshRateHz = n.refreshRateHz,
-            hdr = n.hdr.wire,
-            bitrateMbps = n.bitrateMbps,
-            pacing = n.pacing.wire,
-            codec = n.codec.wire,
-            chroma = n.chroma.wire,
-            audioChannels = n.audioChannels.wire,
-            displayStrategy = n.displayStrategy.wire,
-            sessionMode = n.sessionMode.wire,
-            soundStrategy = n.soundStrategy.wire,
-        )
-    return streamSettingsJson.encodeToString(PersistedStreamOverrideDto.serializer(), dto)
-}
-
 internal fun decodeGlobalStreamSettings(raw: String?): StreamQuickSettings {
     if (raw.isNullOrBlank()) return StreamQuickSettings()
     val dto =
         runCatching { streamSettingsJson.decodeFromString(PersistedStreamOverrideDto.serializer(), raw) }
             .getOrNull() ?: return StreamQuickSettings()
-    return StreamQuickSettings(
-        resolution = streamResolutionPresetOf(dto.resolution),
-        refreshRateHz = clampStreamRefreshHz(dto.refreshRateHz ?: 0),
-        hdr = streamHdrPreferenceOf(dto.hdr),
-        bitrateMbps = clampStreamBitrateMbps(dto.bitrateMbps ?: 0),
-        pacing = streamFramePacingOf(dto.pacing),
-        codec = streamCodecPreferenceOf(dto.codec),
-        chroma = streamChromaPreferenceOf(dto.chroma),
-        audioChannels = streamAudioChannelsPreferenceOf(dto.audioChannels),
-        displayStrategy = streamDisplayStrategyPreferenceOf(dto.displayStrategy),
-        sessionMode = streamSessionModePreferenceOf(dto.sessionMode),
-        soundStrategy = streamSoundStrategyPreferenceOf(dto.soundStrategy),
-    )
+    return dto.toStreamQuickSettings()
 }
 
-private fun loadGlobalStreamSettings(context: Context): StreamQuickSettings {
-    val prefs = context.getSharedPreferences(GlobalStreamSettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return decodeGlobalStreamSettings(prefs.getString(GlobalStreamSettingsStore.PREF_DEFAULTS, null))
-}
+private fun StreamQuickSettings.toPersistedDto(): PersistedStreamOverrideDto =
+    PersistedStreamOverrideDto(
+        resolution = resolution.wire,
+        refreshRateHz = refreshRateHz,
+        hdr = hdr.wire,
+        bitrateMbps = bitrateMbps,
+        pacing = pacing.wire,
+        codec = codec.wire,
+        chroma = chroma.wire,
+        audioChannels = audioChannels.wire,
+        displayStrategy = displayStrategy.wire,
+        sessionMode = sessionMode.wire,
+        soundStrategy = soundStrategy.wire,
+    )
+
+private fun PersistedStreamOverrideDto.toStreamQuickSettings(): StreamQuickSettings =
+    StreamQuickSettings(
+        resolution = streamResolutionPresetOf(resolution),
+        refreshRateHz = clampStreamRefreshHz(refreshRateHz ?: 0),
+        hdr = streamHdrPreferenceOf(hdr),
+        bitrateMbps = clampStreamBitrateMbps(bitrateMbps ?: 0),
+        pacing = streamFramePacingOf(pacing),
+        codec = streamCodecPreferenceOf(codec),
+        chroma = streamChromaPreferenceOf(chroma),
+        audioChannels = streamAudioChannelsPreferenceOf(audioChannels),
+        displayStrategy = streamDisplayStrategyPreferenceOf(displayStrategy),
+        sessionMode = streamSessionModePreferenceOf(sessionMode),
+        soundStrategy = streamSoundStrategyPreferenceOf(soundStrategy),
+    )
+
+private fun createGlobalStreamStorage(prefs: SharedPreferences): SafeJsonPref<PersistedStreamOverrideDto> =
+    SafeJsonPref(
+        prefsProvider = { prefs },
+        key = GlobalStreamSettingsStore.PREF_DEFAULTS,
+        json = streamSettingsJson,
+        serializer = PersistedStreamOverrideDto.serializer(),
+        empty = PersistedStreamOverrideDto(),
+        logTag = "GlobalStreamSettings",
+        decodeFailureMessage = "Failed to decode global stream defaults; treating as defaults.",
+    )

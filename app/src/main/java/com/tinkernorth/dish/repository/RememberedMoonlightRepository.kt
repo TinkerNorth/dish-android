@@ -4,8 +4,6 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
-import android.util.Log
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.interfaces.KeyedRepository
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,9 +32,20 @@ class RememberedMoonlightRepository
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
 
+        private val storage =
+            SafeJsonPref(
+                prefsProvider = { prefs },
+                key = KEY_HOSTS,
+                json = json,
+                serializer = ListSerializer(RememberedMoonlight.serializer()),
+                empty = emptyList(),
+                logTag = TAG,
+                decodeFailureMessage = "Failed to decode moonlight host list; treating as empty.",
+            )
+
         private val writeLock = Any()
 
-        private val _entries = MutableStateFlow(readAllFromPrefs())
+        private val _entries = MutableStateFlow(storage.read())
         val entries: StateFlow<List<RememberedMoonlight>> = _entries.asStateFlow()
 
         override fun keyOf(value: RememberedMoonlight): String = value.id
@@ -44,16 +53,6 @@ class RememberedMoonlightRepository
         override fun get(key: String): RememberedMoonlight? = _entries.value.firstOrNull { it.id == key }
 
         override fun all(): List<RememberedMoonlight> = _entries.value
-
-        private fun readAllFromPrefs(): List<RememberedMoonlight> {
-            val raw = prefs.getString(KEY_HOSTS, null) ?: return emptyList()
-            return runCatching {
-                json.decodeFromString(ListSerializer(RememberedMoonlight.serializer()), raw)
-            }.getOrElse { err ->
-                Log.w(TAG, "Failed to decode moonlight host list; treating as empty. Cause: ${err.javaClass.simpleName}")
-                emptyList()
-            }
-        }
 
         override fun put(
             key: String,
@@ -64,28 +63,22 @@ class RememberedMoonlightRepository
                 list.removeAll { it.id == key }
                 list += value
                 val updated = list.toList()
-                persist(updated)
-                _entries.value = updated
+                if (storage.write(updated)) _entries.value = updated
             }
         }
 
         override fun remove(key: String) {
             synchronized(writeLock) {
                 val list = _entries.value.filterNot { it.id == key }
-                persist(list)
-                _entries.value = list
+                if (storage.write(list)) _entries.value = list
             }
         }
 
         override fun clear() {
             synchronized(writeLock) {
-                prefs.edit { remove(KEY_HOSTS) }
+                storage.clear()
                 _entries.value = emptyList()
             }
-        }
-
-        private fun persist(list: List<RememberedMoonlight>) {
-            prefs.edit { putString(KEY_HOSTS, json.encodeToString(ListSerializer(RememberedMoonlight.serializer()), list)) }
         }
 
         private companion object {

@@ -4,8 +4,6 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
-import android.util.Log
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.interfaces.KeyedRepository
 import com.tinkernorth.dish.core.model.RememberedScreenApps
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -46,9 +44,22 @@ class RememberedScreenAppsRepository
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
 
+        private val storage =
+            SafeJsonPref(
+                prefsProvider = { prefs },
+                key = KEY_APPS,
+                json = json,
+                serializer = ListSerializer(RememberedScreenApps.serializer()),
+                empty = emptyList(),
+                logTag = TAG,
+                decodeFailureMessage =
+                    "Failed to decode remembered screen apps; treating them as empty. " +
+                        "User-facing impact: offline play cards show Desktop until the PC answers.",
+            )
+
         private val writeLock = Any()
 
-        private val _entries = MutableStateFlow(readAllFromPrefs())
+        private val _entries = MutableStateFlow(storage.read().associateBy { it.id })
 
         val entries: StateFlow<Map<String, RememberedScreenApps>> = _entries.asStateFlow()
 
@@ -65,7 +76,12 @@ class RememberedScreenAppsRepository
 
         override fun remove(key: String) = change { it - key }
 
-        override fun clear() = change { emptyMap() }
+        override fun clear() {
+            synchronized(writeLock) {
+                storage.clear()
+                _entries.value = emptyMap()
+            }
+        }
 
         fun move(
             fromId: String,
@@ -80,24 +96,8 @@ class RememberedScreenAppsRepository
                 val before = _entries.value
                 val after = step(before)
                 if (after == before) return
-                val raw = json.encodeToString(ListSerializer(RememberedScreenApps.serializer()), after.values.toList())
-                prefs.edit { putString(KEY_APPS, raw) }
-                _entries.value = after
+                if (storage.write(after.values.toList())) _entries.value = after
             }
-        }
-
-        private fun readAllFromPrefs(): Map<String, RememberedScreenApps> {
-            val raw = prefs.getString(KEY_APPS, null) ?: return emptyMap()
-            return runCatching { json.decodeFromString(ListSerializer(RememberedScreenApps.serializer()), raw) }
-                .getOrElse { err ->
-                    Log.w(
-                        TAG,
-                        "Failed to decode remembered screen apps; treating them as empty. " +
-                            "User-facing impact: offline play cards show Desktop until the PC answers. " +
-                            "Cause: ${err.javaClass.simpleName}",
-                    )
-                    emptyList()
-                }.associateBy { it.id }
         }
 
         private companion object {

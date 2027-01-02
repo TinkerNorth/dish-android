@@ -3,8 +3,6 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
-import android.util.Log
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.interfaces.KeyedRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
@@ -29,26 +27,25 @@ class MotionPreferenceRepository
         private val prefs by lazy {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
+        private val storage =
+            SafeJsonPref(
+                prefsProvider = { prefs },
+                key = KEY_LIST,
+                json = json,
+                serializer = ListSerializer(MotionPreference.serializer()),
+                empty = emptyList(),
+                logTag = TAG,
+                decodeFailureMessage =
+                    "Failed to decode motion-preference list; treating as empty. " +
+                        "User-facing impact: all per-slot motion toggles reset to default.",
+            )
         private val writeLock = Any()
 
         override fun keyOf(value: MotionPreference): String = value.slotId
 
         override fun get(key: String): MotionPreference? = all().firstOrNull { it.slotId == key }
 
-        override fun all(): List<MotionPreference> {
-            val raw = prefs.getString(KEY_LIST, null) ?: return emptyList()
-            return runCatching {
-                json.decodeFromString(ListSerializer(MotionPreference.serializer()), raw)
-            }.getOrElse { err ->
-                Log.w(
-                    TAG,
-                    "Failed to decode motion-preference list; treating as empty. " +
-                        "User-facing impact: all per-slot motion toggles reset to default. " +
-                        "Cause: ${err.javaClass.simpleName}: ${err.message}",
-                )
-                emptyList()
-            }
-        }
+        override fun all(): List<MotionPreference> = storage.read()
 
         override fun put(
             key: String,
@@ -58,26 +55,21 @@ class MotionPreferenceRepository
                 val list = all().toMutableList()
                 list.removeAll { it.slotId == key }
                 list += value
-                persist(list)
+                storage.write(list)
             }
         }
 
         override fun remove(key: String) {
             synchronized(writeLock) {
                 val list = all().filterNot { it.slotId == key }
-                persist(list)
+                storage.write(list)
             }
         }
 
         override fun clear() {
             synchronized(writeLock) {
-                prefs.edit { remove(KEY_LIST) }
+                storage.clear()
             }
-        }
-
-        private fun persist(list: List<MotionPreference>) {
-            val raw = json.encodeToString(ListSerializer(MotionPreference.serializer()), list)
-            prefs.edit { putString(KEY_LIST, raw) }
         }
 
         private companion object {

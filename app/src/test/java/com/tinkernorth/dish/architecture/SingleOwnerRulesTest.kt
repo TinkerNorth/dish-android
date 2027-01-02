@@ -42,4 +42,23 @@ class SingleOwnerRulesTest {
             filesMatching(Regex("""(?<![A-Za-z0-9_])Socket\(""")).sorted(),
         )
     }
+
+    // JSON-backed SharedPreferences stores must go through SafeJsonPrefs so an unreadable or
+    // corrupt stored payload is never silently treated as empty and overwritten on the next save.
+    @Test
+    fun `persisted JSON SharedPreferences stores decode only through SafeJsonPrefs`() {
+        val rawPersistedJsonDecoders =
+            sources
+                .filter { (path, body) ->
+                    (path.contains("/repository/") || path.contains("/source/store/")) &&
+                        "decodeFromString" in body &&
+                        ("SharedPreferences" in body || "getSharedPreferences(" in body)
+                }.keys
+                .map { it.substringAfterLast('/') }
+                .sorted()
+        assertEquals(
+            listOf("GlobalStreamSettingsStore.kt", "SafeJsonPrefs.kt"),
+            rawPersistedJsonDecoders,
+        )
+    }
 }

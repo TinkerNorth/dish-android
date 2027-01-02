@@ -4,8 +4,6 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
-import android.util.Log
-import androidx.core.content.edit
 import com.tinkernorth.dish.core.model.ControlPlacement
 import com.tinkernorth.dish.core.model.DEFAULT_SIZE_PERCENT
 import com.tinkernorth.dish.core.model.GamepadSkin
@@ -44,6 +42,19 @@ class PadArrangementRepository
     ) {
         private val prefs by lazy { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
+        private val storage =
+            SafeJsonPrefKeyed(
+                prefsProvider = { prefs },
+                json = json,
+                serializer = StoredPadArrangement.serializer(),
+                logTag = TAG,
+                failureMessageFor = { key, err ->
+                    "Failed to decode the pad arrangement under $key; treating it as untouched. " +
+                        "User-facing impact: that skin's controls go back to where the skin puts them. " +
+                        "Cause: ${err.javaClass.simpleName}: ${err.message}"
+                },
+            )
+
         fun all(): Map<GamepadSkin, PadArrangement> = GamepadSkin.entries.mapNotNull(::storedPairFor).toMap()
 
         fun allByOrientation(): Map<PadArrangementKey, PadArrangement> = allKeys().mapNotNull(::storedKeyedPairFor).toMap()
@@ -53,15 +64,14 @@ class PadArrangementRepository
             arrangement: PadArrangement,
             orientation: PadOrientation = PadOrientation.LANDSCAPE,
         ) {
-            val raw = json.encodeToString(StoredPadArrangement.serializer(), storedFrom(arrangement))
-            prefs.edit { putString(arrangementKeyFor(skin, orientation), raw) }
+            storage.write(arrangementKeyFor(skin, orientation), storedFrom(arrangement))
         }
 
         fun remove(
             skin: GamepadSkin,
             orientation: PadOrientation = PadOrientation.LANDSCAPE,
         ) {
-            prefs.edit { remove(arrangementKeyFor(skin, orientation)) }
+            storage.remove(arrangementKeyFor(skin, orientation))
         }
 
         private fun allKeys(): List<PadArrangementKey> =
@@ -78,25 +88,7 @@ class PadArrangementRepository
         private fun read(
             skin: GamepadSkin,
             orientation: PadOrientation,
-        ): PadArrangement? {
-            val key = arrangementKeyFor(skin, orientation)
-            val raw = prefs.getString(key, null) ?: return null
-            val stored = runCatching { json.decodeFromString(StoredPadArrangement.serializer(), raw) }
-            stored.exceptionOrNull()?.let { err -> logUnreadable(key, err) }
-            return stored.getOrNull()?.let(::arrangementFrom)
-        }
-
-        private fun logUnreadable(
-            key: String,
-            err: Throwable,
-        ) {
-            Log.w(
-                TAG,
-                "Failed to decode the pad arrangement under $key; treating it as untouched. " +
-                    "User-facing impact: that skin's controls go back to where the skin puts them. " +
-                    "Cause: ${err.javaClass.simpleName}: ${err.message}",
-            )
-        }
+        ): PadArrangement? = storage.read(arrangementKeyFor(skin, orientation))?.let(::arrangementFrom)
 
         companion object {
             const val PREFS_NAME = "pad_arrangements"
