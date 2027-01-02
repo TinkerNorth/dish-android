@@ -49,15 +49,23 @@ void sleepUntilNextHeartbeat(Session& s, const int intervalMs) {
     }
 }
 
-bool pushChunk(Session& s, const int32_t handle, const Framed* datagrams, const size_t count) {
+void noteOversize(Session& s, const uint16_t msgType, const size_t size) noexcept {
+    if (!s.oversizeLogged.exchange(true, std::memory_order_relaxed)) {
+        dish_log::error("send: refusing oversize payload (%u > %u bytes, msgType 0x%04X)",
+                        static_cast<unsigned>(size),
+                        static_cast<unsigned>(dish_wire::MAX_INNER_PAYLOAD_BYTES),
+                        static_cast<unsigned>(msgType));
+    }
+}
+
+bool pushChunk(Session& s, const uint32_t sessionEpoch, const uint32_t audioEpoch,
+               const Framed* datagrams, const size_t count) noexcept {
     const bool observe = s.observeEnabled.load(std::memory_order_relaxed);
-    return s.tx->tryEmplaceData([&](TxItem& item) {
-        item.kind = TxItem::Kind::Data;
-        item.handle = handle;
+    return s.tx->leave([&](TxItem& item) noexcept {
+        item.sessionEpoch = sessionEpoch;
+        item.audioEpoch = audioEpoch;
         item.count = static_cast<uint8_t>(count);
-        item.stage1DeviceId = 0;
-        item.stage1ReapNs = 0;
-        item.enqueuedNs = 0;
+        uint8_t itemFlags = 0U;
         size_t offset = 0;
         for (size_t i = 0; i < count; ++i) {
             const Framed& d = datagrams[i];
@@ -65,17 +73,73 @@ bool pushChunk(Session& s, const int32_t handle, const Framed* datagrams, const 
             meta.offset = static_cast<uint16_t>(offset);
             meta.innerLen = d.innerLen;
             meta.msgType = d.msgType;
-            meta.tally = static_cast<uint8_t>(d.tally);
             meta.controller = d.controller;
-            meta.closesStage1 = d.closesStage1;
+            meta.flags = TxFrameMeta::packFlags(static_cast<uint8_t>(d.tally), d.closesStage1);
             memcpy(item.data + offset, d.inner, d.innerLen);
             offset += d.innerLen;
-            if (d.closesStage1 && item.stage1ReapNs == 0) {
-                hotpath::takePendingStage1(item.stage1DeviceId, item.stage1ReapNs);
+            if (d.closesStage1 && (itemFlags & dish_session::TX_ITEM_HAS_STAGE1) == 0U &&
+                hotpath::takePendingStage1(item.stage1DeviceId, item.stage1ReapNs)) {
+                itemFlags |= dish_session::TX_ITEM_HAS_STAGE1;
             }
         }
-        if (observe) item.enqueuedNs = hotpath::nowMonotonicNs();
+        if (observe) {
+            item.enqueuedNs = hotpath::nowMonotonicNs();
+            itemFlags |= dish_session::TX_ITEM_HAS_ENQUEUED_NS;
+        }
+        item.flags = itemFlags;
     });
+}
+
+size_t enqueueAndDispatch(const SessionRef& ref, const Framed* datagrams, const size_t count,
+                          const uint32_t audioEpoch, const bool deferred) noexcept {
+    if (!ref || datagrams == nullptr || count == 0) return 0;
+    Session& s = *ref.entry;
+    if (!s.open.load(std::memory_order_acquire) || !s.tx) return 0;
+    const uint64_t stamp = s.sessionStamp.load(std::memory_order_acquire);
+    const uint32_t sessionEpoch = dish_session::sessionStampEpoch(stamp);
+    if (dish_session::sessionStampHandle(stamp) != ref.handle || sessionEpoch == 0U) return 0;
+    if (s.counter.load(std::memory_order_acquire) > dish_counter::kCounterMaxWire) return 0;
+
+    size_t accepted = 0;
+    size_t pos = 0;
+    while (pos < count) {
+        size_t chunkCount = 0;
+        size_t chunkBytes = 0;
+        while (pos + chunkCount < count && chunkCount < TX_MAX_BATCH) {
+            const Framed& d = datagrams[pos + chunkCount];
+            const size_t len = d.innerLen;
+            if (len > TX_BUFFER_BYTES) {
+                noteOversize(s, d.msgType,
+                             len > dish_wire::INNER_HEADER_BYTES
+                                 ? len - dish_wire::INNER_HEADER_BYTES
+                                 : len);
+                return accepted;
+            }
+            if (chunkCount > 0 && chunkBytes + len > TX_BUFFER_BYTES) break;
+            chunkBytes += len;
+            chunkCount++;
+        }
+        if (chunkCount == 0) break;
+        if (!pushChunk(s, sessionEpoch, audioEpoch, datagrams + pos, chunkCount)) break;
+        if (deferred) {
+            s.tx->handOver();
+        } else {
+            dish_session::sendOnThisThread(s);
+        }
+        accepted += chunkCount;
+        pos += chunkCount;
+    }
+    return accepted;
+}
+
+bool frameChecked(const SessionRef& session, Framed& out, const uint16_t msgType,
+                  const uint8_t* payload, const uint16_t payloadLen) noexcept {
+    if (payload == nullptr && payloadLen > 0) return false;
+    if (!frame(out, msgType, payload, payloadLen)) {
+        if (session) noteOversize(*session, msgType, payloadLen);
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -84,6 +148,7 @@ bool frame(Framed& out, const uint16_t msgType, const uint8_t* payload, const ui
     // Sized from the contract's datagram ceiling, not from the message set:
     // MSG_MIC_AUDIO carries a whole Opus packet, and the bound has to hold
     // structurally rather than by what today's senders happen to emit.
+    if (payload == nullptr && payloadLen > 0) return false;
     if (!dish_wire::innerPayloadFits(payloadLen)) return false;
     dish_bits::storeBe16(out.inner, msgType);
     dish_bits::storeBe16(out.inner + 2, payloadLen);
@@ -94,36 +159,25 @@ bool frame(Framed& out, const uint16_t msgType, const uint8_t* payload, const ui
 }
 
 size_t sendFramed(const SessionRef& ref, const Framed* datagrams, const size_t count) {
-    if (!ref || datagrams == nullptr || count == 0) return 0;
-    Session& s = *ref.entry;
-    if (s.openHandle.load(std::memory_order_acquire) != ref.handle || !s.tx) return 0;
-    if (s.counter.load(std::memory_order_acquire) > 0xFFFFFFFFULL) return 0;
+    return enqueueAndDispatch(ref, datagrams, count, 0U, false);
+}
 
-    size_t accepted = 0;
-    size_t pos = 0;
-    while (pos < count) {
-        size_t chunkCount = 0;
-        size_t chunkBytes = 0;
-        while (pos + chunkCount < count && chunkCount < TX_MAX_BATCH) {
-            const size_t len = datagrams[pos + chunkCount].innerLen;
-            if (len > TX_BUFFER_BYTES) return accepted;
-            if (chunkCount > 0 && chunkBytes + len > TX_BUFFER_BYTES) break;
-            chunkBytes += len;
-            chunkCount++;
-        }
-        if (chunkCount == 0) break;
-        if (!pushChunk(s, ref.handle, datagrams + pos, chunkCount)) break;
-        accepted += chunkCount;
-        pos += chunkCount;
-    }
-    return accepted;
+size_t sendFramedDeferred(const SessionRef& ref, const Framed* datagrams, const size_t count) {
+    return enqueueAndDispatch(ref, datagrams, count, 0U, true);
 }
 
 bool sendEncrypted(const SessionRef& session, const uint16_t msgType, const uint8_t* payload,
                    const uint16_t payloadLen) {
     Framed d;
-    if (!frame(d, msgType, payload, payloadLen)) return false;
+    if (!frameChecked(session, d, msgType, payload, payloadLen)) return false;
     return sendFramed(session, &d, 1) == 1;
+}
+
+bool sendDeferred(const SessionRef& session, const uint16_t msgType, const uint8_t* payload,
+                  const uint16_t payloadLen) {
+    Framed d;
+    if (!frameChecked(session, d, msgType, payload, payloadLen)) return false;
+    return sendFramedDeferred(session, &d, 1) == 1;
 }
 
 XUSB_REPORT xusbReportOf(const gamepad::DeviceState& s) {
@@ -181,7 +235,9 @@ void sendBattery(const SessionRef& session, const int controllerIndex, const int
     uint8_t payload[dish_wire::BATTERY_PAYLOAD_BYTES];
     dish_wire::encodeBatteryPayload(payload, dish_bits::lowByte(controllerIndex),
                                     dish_bits::lowByte(level), dish_bits::lowByte(status));
-    sendEncrypted(session, dish_wire::MSG_BATTERY, payload, sizeof(payload));
+    // Battery updates may arrive from background/IO threads; defer so they never hold the send
+    // turn ahead of URGENT_AUDIO input threads (N3).
+    sendDeferred(session, dish_wire::MSG_BATTERY, payload, sizeof(payload));
 }
 
 void frameTouchpad(Framed& out, const int32_t protocolVersion, const uint8_t idx,
@@ -381,10 +437,13 @@ bool sendMicFrame(const SessionRef& session, const uint8_t idx, const int16_t* p
                                                   dish_wire::AUDIO_WIRE_MAX_OPUS_BYTES);
     if (opusBytes == 0) return false;
     if (s.audioHandle.load(std::memory_order_acquire) != session.handle) return false;
+    if (epoch == 0U || s.audioEpoch.load(std::memory_order_acquire) != epoch) return false;
     const uint16_t seq = slot.seq++; // u16, wraps by design (contract §Controller audio)
     dish_wire::encodeAudioFrameHeader(payload, idx, seq);
     const auto payloadLen = static_cast<uint16_t>(dish_wire::AUDIO_WIRE_HEADER_BYTES + opusBytes);
-    return sendEncrypted(session, dish_wire::MSG_MIC_AUDIO, payload, payloadLen);
+    Framed d;
+    if (!frameChecked(session, d, dish_wire::MSG_MIC_AUDIO, payload, payloadLen)) return false;
+    return enqueueAndDispatch(session, &d, 1, epoch, false) == 1;
 }
 
 bool sendHeartbeat(const SessionRef& session) {
@@ -393,10 +452,12 @@ bool sendHeartbeat(const SessionRef& session) {
     const bool namesTheEpoch =
         screen.granted && session->protocolVersion.load(std::memory_order_relaxed) >=
                               dish_wire::PROTOCOL_VERSION_SCREEN;
-    if (!namesTheEpoch) return sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0);
+    // Defer heartbeats to the URGENT_AUDIO overflow sender thread so nice-0 / background callers
+    // never hold the send turn across sendto() ahead of RT input threads (N3).
+    if (!namesTheEpoch) return sendDeferred(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0);
     uint8_t payload[dish_wire::SCREEN_EPOCH_PAYLOAD_BYTES];
     dish_wire::encodeScreenEpochPayload(payload, screen.epoch);
-    return sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, payload, sizeof(payload));
+    return sendDeferred(session, dish_wire::MSG_HEARTBEAT_PING, payload, sizeof(payload));
 }
 
 // A heartbeat started for a session that closed before it began ends at its next ping instead of
@@ -404,12 +465,14 @@ bool sendHeartbeat(const SessionRef& session) {
 void runHeartbeat(const SessionRef& session, const std::atomic<int>& intervalMs) {
     Session& s = *session;
     while (s.heartbeat.running() && dish_session::readMaterial(s).handle == session.handle) {
-        sendHeartbeat(session);
+        // Stamp ping timing and missed-ack count BEFORE sending so a fast or synchronous ACK
+        // pairs with this ping and clears missedAcks cleanly (X-20).
+        const int interval = intervalMs.load(std::memory_order_relaxed);
         s.rtt.pings.fetch_add(1, std::memory_order_relaxed);
         armLatencyPing(s);
-
-        const int interval = intervalMs.load(std::memory_order_relaxed);
         countMissedAck(s, interval);
+        sendHeartbeat(session);
+
         sleepUntilNextHeartbeat(s, interval);
     }
 }
