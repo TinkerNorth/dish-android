@@ -306,6 +306,8 @@ class PlayLaunchCoordinator internal constructor(
         scope.launch { screenControl.setCastOverlay(connectionId, mode) }
     }
 
+    val wakingConnectionIds: StateFlow<Set<String>> get() = wakeOnLan.wakingConnectionIds
+
     fun wakePc(
         connectionId: String,
         macAddress: String,
@@ -320,6 +322,8 @@ class PlayLaunchCoordinator internal constructor(
             isReachable = ::isScreenStateReady,
         )
     }
+
+    fun cancelWakePc(connectionId: String) = wakeOnLan.cancel(connectionId)
 
     private fun isScreenStateReady(connectionId: String): Boolean = screenControl.screenOf(connectionId)?.state != null
 

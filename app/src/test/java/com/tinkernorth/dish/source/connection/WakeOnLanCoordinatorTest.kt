@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.net.WOL_POLL_BUDGET_MS
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -41,11 +42,13 @@ class WakeOnLanCoordinatorTest {
             runCurrent()
             assertEquals(listOf("AA:BB:CC:DD:EE:FF" to "192.168.1.20"), sent)
             assertEquals(listOf("pc-1"), reconnects)
+            assertEquals(setOf("pc-1"), coordinator.wakingConnectionIds.value)
 
             reachable = true
             advanceTimeBy(5_000L)
             advanceUntilIdle()
             assertEquals(1, reconnects.size)
+            assertEquals(emptySet<String>(), coordinator.wakingConnectionIds.value)
         }
 
     @Test
@@ -58,13 +61,37 @@ class WakeOnLanCoordinatorTest {
             failing.wakePc("pc-1", "AA:BB:CC:DD:EE:FF", null, reconnect = reconnects::add, isReachable = { false })
             advanceUntilIdle()
             assertEquals(emptyList<String>(), reconnects)
+            assertEquals(emptySet<String>(), failing.wakingConnectionIds.value)
 
             val succeeding = WakeOnLanCoordinator(scope = this, ioDispatcher = ioDispatcher, sendPacket = { _, _ -> true })
             succeeding.wakePc("pc-2", "AA:BB:CC:DD:EE:FF", null, reconnect = reconnects::add, isReachable = { false })
             runCurrent()
             assertEquals(listOf("pc-2"), reconnects)
+            assertEquals(setOf("pc-2"), succeeding.wakingConnectionIds.value)
             succeeding.cancel("pc-2")
+            assertEquals(emptySet<String>(), succeeding.wakingConnectionIds.value)
             advanceUntilIdle()
             assertEquals(1, reconnects.size)
+        }
+
+    @Test
+    fun `polling budget is 90 seconds so slow-booting PCs keep polling past 35 seconds`() =
+        runTest {
+            assertEquals(90_000L, WOL_POLL_BUDGET_MS)
+            val ioDispatcher = StandardTestDispatcher(testScheduler)
+            val reconnects = mutableListOf<String>()
+            val coordinator =
+                WakeOnLanCoordinator(scope = this, ioDispatcher = ioDispatcher, sendPacket = { _, _ -> true })
+
+            coordinator.wakePc("pc-slow", "AA:BB:CC:DD:EE:FF", "192.168.1.20", reconnect = reconnects::add, isReachable = { false })
+            advanceTimeBy(60_000L)
+            runCurrent()
+            assertEquals(13, reconnects.size)
+            assertEquals(setOf("pc-slow"), coordinator.wakingConnectionIds.value)
+
+            advanceTimeBy(30_000L)
+            advanceUntilIdle()
+            assertEquals(18, reconnects.size)
+            assertEquals(emptySet<String>(), coordinator.wakingConnectionIds.value)
         }
 }

@@ -116,6 +116,7 @@ data class PcDetailUi(
     val canConfigureStreamQuality: Boolean = false,
     val streamQualitySummary: String? = null,
     val canWakePc: Boolean = false,
+    val isWakingPc: Boolean = false,
     val canSleepPc: Boolean = false,
 )
 
@@ -182,6 +183,8 @@ sealed interface PcDetailIntent {
     data object OpenCastCompanion : PcDetailIntent
 
     data object WakePc : PcDetailIntent
+
+    data object CancelWakePc : PcDetailIntent
 
     data object SleepPc : PcDetailIntent
 }
@@ -498,7 +501,9 @@ private fun PcManagementPowerActions(
     onIntent: (PcDetailIntent) -> Unit,
     onRequestSleep: () -> Unit,
 ) {
-    if (ui.canWakePc) {
+    if (ui.isWakingPc) {
+        DishSecondaryButton(text = stringResource(id = R.string.dish_cancel), onClick = { onIntent(PcDetailIntent.CancelWakePc) })
+    } else if (ui.canWakePc) {
         DishSecondaryButton(text = stringResource(id = R.string.dish_wake_pc), onClick = { onIntent(PcDetailIntent.WakePc) })
     }
     if (ui.canDisconnect) {

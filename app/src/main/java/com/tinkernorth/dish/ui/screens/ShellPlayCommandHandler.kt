@@ -80,6 +80,7 @@ internal class ShellPlayCommandHandler(
             PcDetailIntent.OpenStreamRoster -> playSheets?.openStreamRoster(connectionId)
             PcDetailIntent.OpenCastCompanion -> playSheets?.openCastCompanion(connectionId)
             PcDetailIntent.WakePc -> handleWakePc(connectionId, connectionsUi)
+            PcDetailIntent.CancelWakePc -> playSheets?.cancelWakePc(connectionId)
             PcDetailIntent.SleepPc -> playSheets?.sleepPc(connectionId)
             else -> Unit
         }

@@ -15,6 +15,9 @@ import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.fakes.FakeBindingOrchestrator
 import com.tinkernorth.dish.fakes.FakeScreenControlPort
 import com.tinkernorth.dish.fakes.FakeWakeOnLanPort
+import com.tinkernorth.dish.ui.kit.DishMarkKind
+import com.tinkernorth.dish.ui.kit.DishStatusUi
+import com.tinkernorth.dish.ui.kit.DishTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -126,4 +129,46 @@ class PlaySheetsViewModelTest {
             assertEquals(R.string.cast_could_not_show_on_tv, playNoticeStringRes(PlayDomainNotice.CastCouldNotShowOnTv))
             assertEquals(R.string.multistream_encoder_shared_note, playNoticeStringRes(PlayDomainNotice.EncoderCapacityExhausted))
         }
+
+    @Test
+    fun `cancelWakePc clears active wake state for that host`() =
+        runTest {
+            val wake = FakeWakeOnLanPort()
+            val vm = buildViewModel(this, wake = wake)
+
+            vm.wakePc("pc-1", "AA:BB:CC:DD:EE:FF", "192.168.1.50")
+            assertEquals(setOf("pc-1"), vm.wakingConnectionIds.value)
+
+            vm.cancelWakePc("pc-1")
+            assertEquals(emptySet<String>(), vm.wakingConnectionIds.value)
+            assertEquals(listOf("pc-1"), wake.cancelledIds)
+        }
+
+    @Test
+    fun `withWakeState shows waiting spinner and keeps PcDetailUi unchanged when idle`() {
+        val base =
+            PcDetailUi(
+                id = "pc-1",
+                name = "Desk PC",
+                kindLabel = "Satellite",
+                address = "192.168.1.50",
+                status = DishStatusUi(DishMarkKind.DOT, DishTone.MUTED, "Offline"),
+                sessionSummary = "Offline",
+                pointerSummary = "",
+                ownSlots = 0,
+                otherSlots = 0,
+                maxSlots = 4,
+                showSlotMeter = false,
+                boundControllerNames = emptyList(),
+                canWakePc = true,
+            )
+
+        assertEquals(base, base.withWakeState("Waking PC…", isWaking = false))
+
+        val waking = base.withWakeState("Waking PC…", isWaking = true)
+        assertTrue(waking.isWakingPc)
+        assertEquals(DishMarkKind.SPINNER, waking.status.mark)
+        assertEquals(DishTone.PRIMARY, waking.status.tone)
+        assertEquals("Waking PC…", waking.status.label)
+    }
 }
