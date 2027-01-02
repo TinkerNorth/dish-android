@@ -127,9 +127,9 @@ class ConnectionCoordinatorTest {
                     com.tinkernorth.dish.source.store.SatelliteHostFacts(
                         features = hostFeaturesStore,
                         runtime = hostRuntimeStore,
-                        motionBackend = mockk(),
-                        catalog = mockk(),
-                        capabilities = mockk(),
+                        motionBackend = mockk(relaxed = true),
+                        catalog = mockk(relaxed = true),
+                        capabilities = mockk(relaxed = true),
                     ),
                 composer = composer,
                 gamepadRegistry = gamepadRegistry,
