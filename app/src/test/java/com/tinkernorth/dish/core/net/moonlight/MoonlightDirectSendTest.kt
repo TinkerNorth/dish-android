@@ -709,10 +709,10 @@ class MoonlightDirectSendTest {
             producers.forEach { it.join(DS_TIMEOUT_MS) }
 
             assertEquals(MoonlightControlSession.State.CLOSED, session.state)
-            Thread.sleep(20)
-            val datagramsAfterStop = peer.receivedDatagrams.get()
+            // Wait for the loopback peer thread to drain any pre-stop datagrams still buffered in the kernel socket.
+            val datagramsAfterStop = awaitQuiescentCount(peer.receivedDatagrams)
             session.sendControllerState(0, 1, BTN_A, 0, 0, 0, 0, 0, 0)
-            Thread.sleep(20)
+            Thread.sleep(30)
             assertEquals("zero packets may be sent after stop()", datagramsAfterStop, peer.receivedDatagrams.get())
         } finally {
             pumpRunning.set(false)
@@ -956,6 +956,18 @@ private class MultiCountSink(
     ) {
         if (ctrl >= 0 && seqTag >= 0 && recvNs > 0L) count.incrementAndGet()
     }
+}
+
+private fun awaitQuiescentCount(counter: AtomicInteger): Int {
+    val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500L)
+    var last = counter.get()
+    while (System.nanoTime() < deadlineNs) {
+        Thread.sleep(25)
+        val now = counter.get()
+        if (now == last) return now
+        last = now
+    }
+    return counter.get()
 }
 
 private class DelayedWakeupRunner(
