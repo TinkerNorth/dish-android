@@ -126,7 +126,7 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
         streamingToTheBackground()
         ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
-            assertTrue(await { streamingNotification() != null })
+            assertTrue("the streaming notification should post while Dish is on screen", await { streamingNotification() != null })
             assertFalse("with Dish in front it asks for nothing more", streamingNotification()?.hasPromotableCharacteristics() == true)
 
             goHome()
@@ -148,7 +148,11 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
             val waiting = context.getString(R.string.streaming_notification_body_reconnecting, host())
             goHome()
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue(await { streamingNotificationText() == backgroundBody() })
+            val showsBackground = await { streamingNotificationText() == backgroundBody() }
+            assertTrue(
+                "the notification should say it streams in the background, was \"${streamingNotificationText()}\"",
+                showsBackground,
+            )
 
             satellite.close()
 
@@ -168,7 +172,7 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
             goHome()
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue(await { streamingNotification() != null })
+            assertTrue("the streaming notification should still be posted off screen", await { streamingNotification() != null })
 
             AppSingletons.streaming.stopForIdle()
 
@@ -199,9 +203,14 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
 
             tap(requireNotNull(streamingNotification()?.contentIntent) { "the notification should still be there to tap" })
 
-            assertTrue("Dish should come back on the screen it was left on", await { resumedScreens().any { it is DiagnosticsActivity } })
+            val resumedDiagnostics = await { resumedScreens().any { it is DiagnosticsActivity } }
+            assertTrue(
+                "Dish should come back on the screen it was left on " +
+                    "(resumed=${resumedScreens().map { it.javaClass.simpleName }}, presence=${presence()})",
+                resumedDiagnostics,
+            )
             assertEquals("no second main screen is laid over it", 1, screensOf(MainActivity::class.java))
-            assertEquals(1, screensOf(DiagnosticsActivity::class.java))
+            assertEquals("no second diagnostics screen is laid over it", 1, screensOf(DiagnosticsActivity::class.java))
         }
     }
 
