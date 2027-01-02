@@ -1,18 +1,29 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.attributes.Bundling
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.LibraryElements
+import org.gradle.api.attributes.Usage
+import org.gradle.api.file.ArchiveOperations
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.compile.JavaCompile
+import org.gradle.jvm.tasks.Jar
+import org.gradle.process.CommandLineArgumentProvider
 import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.io.ByteArrayOutputStream
@@ -111,7 +122,7 @@ android {
         versionCode = resolvedVersion.code
         versionName = resolvedVersion.name
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.tinkernorth.dish.integration.DishHermeticTestRunner"
         // Orchestrator wipes app data (prefs, connection store) between tests.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
 
@@ -442,7 +453,20 @@ tasks.named { it.startsWith("lintAnalyze") || it.startsWith("lintVitalAnalyze") 
     mustRunAfter(tasks.named { it.startsWith("hiltJavaCompile") })
 }
 
+val hermeticGuardAsm = configurations.dependencyScope("hermeticGuardAsm")
+val hermeticGuardAsmClasspath =
+    configurations.resolvable("hermeticGuardAsmClasspath") {
+        extendsFrom(hermeticGuardAsm.get())
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+        }
+    }
+
 dependencies {
+    add(hermeticGuardAsm.name, libs.asm)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.profileinstaller)
@@ -586,6 +610,33 @@ tasks.register<Exec>("nativeTest") {
     )
 }
 
+// AGP 9.5.3's UTP worker drops ANDROID_ADB_SERVER_PORT and falls back to the default adb server
+// on port 5037. Refuse connected*AndroidTest execution while a non-default port is set so builds
+// never silently reach unrelated devices on the default server (see CONTRIBUTING.md).
+val nonDefaultAdbServerPort =
+    providers
+        .environmentVariable("ANDROID_ADB_SERVER_PORT")
+        .orElse(providers.systemProperty("ANDROID_ADB_SERVER_PORT"))
+        .map { it.trim() }
+        .map { port -> if (port.isNotEmpty() && port != "5037") port else "" }
+        .orElse("")
+
+tasks.matching { it.name.startsWith("connected") && it.name.endsWith("AndroidTest") }.configureEach {
+    val portProvider = nonDefaultAdbServerPort
+    val taskPath = path
+    doFirst {
+        val port = portProvider.get()
+        if (port.isNotEmpty()) {
+            throw GradleException(
+                "Refusing $taskPath while ANDROID_ADB_SERVER_PORT=$port (non-default): AGP's UTP " +
+                    "worker drops ANDROID_ADB_SERVER_PORT and talks to the default adb server on " +
+                    "port 5037, which can reach unrelated devices. Run instrumented tests against a " +
+                    "private adb server via scripts/ci_run_orchestrator.sh (see CONTRIBUTING.md).",
+            )
+        }
+    }
+}
+
 tasks.register<Copy>("copyAndroidTestUtilApks") {
     group = "verification"
     description = "Copy Android Test Orchestrator and test-services APKs for pre-built CI emulator shards."
@@ -622,8 +673,135 @@ val generateControllerTablesForTests =
         )
     }
 
+val hermeticGuardBootClasses = layout.buildDirectory.dir("hermetic-guard/boot-classes")
+val hermeticGuardAgentClasses = layout.buildDirectory.dir("hermetic-guard/agent-classes")
+val hermeticGuardBootJarFile = layout.buildDirectory.file("hermetic-guard/hermetic-guard-boot.jar")
+val hermeticGuardAgentJarFile = layout.buildDirectory.file("hermetic-guard/hermetic-guard-agent.jar")
+
+val compileHermeticGuardBoot =
+    tasks.register<JavaCompile>("compileHermeticGuardBoot") {
+        group = "verification"
+        description = "Compile the bootstrap jar for the JVM unit-test hermetic-network guard."
+        source = fileTree(layout.projectDirectory.dir("src/testHermeticGuard/boot")) { include("**/*.java") }
+        classpath = files()
+        destinationDirectory.set(hermeticGuardBootClasses)
+        options.release.set(21)
+        options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+    }
+
+val hermeticGuardBootJar =
+    tasks.register<Jar>("hermeticGuardBootJar") {
+        group = "verification"
+        description = "Package the bootstrap classes for the JVM unit-test hermetic-network guard."
+        dependsOn(compileHermeticGuardBoot)
+        from(hermeticGuardBootClasses)
+        archiveFileName.set(hermeticGuardBootJarFile.map { it.asFile.name })
+        destinationDirectory.set(layout.buildDirectory.dir("hermetic-guard"))
+    }
+
+val compileHermeticGuardAgent =
+    tasks.register<JavaCompile>("compileHermeticGuardAgent") {
+        group = "verification"
+        description = "Compile the -javaagent and DNS resolver SPI for the JVM unit-test hermetic guard."
+        dependsOn(compileHermeticGuardBoot)
+        source = fileTree(layout.projectDirectory.dir("src/testHermeticGuard/agent")) { include("**/*.java") }
+        classpath = files(hermeticGuardBootClasses, hermeticGuardAsmClasspath)
+        destinationDirectory.set(hermeticGuardAgentClasses)
+        options.release.set(21)
+        options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+    }
+
+abstract class UnpackHermeticGuardAsmTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val asmJars: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val archiveOps: ArchiveOperations
+
+    @get:Inject
+    abstract val fileSystemOps: FileSystemOperations
+
+    @TaskAction
+    fun unpack() {
+        fileSystemOps.sync {
+            from(asmJars.files.map { jar -> archiveOps.zipTree(jar) })
+            exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
+            into(outputDir)
+        }
+    }
+}
+
+val hermeticGuardAsmUnpackedDir = layout.buildDirectory.dir("hermetic-guard/asm-classes")
+
+val unpackHermeticGuardAsm =
+    tasks.register<UnpackHermeticGuardAsmTask>("unpackHermeticGuardAsm") {
+        group = "verification"
+        description = "Unpack ASM classes for packaging into the JVM unit-test hermetic guard jar."
+        asmJars.from(hermeticGuardAsmClasspath)
+        outputDir.set(hermeticGuardAsmUnpackedDir)
+    }
+
+val hermeticGuardAgentJar =
+    tasks.register<Jar>("hermeticGuardAgentJar") {
+        group = "verification"
+        description = "Package the self-contained JVM unit-test hermetic-network -javaagent jar."
+        dependsOn(compileHermeticGuardAgent, unpackHermeticGuardAsm)
+        from(hermeticGuardAgentClasses)
+        from(layout.projectDirectory.dir("src/testHermeticGuard/resources"))
+        from(hermeticGuardAsmUnpackedDir)
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        manifest {
+            attributes(
+                "Premain-Class" to "com.tinkernorth.dish.testing.hermetic.HermeticTestAgent",
+                "Can-Retransform-Classes" to "true",
+            )
+        }
+        archiveFileName.set(hermeticGuardAgentJarFile.map { it.asFile.name })
+        destinationDirectory.set(layout.buildDirectory.dir("hermetic-guard"))
+    }
+
+class HermeticTestJvmArgs(
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    val agentJar: RegularFileProperty,
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    val bootJar: RegularFileProperty,
+    @get:Internal
+    val sandboxDir: DirectoryProperty,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> {
+        val base = sandboxDir.get().asFile
+        val homeDir = File(base, "home")
+        val tmpDir = File(base, "tmp")
+        return listOf(
+            "-javaagent:${agentJar.get().asFile.absolutePath}=${bootJar.get().asFile.absolutePath}",
+            "-Duser.home=${homeDir.absolutePath}",
+            "-Djava.io.tmpdir=${tmpDir.absolutePath}",
+            "-Ddish.hermeticTestGuard=true",
+        )
+    }
+}
+
 tasks.withType<Test>().configureEach {
-    dependsOn(generateControllerTablesForTests)
+    dependsOn(generateControllerTablesForTests, hermeticGuardAgentJar, hermeticGuardBootJar)
+    val testSandboxDir = layout.buildDirectory.dir("test-sandbox/$name")
+    doFirst {
+        val base = testSandboxDir.get().asFile
+        File(base, "home").mkdirs()
+        File(base, "tmp").mkdirs()
+    }
+    jvmArgumentProviders.add(
+        HermeticTestJvmArgs(
+            agentJar = objects.fileProperty().fileProvider(hermeticGuardAgentJar.flatMap { it.archiveFile.map { f -> f.asFile } }),
+            bootJar = objects.fileProperty().fileProvider(hermeticGuardBootJar.flatMap { it.archiveFile.map { f -> f.asFile } }),
+            sandboxDir = objects.directoryProperty().convention(testSandboxDir),
+        ),
+    )
     systemProperty("dish.controllerTablesHeader", controllerTablesHeader.get().asFile.absolutePath)
     // The documents, build files and resource files DocumentationAgreesWithCodeTest,
     // SuppressionRulesTest, SpdxHeaderRulesTest, and BackupRulesTest read back, so a change to one

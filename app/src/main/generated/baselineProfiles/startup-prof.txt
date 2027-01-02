@@ -13621,7 +13621,7 @@ HSPLcom/tinkernorth/dish/composer/CatalogPrewarmer$start$1;->invoke(Ljava/lang/O
 HSPLcom/tinkernorth/dish/composer/CatalogPrewarmer$start$1;->invoke(Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 Lcom/tinkernorth/dish/composer/ConnectionCoordinator;
 HSPLcom/tinkernorth/dish/composer/ConnectionCoordinator;-><clinit>()V
-HSPLcom/tinkernorth/dish/composer/ConnectionCoordinator;-><init>(Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/bluetooth/BluetoothGamepadRegistry;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/repository/ConnectionStore;Lcom/tinkernorth/dish/composer/SlotBindingStores;Lcom/tinkernorth/dish/source/store/SatelliteHostFacts;Lcom/tinkernorth/dish/composer/ConnectionsComposer;Lcom/tinkernorth/dish/hotpath/input/PhysicalGamepadRegistry;Lcom/tinkernorth/dish/repository/AppArtRepository;)V
+HSPLcom/tinkernorth/dish/composer/ConnectionCoordinator;-><init>(Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/bluetooth/BluetoothGamepadRegistry;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/repository/ConnectionStore;Lcom/tinkernorth/dish/composer/SlotBindingStores;Lcom/tinkernorth/dish/source/store/SatelliteHostFacts;Lcom/tinkernorth/dish/composer/ConnectionsComposer;Lcom/tinkernorth/dish/hotpath/input/PhysicalGamepadRegistry;Lcom/tinkernorth/dish/composer/HostStateCleanupPort;)V
 HSPLcom/tinkernorth/dish/composer/ConnectionCoordinator;->autoReconnectAll()V
 HSPLcom/tinkernorth/dish/composer/ConnectionCoordinator;->getBindingStore()Lcom/tinkernorth/dish/source/store/SlotBindingStore;
 HSPLcom/tinkernorth/dish/composer/ConnectionCoordinator;->getBindings()Lkotlinx/coroutines/flow/StateFlow;
@@ -13663,7 +13663,7 @@ HSPLcom/tinkernorth/dish/composer/ConnectionsComposer$moonlightWorldFor$1;->invo
 Lcom/tinkernorth/dish/composer/ConnectionsComposer$satelliteWorld$1;
 HSPLcom/tinkernorth/dish/composer/ConnectionsComposer$satelliteWorld$1;-><init>(Lcom/tinkernorth/dish/composer/ConnectionsComposer;Lkotlin/coroutines/Continuation;)V
 HSPLcom/tinkernorth/dish/composer/ConnectionsComposer$satelliteWorld$1;->invoke(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
-HSPLcom/tinkernorth/dish/composer/ConnectionsComposer$satelliteWorld$1;->invoke(Ljava/util/Map;Ljava/util/List;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+HSPLcom/tinkernorth/dish/composer/ConnectionsComposer$satelliteWorld$1;->invoke(Ljava/util/Map;Ljava/util/List;Ljava/util/List;Lkotlin/Pair;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 HSPLcom/tinkernorth/dish/composer/ConnectionsComposer$satelliteWorld$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
 Lcom/tinkernorth/dish/composer/ConnectionsComposer$slotWorld$1;
 HSPLcom/tinkernorth/dish/composer/ConnectionsComposer$slotWorld$1;-><clinit>()V
@@ -14056,7 +14056,7 @@ PLcom/tinkernorth/dish/composer/QuickSettingsTileStateKt;->micTileModelFor(Lcom/
 PLcom/tinkernorth/dish/composer/QuickSettingsTileStateKt;->streamTileModelFor(Lcom/tinkernorth/dish/composer/PlayState;Ljava/util/Map;Ljava/util/List;)Lcom/tinkernorth/dish/composer/StreamTileModel;
 PLcom/tinkernorth/dish/composer/QuickSettingsTileStateKt$WhenMappings;-><clinit>()V
 Lcom/tinkernorth/dish/composer/SatelliteWorld;
-HSPLcom/tinkernorth/dish/composer/SatelliteWorld;-><init>(Ljava/util/Map;Ljava/util/Set;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;)V
+HSPLcom/tinkernorth/dish/composer/SatelliteWorld;-><init>(Ljava/util/Map;Ljava/util/Set;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;)V
 HSPLcom/tinkernorth/dish/composer/SatelliteWorld;->getConnections()Ljava/util/Map;
 HSPLcom/tinkernorth/dish/composer/SatelliteWorld;->getRemembered()Ljava/util/List;
 Lcom/tinkernorth/dish/composer/ScreenControlPort;
@@ -15003,7 +15003,7 @@ HSPLcom/tinkernorth/dish/di/HardwareInputInitializer;->getOrder()I
 HSPLcom/tinkernorth/dish/di/HardwareInputInitializer;->install(Lcom/tinkernorth/dish/di/NativeStartupContext;)V
 Lcom/tinkernorth/dish/di/InputLifecycleObserversInitializer;
 HSPLcom/tinkernorth/dish/di/InputLifecycleObserversInitializer;-><clinit>()V
-HSPLcom/tinkernorth/dish/di/InputLifecycleObserversInitializer;-><init>(Lcom/tinkernorth/dish/hotpath/input/PhysicalSlotBindingObserver;Lcom/tinkernorth/dish/source/sensor/PhysicalBatterySource;Lcom/tinkernorth/dish/source/sensor/VirtualBatterySource;Lcom/tinkernorth/dish/source/sensor/PhysicalMotionSource;Lcom/tinkernorth/dish/runtime/WakeStateController;Lcom/tinkernorth/dish/source/system/TvFormFactor;)V
+HSPLcom/tinkernorth/dish/di/InputLifecycleObserversInitializer;-><init>(Lcom/tinkernorth/dish/hotpath/input/PhysicalSlotBindingObserver;Lcom/tinkernorth/dish/source/sensor/PhysicalBatterySource;Lcom/tinkernorth/dish/source/sensor/VirtualBatterySource;Lcom/tinkernorth/dish/source/sensor/PhysicalMotionSource;Lcom/tinkernorth/dish/runtime/RumbleLifecycleController;Lcom/tinkernorth/dish/runtime/WakeStateController;Lcom/tinkernorth/dish/source/system/TvFormFactor;)V
 HSPLcom/tinkernorth/dish/di/InputLifecycleObserversInitializer;->getOrder()I
 HSPLcom/tinkernorth/dish/di/InputLifecycleObserversInitializer;->install(Lcom/tinkernorth/dish/di/NativeStartupContext;)V
 Lcom/tinkernorth/dish/di/NativeBridgesInitializer;
@@ -15297,7 +15297,6 @@ HSPLcom/tinkernorth/dish/hotpath/input/RumbleRouter;-><clinit>()V
 HSPLcom/tinkernorth/dish/hotpath/input/RumbleRouter;-><init>(Landroid/content/Context;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/core/jni/PhysicalInputNative;Lcom/tinkernorth/dish/source/store/RumbleEnabledStore;Lcom/tinkernorth/dish/source/store/FeedbackActivityStore;ILcom/tinkernorth/dish/source/store/GlobalFeatureSettingsStore;Ljava/util/concurrent/Executor;Lcom/tinkernorth/dish/hotpath/input/FeedbackRouteCache;)V
 HSPLcom/tinkernorth/dish/hotpath/input/RumbleRouter;-><init>(Landroid/content/Context;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/core/jni/PhysicalInputNative;Lcom/tinkernorth/dish/source/store/RumbleEnabledStore;Lcom/tinkernorth/dish/source/store/FeedbackActivityStore;ILcom/tinkernorth/dish/source/store/GlobalFeatureSettingsStore;Ljava/util/concurrent/Executor;Lcom/tinkernorth/dish/hotpath/input/FeedbackRouteCache;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 HSPLcom/tinkernorth/dish/hotpath/input/RumbleRouter;-><init>(Landroid/content/Context;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/core/jni/PhysicalInputNative;Lcom/tinkernorth/dish/source/store/RumbleEnabledStore;Lcom/tinkernorth/dish/source/store/FeedbackActivityStore;Lcom/tinkernorth/dish/source/store/GlobalFeatureSettingsStore;)V
-HSPLcom/tinkernorth/dish/hotpath/input/RumbleRouter;->atLeast(I)Z
 Lcom/tinkernorth/dish/hotpath/input/RumbleRouter$$ExternalSyntheticLambda0;
 HSPLcom/tinkernorth/dish/hotpath/input/RumbleRouter$$ExternalSyntheticLambda0;-><init>(Lcom/tinkernorth/dish/hotpath/input/RumbleRouter;)V
 Lcom/tinkernorth/dish/hotpath/input/SatelliteSlotSnapshot;
@@ -15552,7 +15551,6 @@ HSPLcom/tinkernorth/dish/repository/RememberedBtRepository;->all()Ljava/util/Lis
 HSPLcom/tinkernorth/dish/repository/RememberedBtRepository;->getEntries()Lkotlinx/coroutines/flow/StateFlow;
 HSPLcom/tinkernorth/dish/repository/RememberedBtRepository;->getPrefs()Landroid/content/SharedPreferences;
 HSPLcom/tinkernorth/dish/repository/RememberedBtRepository;->prefs_delegate$lambda$0(Landroid/content/Context;)Landroid/content/SharedPreferences;
-HSPLcom/tinkernorth/dish/repository/RememberedBtRepository;->readAllFromPrefs()Ljava/util/List;
 Lcom/tinkernorth/dish/repository/RememberedBtRepository$$ExternalSyntheticLambda0;
 HSPLcom/tinkernorth/dish/repository/RememberedBtRepository$$ExternalSyntheticLambda0;-><init>(Landroid/content/Context;)V
 HSPLcom/tinkernorth/dish/repository/RememberedBtRepository$$ExternalSyntheticLambda0;->invoke()Ljava/lang/Object;
@@ -15567,7 +15565,6 @@ HSPLcom/tinkernorth/dish/repository/RememberedMoonlightRepository;->all()Ljava/u
 HSPLcom/tinkernorth/dish/repository/RememberedMoonlightRepository;->getEntries()Lkotlinx/coroutines/flow/StateFlow;
 HSPLcom/tinkernorth/dish/repository/RememberedMoonlightRepository;->getPrefs()Landroid/content/SharedPreferences;
 HSPLcom/tinkernorth/dish/repository/RememberedMoonlightRepository;->prefs_delegate$lambda$0(Landroid/content/Context;)Landroid/content/SharedPreferences;
-HSPLcom/tinkernorth/dish/repository/RememberedMoonlightRepository;->readAllFromPrefs()Ljava/util/List;
 Lcom/tinkernorth/dish/repository/RememberedMoonlightRepository$$ExternalSyntheticLambda0;
 Lcom/tinkernorth/dish/repository/RememberedMoonlightRepository$$ExternalSyntheticLambda1;
 HSPLcom/tinkernorth/dish/repository/RememberedMoonlightRepository$$ExternalSyntheticLambda1;-><init>(Landroid/content/Context;)V
@@ -15592,7 +15589,6 @@ HSPLcom/tinkernorth/dish/repository/RememberedSatelliteRepository;->all()Ljava/u
 HSPLcom/tinkernorth/dish/repository/RememberedSatelliteRepository;->getEntries()Lkotlinx/coroutines/flow/StateFlow;
 HSPLcom/tinkernorth/dish/repository/RememberedSatelliteRepository;->getPrefs()Landroid/content/SharedPreferences;
 HSPLcom/tinkernorth/dish/repository/RememberedSatelliteRepository;->prefs_delegate$lambda$0(Landroid/content/Context;)Landroid/content/SharedPreferences;
-HSPLcom/tinkernorth/dish/repository/RememberedSatelliteRepository;->readAllFromPrefs()Ljava/util/List;
 Lcom/tinkernorth/dish/repository/RememberedSatelliteRepository$$ExternalSyntheticLambda0;
 HSPLcom/tinkernorth/dish/repository/RememberedSatelliteRepository$$ExternalSyntheticLambda0;-><init>(Landroid/content/Context;)V
 HSPLcom/tinkernorth/dish/repository/RememberedSatelliteRepository$$ExternalSyntheticLambda0;->invoke()Ljava/lang/Object;
@@ -15606,7 +15602,6 @@ HSPLcom/tinkernorth/dish/repository/RememberedScreenAppsRepository;-><init>(Land
 HSPLcom/tinkernorth/dish/repository/RememberedScreenAppsRepository;->getEntries()Lkotlinx/coroutines/flow/StateFlow;
 HSPLcom/tinkernorth/dish/repository/RememberedScreenAppsRepository;->getPrefs()Landroid/content/SharedPreferences;
 HSPLcom/tinkernorth/dish/repository/RememberedScreenAppsRepository;->prefs_delegate$lambda$0(Landroid/content/Context;)Landroid/content/SharedPreferences;
-HSPLcom/tinkernorth/dish/repository/RememberedScreenAppsRepository;->readAllFromPrefs()Ljava/util/Map;
 Lcom/tinkernorth/dish/repository/RememberedScreenAppsRepository$$ExternalSyntheticLambda2;
 HSPLcom/tinkernorth/dish/repository/RememberedScreenAppsRepository$$ExternalSyntheticLambda2;-><init>(Landroid/content/Context;)V
 HSPLcom/tinkernorth/dish/repository/RememberedScreenAppsRepository$$ExternalSyntheticLambda2;->invoke()Ljava/lang/Object;
@@ -15620,7 +15615,6 @@ HSPLcom/tinkernorth/dish/repository/RememberedScreenGrantRepository;-><init>(Lan
 HSPLcom/tinkernorth/dish/repository/RememberedScreenGrantRepository;->getEntries()Lkotlinx/coroutines/flow/StateFlow;
 HSPLcom/tinkernorth/dish/repository/RememberedScreenGrantRepository;->getPrefs()Landroid/content/SharedPreferences;
 HSPLcom/tinkernorth/dish/repository/RememberedScreenGrantRepository;->prefs_delegate$lambda$0(Landroid/content/Context;)Landroid/content/SharedPreferences;
-HSPLcom/tinkernorth/dish/repository/RememberedScreenGrantRepository;->readAllFromPrefs()Ljava/util/Map;
 Lcom/tinkernorth/dish/repository/RememberedScreenGrantRepository$$ExternalSyntheticLambda4;
 HSPLcom/tinkernorth/dish/repository/RememberedScreenGrantRepository$$ExternalSyntheticLambda4;-><init>(Landroid/content/Context;)V
 HSPLcom/tinkernorth/dish/repository/RememberedScreenGrantRepository$$ExternalSyntheticLambda4;->invoke()Ljava/lang/Object;
@@ -15675,11 +15669,10 @@ HSPLcom/tinkernorth/dish/runtime/AndroidConnectionDetailCopy;-><clinit>()V
 HSPLcom/tinkernorth/dish/runtime/AndroidConnectionDetailCopy;-><init>(Landroid/content/Context;)V
 Lcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;
 HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;-><clinit>()V
-HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;-><init>(Landroid/content/Context;Landroid/content/SharedPreferences;)V
+HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;-><init>(Landroid/content/Context;)V
 HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;->isDenied()Z
 HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;->isGranted()Z
 HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;->setDenied(Z)V
-HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe;->takeAnswersFrom(Landroid/content/SharedPreferences;)V
 Lcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe$Companion;
 HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe$Companion;-><init>()V
 HSPLcom/tinkernorth/dish/runtime/AndroidLocalNetworkProbe$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -15698,7 +15691,7 @@ HSPLcom/tinkernorth/dish/runtime/DesiredInputs;-><init>(Ljava/util/Map;Ljava/uti
 HSPLcom/tinkernorth/dish/runtime/DesiredInputs;->getConns()Ljava/util/List;
 Lcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;
 HSPLcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;-><clinit>()V
-HSPLcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;-><init>(Landroid/content/Context;Landroid/content/SharedPreferences;Lkotlinx/coroutines/CoroutineScope;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/composer/PlayComposer;Lcom/tinkernorth/dish/source/lowpower/LowPowerSignal;Lcom/tinkernorth/dish/source/system/TvFormFactor;)V
+HSPLcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;-><init>(Landroid/content/Context;Lkotlinx/coroutines/CoroutineScope;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/composer/PlayComposer;Lcom/tinkernorth/dish/source/lowpower/LowPowerSignal;Lcom/tinkernorth/dish/source/system/TvFormFactor;)V
 HSPLcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;-><init>(Lkotlinx/coroutines/CoroutineScope;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/composer/PlayComposer;Lcom/tinkernorth/dish/source/lowpower/LowPowerSignal;Lcom/tinkernorth/dish/runtime/LocalNetworkProbe;Lcom/tinkernorth/dish/source/system/TvFormFactor;)V
 HSPLcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;->access$getLowPowerSignal$p(Lcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;)Lcom/tinkernorth/dish/source/lowpower/LowPowerSignal;
 HSPLcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;->access$getMoonlight$p(Lcom/tinkernorth/dish/runtime/ForegroundDiscoveryCoordinator;)Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;
@@ -16025,7 +16018,7 @@ Lcom/tinkernorth/dish/runtime/StreamingService_MembersInjector;
 Lcom/tinkernorth/dish/runtime/StreamingSnapshot;
 Lcom/tinkernorth/dish/runtime/StreamingStop;
 HSPLcom/tinkernorth/dish/runtime/StreamingStop;-><clinit>()V
-HSPLcom/tinkernorth/dish/runtime/StreamingStop;-><init>(Lcom/tinkernorth/dish/runtime/StreamingLifecycle;Lcom/tinkernorth/dish/runtime/StreamingServiceHandle;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/source/bluetooth/BluetoothGamepadRegistry;Lcom/tinkernorth/dish/source/usb/UsbGamepadManager;Lcom/tinkernorth/dish/source/screen/ScreenController;Lcom/tinkernorth/dish/runtime/SoundAloneCoordinator;)V
+HSPLcom/tinkernorth/dish/runtime/StreamingStop;-><init>(Lcom/tinkernorth/dish/runtime/StreamingLifecycle;Lcom/tinkernorth/dish/runtime/StreamingServiceHandle;Lcom/tinkernorth/dish/source/connection/SatelliteConnectionManager;Lcom/tinkernorth/dish/source/connection/moonlight/MoonlightConnectionManager;Lcom/tinkernorth/dish/source/bluetooth/BluetoothGamepadRegistry;Lcom/tinkernorth/dish/source/usb/UsbGamepadManager;Lcom/tinkernorth/dish/source/screen/ScreenController;Lcom/tinkernorth/dish/runtime/SoundAloneCoordinator;Lcom/tinkernorth/dish/hotpath/input/RumbleRouter;)V
 Lcom/tinkernorth/dish/runtime/WakeStateController;
 HSPLcom/tinkernorth/dish/runtime/WakeStateController;-><clinit>()V
 HSPLcom/tinkernorth/dish/runtime/WakeStateController;-><init>(Landroid/content/Context;Lcom/tinkernorth/dish/composer/WakeStateComposer;Lkotlinx/coroutines/CoroutineScope;)V
@@ -16599,9 +16592,6 @@ HSPLcom/tinkernorth/dish/source/connection/WakeOnLanCoordinator;-><init>(Lkotlin
 Lcom/tinkernorth/dish/source/connection/WakeOnLanCoordinator$1;
 HSPLcom/tinkernorth/dish/source/connection/WakeOnLanCoordinator$1;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/connection/WakeOnLanCoordinator$1;-><init>()V
-Lcom/tinkernorth/dish/source/connection/WakeOnLanCoordinator$Companion;
-HSPLcom/tinkernorth/dish/source/connection/WakeOnLanCoordinator$Companion;-><init>()V
-HSPLcom/tinkernorth/dish/source/connection/WakeOnLanCoordinator$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 Lcom/tinkernorth/dish/source/connection/moonlight/MdnsMoonlightDiscovery;
 HSPLcom/tinkernorth/dish/source/connection/moonlight/MdnsMoonlightDiscovery;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/connection/moonlight/MdnsMoonlightDiscovery;-><init>(Landroid/content/Context;Lkotlinx/coroutines/CoroutineDispatcher;)V
@@ -17474,10 +17464,6 @@ HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStore$Companion;-><ini
 HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStore$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 Lcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt;
 HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt;-><clinit>()V
-HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt;->access$loadGlobalStreamSettings(Landroid/content/Context;)Lcom/tinkernorth/dish/core/model/StreamQuickSettings;
-HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt;->decodeGlobalStreamSettings(Ljava/lang/String;)Lcom/tinkernorth/dish/core/model/StreamQuickSettings;
-HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt;->loadGlobalStreamSettings(Landroid/content/Context;)Lcom/tinkernorth/dish/core/model/StreamQuickSettings;
-HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt;->streamSettingsJson$lambda$0(Lkotlinx/serialization/json/JsonBuilder;)Lkotlin/Unit;
 Lcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt$$ExternalSyntheticLambda0;
 HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt$$ExternalSyntheticLambda0;-><init>()V
 HSPLcom/tinkernorth/dish/source/store/GlobalStreamSettingsStoreKt$$ExternalSyntheticLambda0;->invoke(Ljava/lang/Object;)Ljava/lang/Object;
@@ -17616,8 +17602,8 @@ Lcom/tinkernorth/dish/source/store/PerGameStreamSettingsStore$Companion;
 HSPLcom/tinkernorth/dish/source/store/PerGameStreamSettingsStore$Companion;-><init>()V
 HSPLcom/tinkernorth/dish/source/store/PerGameStreamSettingsStore$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 Lcom/tinkernorth/dish/source/store/PerGameStreamSettingsStoreKt;
-HSPLcom/tinkernorth/dish/source/store/PerGameStreamSettingsStoreKt;->access$loadAllPerGameOverrides(Landroid/content/Context;)Ljava/util/Map;
-HSPLcom/tinkernorth/dish/source/store/PerGameStreamSettingsStoreKt;->loadAllPerGameOverrides(Landroid/content/Context;)Ljava/util/Map;
+HSPLcom/tinkernorth/dish/source/store/PerGameStreamSettingsStoreKt;->access$loadAllPerGameOverrides(Landroid/content/SharedPreferences;Lcom/tinkernorth/dish/repository/SafeJsonPrefKeyed;)Ljava/util/Map;
+HSPLcom/tinkernorth/dish/source/store/PerGameStreamSettingsStoreKt;->loadAllPerGameOverrides(Landroid/content/SharedPreferences;Lcom/tinkernorth/dish/repository/SafeJsonPrefKeyed;)Ljava/util/Map;
 Lcom/tinkernorth/dish/source/store/PointerRefusedStore;
 HSPLcom/tinkernorth/dish/source/store/PointerRefusedStore;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/store/PointerRefusedStore;-><init>()V
@@ -17704,10 +17690,8 @@ Lcom/tinkernorth/dish/source/store/StreamQuickSettingsStore$Companion;
 HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStore$Companion;-><init>()V
 HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStore$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 Lcom/tinkernorth/dish/source/store/StreamQuickSettingsStoreKt;
-HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStoreKt;->access$loadAllHostOverrides(Landroid/content/Context;)Ljava/util/Map;
-HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStoreKt;->access$loadAllQuickSettings(Landroid/content/Context;)Ljava/util/Map;
-HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStoreKt;->loadAllHostOverrides(Landroid/content/Context;)Ljava/util/Map;
-HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStoreKt;->loadAllQuickSettings(Landroid/content/Context;)Ljava/util/Map;
+HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStoreKt;->access$loadAllHostOverrides(Landroid/content/SharedPreferences;Lcom/tinkernorth/dish/repository/SafeJsonPrefKeyed;)Ljava/util/Map;
+HSPLcom/tinkernorth/dish/source/store/StreamQuickSettingsStoreKt;->loadAllHostOverrides(Landroid/content/SharedPreferences;Lcom/tinkernorth/dish/repository/SafeJsonPrefKeyed;)Ljava/util/Map;
 Lcom/tinkernorth/dish/source/store/StreamSettingsRepository;
 HSPLcom/tinkernorth/dish/source/store/StreamSettingsRepository;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/store/StreamSettingsRepository;-><init>(Lcom/tinkernorth/dish/source/store/GlobalStreamSettingsStore;Lcom/tinkernorth/dish/source/store/StreamQuickSettingsStore;Lcom/tinkernorth/dish/source/store/PerGameStreamSettingsStore;Lcom/tinkernorth/dish/source/screen/ViewerDeviceSource;)V
@@ -17745,8 +17729,6 @@ Lcom/tinkernorth/dish/source/store/UsbPathPreferenceStore$Companion;
 HSPLcom/tinkernorth/dish/source/store/UsbPathPreferenceStore$Companion;-><init>()V
 HSPLcom/tinkernorth/dish/source/store/UsbPathPreferenceStore$Companion;-><init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 Lcom/tinkernorth/dish/source/store/UsbPathPreferenceStoreKt;
-HSPLcom/tinkernorth/dish/source/store/UsbPathPreferenceStoreKt;->access$readInitialPathChoices(Landroid/content/SharedPreferences;)Ljava/util/Map;
-HSPLcom/tinkernorth/dish/source/store/UsbPathPreferenceStoreKt;->readInitialPathChoices(Landroid/content/SharedPreferences;)Ljava/util/Map;
 Lcom/tinkernorth/dish/source/store/VirtualPadFeedback;
 HSPLcom/tinkernorth/dish/source/store/VirtualPadFeedback;-><clinit>()V
 HSPLcom/tinkernorth/dish/source/store/VirtualPadFeedback;-><init>(Ljava/lang/Integer;IZZI)V
@@ -20921,7 +20903,7 @@ HSPLcom/tinkernorth/dish/ui/screens/SessionBarStrings;-><clinit>()V
 HSPLcom/tinkernorth/dish/ui/screens/SessionBarStrings;-><init>(Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;)V
 Lcom/tinkernorth/dish/ui/screens/SettingsPlatformServices;
 HSPLcom/tinkernorth/dish/ui/screens/SettingsPlatformServices;-><clinit>()V
-HSPLcom/tinkernorth/dish/ui/screens/SettingsPlatformServices;-><init>(Lcom/tinkernorth/dish/source/notification/NotificationAccessSource;Lcom/tinkernorth/dish/source/store/NotificationAskStore;Lcom/tinkernorth/dish/source/update/UpdateNotices;Lcom/tinkernorth/dish/source/controllerdb/ControllerDbUpdater;Lcom/tinkernorth/dish/composer/CapabilityComposer;)V
+HSPLcom/tinkernorth/dish/ui/screens/SettingsPlatformServices;-><init>(Lcom/tinkernorth/dish/source/notification/NotificationAccessSource;Lcom/tinkernorth/dish/source/update/UpdateNotices;Lcom/tinkernorth/dish/source/controllerdb/ControllerDbUpdater;Lcom/tinkernorth/dish/composer/CapabilityComposer;)V
 HSPLcom/tinkernorth/dish/ui/screens/SettingsPlatformServices;->getCapabilityComposer()Lcom/tinkernorth/dish/composer/CapabilityComposer;
 HSPLcom/tinkernorth/dish/ui/screens/SettingsPlatformServices;->getControllerDbUpdater()Lcom/tinkernorth/dish/source/controllerdb/ControllerDbUpdater;
 HSPLcom/tinkernorth/dish/ui/screens/SettingsPlatformServices;->getNotificationAccess()Lcom/tinkernorth/dish/source/notification/NotificationAccessSource;

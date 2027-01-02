@@ -37,9 +37,9 @@ for LOC in ${CAPTURE_LOCALES}; do
   adb logcat -c -b crash
   adb shell am instrument -w -e testLocale "$LOC" \
     -e class com.tinkernorth.dish.screenshots.DishScreenshots \
-    com.tinkernorth.dish.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/instrument.log
-  # am instrument exits 0 even on test failures; gate on the runner summary.
-  grep -q "OK (" /tmp/instrument.log
+    com.tinkernorth.dish.test/com.tinkernorth.dish.integration.DishHermeticTestRunner | tee /tmp/instrument.log
+  # am instrument exits 0 even on test failures or 0 executed tests; require at least one executed test.
+  grep -qE "OK \([1-9][0-9]* tests?\)" /tmp/instrument.log
   # A crash in ANY process of the app or the test package puts Android's
   # "keeps stopping" dialog over the next capture, while the runner still
   # reports OK because the instrumented process itself survived. Those

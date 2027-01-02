@@ -55,6 +55,7 @@ import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishFocusRing
@@ -279,7 +280,7 @@ private fun PcDetailBody(
     if (isTv) TvPcDetailFocusEffect(ui.id, tvBodyFocusRequester, tvFirstControlFocusRequester)
     val contentPadding =
         rememberDishClearedContentPadding(
-            start = if (isTv) 0.dp else DishSpace.s8,
+            start = if (isTv) TV_HALO_GUTTER else DishSpace.s8,
             top = topBarPadding + DishSpace.s6,
             end = if (isTv) 0.dp else DishSpace.s8,
             baseBottom = if (isTv) TV_SAFE_VERTICAL else DishSpace.s6,

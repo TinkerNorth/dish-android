@@ -1,3 +1,5 @@
+import org.gradle.api.GradleException
+
 plugins {
     alias(libs.plugins.android.test)
     alias(libs.plugins.androidx.baselineprofile)
@@ -63,6 +65,45 @@ ktlint {
 
 val useConnectedDevicesForBench =
     providers.gradleProperty("dish.useConnectedDevices").orNull?.toBoolean() == true
+
+// AGP 9.5.3's UTP worker (UtpTestUtils.runUtpTestSuiteAndWait) forks an isolated worker JVM that
+// forwards only HOME and drops ANDROID_ADB_SERVER_PORT, causing adb commands to target the default
+// port 5037 instead of the caller's private server. Refuse connected-device runs while a
+// non-default adb server port is configured.
+val nonDefaultAdbServerPort =
+    providers
+        .environmentVariable("ANDROID_ADB_SERVER_PORT")
+        .orElse(providers.systemProperty("ANDROID_ADB_SERVER_PORT"))
+        .map { it.trim() }
+        .map { port -> if (port.isNotEmpty() && port != "5037") port else "" }
+        .orElse("")
+
+fun refuseNonDefaultAdbPort(
+    port: String,
+    context: String,
+) {
+    if (port.isNotEmpty()) {
+        throw GradleException(
+            "Refusing $context while ANDROID_ADB_SERVER_PORT=$port (non-default): AGP's UTP worker " +
+                "drops ANDROID_ADB_SERVER_PORT and talks to the default adb server on port 5037, which " +
+                "can reach unrelated devices. Unset ANDROID_ADB_SERVER_PORT for the default server, use " +
+                "the pixel6Api34 managed device, or run instrumented tests over a private adb server " +
+                "with scripts/ci_run_orchestrator.sh (see CONTRIBUTING.md).",
+        )
+    }
+}
+
+if (useConnectedDevicesForBench) {
+    refuseNonDefaultAdbPort(nonDefaultAdbServerPort.get(), "-Pdish.useConnectedDevices=true")
+}
+
+tasks.matching { it.name.startsWith("connected") && it.name.endsWith("AndroidTest") }.configureEach {
+    val portProvider = nonDefaultAdbServerPort
+    val taskPath = path
+    doFirst {
+        refuseNonDefaultAdbPort(portProvider.get(), taskPath)
+    }
+}
 
 baselineProfile {
     if (useConnectedDevicesForBench) {

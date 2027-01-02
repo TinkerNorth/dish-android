@@ -124,17 +124,18 @@ internal fun onScreen(view: View): Rect {
 internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val target = Rect()
+    // Poll with readNow() rather than read(): ActivityScenario.onActivity waits for the main
+    // thread to go idle, which repeating animations or diagnostics updates can starve past the
+    // focus timeout on a busy CI emulator.
     val ready =
         await(WINDOW_FOCUS_TIMEOUT_MS) {
-            scenario.read { activity ->
-                val decor = activity.window.decorView
-                val dim = activity.findViewById<View>(R.id.flLowPowerOverlay)
-                if (!decor.hasWindowFocus() || !readyForTap(decor) || !readyForTap(dim)) return@read false
-                target.set(onScreen(dim))
-                true
-            }
+            scenario.readNow { readDimTapBounds(it, target) }
         }
-    check(ready) { "The focused activity never showed a laid-out dim surface to tap" }
+    check(ready) {
+        val state = scenario.readNow(::describeDimTapReadiness)
+        val activePkg = instrumentation.uiAutomation.rootInActiveWindow?.packageName
+        "The focused activity never showed a laid-out dim surface to tap ($state, activeWindow=$activePkg)"
+    }
     val x = target.exactCenterX()
     val y = target.exactCenterY()
     val downAt = SystemClock.uptimeMillis()
@@ -148,6 +149,27 @@ internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
         down.recycle()
         up.recycle()
     }
+}
+
+private fun readDimTapBounds(
+    activity: Activity,
+    target: Rect,
+): Boolean {
+    val decor = activity.window.decorView
+    val dim = activity.findViewById<View>(R.id.flLowPowerOverlay)
+    if (!decor.hasWindowFocus() || !readyForTap(decor) || !readyForTap(dim)) return false
+    target.set(onScreen(dim))
+    return true
+}
+
+private fun describeDimTapReadiness(activity: Activity): String {
+    val decor = activity.window.decorView
+    val dim = activity.findViewById<View>(R.id.flLowPowerOverlay)
+    return "focus=${decor.hasWindowFocus()}, " +
+        "decor=[attached=${decor.isAttachedToWindow}, shown=${decor.isShown}, laidOut=${decor.isLaidOut}, " +
+        "layoutReq=${decor.isLayoutRequested}, ${decor.width}x${decor.height}], " +
+        "dim=[attached=${dim.isAttachedToWindow}, shown=${dim.isShown}, laidOut=${dim.isLaidOut}, " +
+        "layoutReq=${dim.isLayoutRequested}, ${dim.width}x${dim.height}]"
 }
 
 private fun readyForTap(view: View): Boolean {

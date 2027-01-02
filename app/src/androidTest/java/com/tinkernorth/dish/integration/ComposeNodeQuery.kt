@@ -3,16 +3,25 @@
 
 package com.tinkernorth.dish.integration
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+private const val LEGACY_CACHE_CLEAR_MIN_WAIT_MS = 1_000L
+private const val LEGACY_CACHE_CLEAR_INTERVAL_MS = 1_500L
+private val legacyAccessibilityQueryUsed = AtomicBoolean(false)
+private val lastLegacyCacheClearMs = AtomicLong(0L)
 
 internal fun activeWindowRoot(targetPackage: String): AccessibilityNodeInfo? {
     val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
-    clearAccessibilityCache(uiAutomation)
+    prepareAccessibilityRead(uiAutomation)
     val active = uiAutomation.rootInActiveWindow
     if (active?.packageName?.toString() == targetPackage) return active
     return uiAutomation.windows
@@ -22,13 +31,101 @@ internal fun activeWindowRoot(targetPackage: String): AccessibilityNodeInfo? {
         .firstOrNull { it.packageName?.toString() == targetPackage }
 }
 
-private fun clearAccessibilityCache(uiAutomation: UiAutomation) {
+/**
+ * Returns the application root for [targetPackage] only once no non-application popup window
+ * owned by [targetPackage] (such as a dismissing Compose `DropdownMenu` panel) remains attached.
+ */
+internal fun applicationRootWithoutPanels(targetPackage: String): AccessibilityNodeInfo? {
+    val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    prepareAccessibilityRead(uiAutomation)
+    val windows = uiAutomation.windows
+    val hasPackagePanel =
+        windows.any { window ->
+            window.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
+                window.root?.packageName?.toString() == targetPackage
+        }
+    if (hasPackagePanel) return null
+    val active = uiAutomation.rootInActiveWindow
+    if (active?.packageName?.toString() == targetPackage) return active
+    return windows
+        .asSequence()
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .mapNotNull { it.root }
+        .firstOrNull { it.packageName?.toString() == targetPackage }
+}
+
+/**
+ * Evaluates [predicate] against every accessible window belonging to [targetPackage], including
+ * `TYPE_APPLICATION_PANEL` popup windows (such as Compose `DropdownMenu`).
+ */
+internal fun anyPackageWindowMatches(
+    targetPackage: String,
+    predicate: (AccessibilityNodeInfo) -> Boolean,
+): Boolean {
+    val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    prepareAccessibilityRead(uiAutomation)
+    val active = uiAutomation.rootInActiveWindow
+    if (active?.packageName?.toString() == targetPackage && predicate(active)) return true
+    return uiAutomation.windows
+        .asSequence()
+        .mapNotNull { it.root }
+        .filter { it.packageName?.toString() == targetPackage }
+        .any(predicate)
+}
+
+internal fun dumpWindowSummary(): String {
+    val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val active = uiAutomation.rootInActiveWindow
+    val activeDesc = active?.let { "${it.packageName}" } ?: "null"
+    val windows =
+        uiAutomation.windows.joinToString(separator = ", ") { w ->
+            "type=${w.type}/focused=${w.isFocused}/active=${w.isActive}/pkg=${w.root?.packageName}"
+        }
+    return "active=$activeDesc windows=[$windows]"
+}
+
+private fun prepareAccessibilityRead(uiAutomation: UiAutomation) {
+    ensureInteractiveWindowsEnabled(uiAutomation)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         uiAutomation.clearCache()
     } else {
-        // On API 28-32, re-applying serviceInfo synchronously clears AccessibilityInteractionClient's
-        // node cache so virtual Compose subtrees updated after initial attach are not masked.
-        uiAutomation.serviceInfo?.let { uiAutomation.serviceInfo = it }
+        // On API 28-32, do not call setServiceInfo() before every read: doing so tears down and
+        // asynchronously recomputes AccessibilityManagerService's window list. Mark the query so
+        // await() can issue a throttled cache flush only if a condition stays unmet.
+        legacyAccessibilityQueryUsed.set(true)
+    }
+}
+
+private fun ensureInteractiveWindowsEnabled(uiAutomation: UiAutomation) {
+    val info = uiAutomation.serviceInfo ?: return
+    if (info.flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) {
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        uiAutomation.serviceInfo = info
+        lastLegacyCacheClearMs.set(SystemClock.uptimeMillis())
+    }
+}
+
+/**
+ * Issues a rate-limited `serviceInfo` refresh on API 28-32 after an accessibility-based [await]
+ * predicate has remained unmet for [LEGACY_CACHE_CLEAR_MIN_WAIT_MS], clearing any stale virtual
+ * Compose node cached in `AccessibilityInteractionClient` without livelocking
+ * `WindowsForAccessibilityObserver`.
+ */
+internal fun flushLegacyAccessibilityCacheIfDue(waitStartedUptimeMs: Long) {
+    val now = SystemClock.uptimeMillis()
+    val eligible =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+            legacyAccessibilityQueryUsed.getAndSet(false) &&
+            now - waitStartedUptimeMs >= LEGACY_CACHE_CLEAR_MIN_WAIT_MS
+    if (!eligible) return
+    val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val hasWindows = uiAutomation.rootInActiveWindow != null || uiAutomation.windows.isNotEmpty()
+    val previous = lastLegacyCacheClearMs.get()
+    if (hasWindows && now - previous >= LEGACY_CACHE_CLEAR_INTERVAL_MS && lastLegacyCacheClearMs.compareAndSet(previous, now)) {
+        uiAutomation.serviceInfo?.let { info ->
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            uiAutomation.serviceInfo = info
+        }
     }
 }
 

@@ -129,12 +129,7 @@ internal class PlaySurfaceCommandBarBinder(
             overlayOpen = true
             binding.playCommandOverlay.isVisible = true
             presenter.renderHeader(snapshot, isLocalSoundMuted())
-            if (restoreFocus != null) {
-                focusedOverlayAction = restoreFocus
-                refreshOverlayActions(resetFocus = false)
-            } else {
-                refreshOverlayActions(resetFocus = true)
-            }
+            refreshOverlayActions(resetFocus = restoreFocus == null, restoreFocus = restoreFocus)
             renderSummonHandle()
             applyDynamicMargins()
             scheduleOverlayAutoHide()
@@ -297,13 +292,23 @@ internal class PlaySurfaceCommandBarBinder(
             )
     }
 
-    private fun refreshOverlayActions(resetFocus: Boolean) {
+    private fun refreshOverlayActions(
+        resetFocus: Boolean,
+        restoreFocus: PlayOverlayAction? = null,
+    ) {
         val spec = presenter.overlaySpecFor(currentLayer, snapshot)
         val visibleActions = if (isTelevision) tvOverlayActionsFor(spec) else spec.actions
         activeOverlayActions = visibleActions
         renderPlayOverlayActions(context, binding, spec, visibleActions, snapshot.closeState, isTelevision)
         if (!isTelevision) return
-        val target = resolveTvOverlayFocusTarget(visibleActions, spec.defaultFocusAction, focusedOverlayAction, resetFocus)
+        val target =
+            resolveTvOverlayFocusTarget(
+                visibleActions = visibleActions,
+                defaultFocus = spec.defaultFocusAction,
+                currentFocus = focusedOverlayAction,
+                resetFocus = resetFocus,
+                restoreFocus = restoreFocus,
+            )
         if (target != null) {
             focusedOverlayAction = target
             presenter.actionViewFor(target).requestFocus()

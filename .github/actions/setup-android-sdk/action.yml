@@ -60,19 +60,16 @@ runs:
         path: |
           ${{ steps.sdk-env.outputs.android_home }}/ndk/28.2.13676358
           ${{ steps.sdk-env.outputs.android_home }}/cmake/3.22.1
-        key: android-sdk-native-${{ runner.os }}-ndk-28.2.13676358-cmake-3.22.1-v1
+        key: android-sdk-native-${{ runner.os }}-ndk-28.2.13676358-cmake-3.22.1-v2
 
-    - name: Ensure Android NDK 28.2.13676358 and CMake 3.22.1
+    - name: Ensure and verify Android NDK 28.2.13676358 and CMake 3.22.1
       if: inputs.with-ndk == 'true'
       shell: bash
-      run: |
-        set -euo pipefail
-        pkgs=()
-        [ -d "${ANDROID_HOME}/ndk/28.2.13676358" ] || pkgs+=("ndk;28.2.13676358")
-        [ -d "${ANDROID_HOME}/cmake/3.22.1" ] || pkgs+=("cmake;3.22.1")
-        if [ "${#pkgs[@]}" -gt 0 ]; then
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "${pkgs[@]}"
-        fi
+      run: >-
+        python3 scripts/ensure_android_ndk.py
+        --sdk-root "${ANDROID_HOME}"
+        --ndk-version 28.2.13676358
+        --cmake-version 3.22.1
 
     - name: Install ccache and Ninja
       if: inputs.with-ccache == 'true'

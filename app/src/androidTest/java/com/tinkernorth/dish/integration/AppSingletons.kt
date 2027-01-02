@@ -4,6 +4,7 @@ package com.tinkernorth.dish.integration
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.composer.CapabilityComposer
@@ -21,6 +22,7 @@ import com.tinkernorth.dish.source.connection.HeartbeatReader
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.ControllerTypeStore
+import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -70,6 +72,9 @@ object AppSingletons {
         private set
 
     lateinit var leaveBehavior: LeaveBehaviorStore
+        private set
+
+    lateinit var dimTimeout: DimTimeoutStore
         private set
 
     lateinit var streaming: StreamingLifecycle
@@ -133,6 +138,7 @@ object AppSingletons {
         hub = activity.eventDeps.hub
         registry = activity.chromeDeps.gamepad.gamepadRegistry
         play = activity.chromeDeps.gamepad.play
+        dimTimeout = activity.chromeDeps.gamepad.dimTimeoutStore
         streaming = activity.eventDeps.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
         heartbeats = activity.eventDeps.awayMeter.fieldValue("heartbeats") as HeartbeatReader
         screenController = activity.startupDeps.screenController
@@ -179,6 +185,7 @@ object AppSingletons {
         // next test's fresh FakeSatellite as a mismatch against an earlier test's cert.
         resetLoopbackPinHistory()
         leaveBehavior.setBehavior(LeaveBehavior.BACKGROUND)
+        dimTimeout.setTimeout(DimTimeoutStore.DEFAULT)
         bindingStore.state.value.keys
             .toList()
             .forEach { bindingStore.unbind(it) }
@@ -198,9 +205,11 @@ internal fun await(
     timeoutMs: Long = 25_000,
     condition: () -> Boolean,
 ): Boolean {
+    val startedUptimeMs = SystemClock.uptimeMillis()
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
         if (condition()) return true
+        flushLegacyAccessibilityCacheIfDue(startedUptimeMs)
         Thread.sleep(100)
     }
     return condition()

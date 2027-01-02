@@ -3,17 +3,28 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.view.KeyEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
@@ -21,10 +32,12 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishWindowMetricsFor
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -88,9 +101,108 @@ class TvDrawerAndPlayBackComposeTest {
         )
     }
 
+    @Test
+    fun tvDrawerSwitchingToConnectionsMovesFocusInsideContentAndStaysClearOfDrawer() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val customConnectionLabel = context.getString(R.string.dish_custom_connection)
+        val connectionsLabel = context.getString(R.string.nav_connections)
+        composeRule.setContent { TvDrawerConnectionsTestHost(addConnectionLabel = context.getString(R.string.dish_add_a_connection)) }
+        composeRule.waitForIdle()
+        // Exit touch mode on phone emulators by sending real D-pad keys, mirroring Android TV.
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitUntil(timeoutMillis = FOCUS_SETTLE_TIMEOUT_MS) {
+            composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+        composeRule.waitUntil(timeoutMillis = FOCUS_SETTLE_TIMEOUT_MS) {
+            composeRule.onAllNodesWithText(connectionsLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(connectionsLabel).assertIsDisplayed()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitForIdle()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitForIdle()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.waitUntil(timeoutMillis = FOCUS_SETTLE_TIMEOUT_MS) {
+            composeRule.onAllNodesWithText(customConnectionLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(customConnectionLabel).assertIsDisplayed()
+        val rootLeft =
+            composeRule
+                .onNodeWithTag(TAG_TV_ROOT)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .left
+        composeRule.waitUntil(timeoutMillis = FOCUS_SETTLE_TIMEOUT_MS) {
+            composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().any {
+                it.boundsInRoot.left - rootLeft >= TV_DRAWER_CONTAINER_START.value
+            }
+        }
+        composeRule.onNodeWithText(customConnectionLabel).assertIsFocused()
+        val focused = composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().first()
+        val relLeft = focused.boundsInRoot.left - rootLeft
+        assertTrue(
+            "Focused Connections control must sit inside the TV content container (>= ${TV_DRAWER_CONTAINER_START.value} dp, " +
+                "clear of the 104 dp collapsed drawer even when scaled 1.07x), got relLeft=$relLeft",
+            relLeft >= TV_DRAWER_CONTAINER_START.value && relLeft <= TV_DRAWER_CONTENT_START.value,
+        )
+    }
+
     private companion object {
         const val TV_DETAIL_LABEL = "Living Room PC Detail"
         const val TAG_TV_CONTENT = "dish_test_tv_drawer_content"
+        const val TAG_TV_ROOT = "dish_test_tv_drawer_root"
+        const val FOCUS_SETTLE_TIMEOUT_MS = 5_000L
+    }
+}
+
+@Composable
+private fun TvDrawerConnectionsTestHost(addConnectionLabel: String) {
+    val hasModal = remember { AtomicBoolean(false) }
+    val snackbars = remember { SnackbarHostState() }
+    var place by remember { mutableStateOf(DishPlace.HOME) }
+    DishTheme(darkTheme = true) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density = 1f),
+            LocalIsTelevision provides true,
+            LocalDishWindowMetrics provides dishWindowMetricsFor(width = 960.dp, height = 540.dp),
+        ) {
+            Box(modifier = Modifier.requiredSize(width = 960.dp, height = 540.dp).testTag("dish_test_tv_drawer_root")) {
+                DishTvDrawerShell(
+                    selectedPlace = place,
+                    snackbarHostState = snackbars,
+                    hasOpenModal = hasModal::get,
+                    hasOpenDetail = false,
+                    onSelectPlace = { place = it },
+                ) {
+                    DishRetainedTabHost(activePlace = place) { target ->
+                        if (target == DishPlace.CONNECTIONS) {
+                            ConnectionsScreen(
+                                ui = ConnectionsScreenUi(supportsBluetoothHost = false),
+                                onScan = {},
+                                onAddByAddress = {},
+                                onAddBluetooth = {},
+                                onBlockerAction = ::drawerNoopArg,
+                                onSelectConnection = ::drawerNoopArg,
+                                onPrimaryAction = ::drawerNoopArg,
+                                onSecondaryAction = ::drawerNoopArg,
+                                detailPane = { _, _ -> },
+                            )
+                        } else {
+                            val homeButtonFocus = remember { FocusRequester() }
+                            LaunchedEffect(Unit) { homeButtonFocus.requestFocus() }
+                            Box(modifier = Modifier.fillMaxSize().tvLeftEdgeOpensDrawer()) {
+                                DishPrimaryButton(
+                                    text = addConnectionLabel,
+                                    onClick = {},
+                                    modifier = Modifier.focusRequester(homeButtonFocus),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

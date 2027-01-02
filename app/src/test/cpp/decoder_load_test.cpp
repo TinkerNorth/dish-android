@@ -292,3 +292,23 @@ TEST_F(Load, BehindAtReadyTracksRemainingRoomBeforeBehind) {
     ASSERT_FALSE(load.isBehind());
     EXPECT_EQ(load.behindAtReady(), DecoderLoad::WAITING_AT_ANY_TIME);
 }
+
+TEST_F(Load, DoesNotTeachWhileFramesWaitAtTheDoor) {
+    keepUpOnce();
+    give(10 * MS, 2);
+    load.judge(2, 12 * MS);
+    ASSERT_TRUE(load.isBehind());
+    // While input buffers are full (atTheDoor > 0), a long software-decode stall must stay BEHIND
+    // and never escalate keepsUpWith_ or spin nextUs() past LONGEST_BEHIND_US.
+    load.judge(2, 200 * MS);
+    EXPECT_TRUE(load.isBehind());
+    EXPECT_EQ(load.nextUs(), 10 * MS + DecoderLoad::STOPPED_AFTER_US);
+    // Once the decoder frees input buffers and drains the door back to 0, LONGEST_BEHIND_US
+    // restarts from that moment before teach() can fire.
+    give(210 * MS, 2);
+    EXPECT_TRUE(load.isBehind());
+    load.judge(0, 309 * MS);
+    EXPECT_TRUE(load.isBehind());
+    load.judge(0, 310 * MS);
+    EXPECT_FALSE(load.isBehind());
+}

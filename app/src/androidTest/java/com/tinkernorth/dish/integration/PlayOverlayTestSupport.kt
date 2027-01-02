@@ -16,6 +16,7 @@ import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.ui.main.PlaySurfaceActivity
+import com.tinkernorth.dish.ui.screens.TV_DRAWER_CONTAINER_START
 import org.junit.Assert.assertTrue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -125,6 +126,12 @@ private fun nearestClickableAncestorForTest(node: AccessibilityNodeInfo): Access
     return null
 }
 
+/**
+ * Checks whether focus sits inside the TV right-hand content container rather than the leading
+ * drawer rail. Drawer rows (collapsed or expanded) always begin at `TV_SAFE_HORIZONTAL` (`48 dp`,
+ * collapsed right edge `104 dp`), while leading-edge content controls sit at `140 dp` and scale
+ * `1.07x` (`TV_FOCUS_SCALE`) into the `124..140 dp` `TV_HALO_GUTTER` when focused.
+ */
 internal fun hasFocusedNodeInsideTvContentForTest(
     instrumentation: Instrumentation,
     context: Context,
@@ -134,7 +141,7 @@ private fun findFocusedTvContentNode(
     node: AccessibilityNodeInfo,
     context: Context,
 ): Boolean {
-    val contentStartPx = (136f * context.resources.displayMetrics.density).toInt()
+    val contentStartPx = (TV_DRAWER_CONTAINER_START.value * context.resources.displayMetrics.density).toInt()
     if (node.isFocused) {
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
@@ -145,6 +152,45 @@ private fun findFocusedTvContentNode(
         if (findFocusedTvContentNode(child, context)) return true
     }
     return false
+}
+
+internal fun describeFocusedNodesForTest(
+    instrumentation: Instrumentation,
+    context: Context,
+): String {
+    val rawDensity = context.resources.displayMetrics.density
+    val density = rawDensity.coerceAtLeast(1f)
+    val found = mutableListOf<String>()
+    for (root in appWindowRootsForTest(instrumentation, context)) {
+        collectFocusedNodesForTest(root, density, found)
+    }
+    return if (found.isEmpty()) "none" else found.distinct().joinToString(" | ")
+}
+
+private fun collectFocusedNodesForTest(
+    node: AccessibilityNodeInfo,
+    density: Float,
+    out: MutableList<String>,
+) {
+    if (node.isFocused) {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        val label =
+            node.text
+                ?.toString()
+                ?.takeIf(String::isNotBlank)
+                ?: node.contentDescription
+                    ?.toString()
+                    ?.takeIf(String::isNotBlank)
+                ?: node.className?.toString().orEmpty()
+        val leftDp = (bounds.left / density).toInt()
+        val topDp = (bounds.top / density).toInt()
+        out += "$label@${leftDp}dp,${topDp}dp"
+    }
+    for (i in 0 until node.childCount) {
+        val child = node.getChild(i) ?: continue
+        collectFocusedNodesForTest(child, density, out)
+    }
 }
 
 internal fun dispatchKeyOnPlayActivity(

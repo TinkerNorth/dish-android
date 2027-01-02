@@ -12,12 +12,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.core.model.DimTimeout
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.main.MainActivity
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +33,11 @@ class CardsIntegrationTest {
     @Before
     fun setUp() {
         AppSingletons.resetConnections()
+        // CardsIntegrationTest drives a streaming MainActivity solely through accessibility
+        // actions and Back keys (never dispatchTouchEvent). Disable OLED auto-dim so the default
+        // 15s + 5s dimmer cannot hide the Compose shell mid-test on a loaded emulator; tearDown's
+        // resetConnections() restores DimTimeoutStore.DEFAULT for LowPowerIntegrationTest.
+        AppSingletons.dimTimeout.setTimeout(DimTimeout.NEVER)
     }
 
     @After
@@ -119,6 +126,8 @@ class CardsIntegrationTest {
         val id = satelliteConnectionIdFor(server)
         AppSingletons.satellite.pairWithPin(server, "1234")
         assertTrue(
+            "Living Room PC session should reach Live before launching MainActivity " +
+                "(state=${AppSingletons.satellite.get(id)?.state?.value})",
             await {
                 AppSingletons.satellite
                     .get(id)
@@ -126,22 +135,23 @@ class CardsIntegrationTest {
                     ?.value == SatelliteSessionState.Live
             },
         )
-        assertTrue(AppSingletons.hub.bind(VIRTUAL_SLOT_ID, id, CONTROLLER_TYPE_XBOX))
+        assertTrue(
+            "hub should bind virtual controller to Living Room PC",
+            AppSingletons.hub.bind(VIRTUAL_SLOT_ID, id, CONTROLLER_TYPE_XBOX),
+        )
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            assertTrue(
+            assertAwait(
                 "The binding card should show streaming facts and only Edit binding",
-                await(condition = ::isBindingCardStreaming),
+                ::isBindingCardStreaming,
             )
             checkBindingCardBodyActions()
-            assertTrue(
-                "Edit binding should open the binding editor",
-                await { clickComposeButton(R.string.dish_edit_binding) },
-            )
-            assertTrue(
-                "The in-shell editor should show Living Room PC and Unbind",
-                await { isBindingEditorShowingHost("Living Room PC") },
-            )
+            assertAwait("Edit binding should open the binding editor") {
+                clickComposeButton(R.string.dish_edit_binding)
+            }
+            assertAwait("The in-shell editor should show Living Room PC and Unbind") {
+                isBindingEditorShowingHost("Living Room PC")
+            }
         }
 
         val deepLinkBinding =
@@ -149,35 +159,64 @@ class CardsIntegrationTest {
                 .setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse("dish://bindings/$VIRTUAL_SLOT_ID"))
         ActivityScenario.launch<MainActivity>(deepLinkBinding).use {
-            assertTrue(
-                "The deep-linked binding editor should show Living Room PC and Unbind",
-                await { isBindingEditorShowingHost("Living Room PC") },
-            )
+            assertAwait("The deep-linked binding editor should show Living Room PC and Unbind") {
+                isBindingEditorShowingHost("Living Room PC")
+            }
         }
     }
 
     private fun checkBindingCardBodyActions() {
         val root = requireNotNull(activeWindowRoot(context.packageName))
         val card = requireNotNull(findClickableButton(root, context.getString(R.string.default_virtual_controller_name)))
-        assertTrue(card.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
-        assertTrue("The context menu retains play and unbind", await(condition = ::bindingMenuVisible))
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        if (!card.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+            fail(
+                "Long-clicking the binding card should open its context menu; " +
+                    "${dumpWindowSummary()}; visible=${dumpVisibleText(context.packageName)}",
+            )
+        }
+        assertAwait("The context menu retains play and unbind", ::bindingMenuVisible)
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        assertTrue(await(condition = ::isBindingCardStreaming))
-        assertTrue("The binding body opens the editor", clickComposeButton(R.string.default_virtual_controller_name))
-        assertTrue(await { isBindingEditorShowingHost("Living Room PC") })
+        // Wait for the DropdownMenu popup window itself to detach from WindowManager before
+        // clicking the underlying binding card; checking only activeWindowRoot can fall back to the
+        // activity window while the popup panel is still dismissing and eats the next click.
+        assertAwait(
+            "Back should dismiss the binding context menu and return focus to the streaming card",
+            ::isBindingCardStreamingWithoutPanels,
+        )
+        assertAwait("The binding body opens the editor") {
+            clickComposeButton(R.string.default_virtual_controller_name)
+        }
+        assertAwait("Clicking the binding card body should show the Living Room PC editor") {
+            isBindingEditorShowingHost("Living Room PC")
+        }
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        assertTrue(await(condition = ::isBindingCardStreaming))
+        assertAwait(
+            "Back from the binding editor should return to the streaming binding card",
+            ::isBindingCardStreaming,
+        )
     }
 
-    private fun bindingMenuVisible(): Boolean {
-        val root = activeWindowRoot(context.packageName) ?: return false
-        return hasVisibleText(root, context.getString(R.string.dish_open_gamepad)) &&
-            hasVisibleText(root, context.getString(R.string.dish_unbind))
+    private fun assertAwait(
+        message: String,
+        condition: () -> Boolean,
+    ) {
+        if (!await(condition = condition)) {
+            fail("$message; ${dumpWindowSummary()}; visible=${dumpVisibleText(context.packageName)}")
+        }
     }
 
-    private fun isBindingCardStreaming(): Boolean {
-        val root = activeWindowRoot(context.packageName) ?: return false
+    private fun bindingMenuVisible(): Boolean =
+        anyPackageWindowMatches(context.packageName) { root ->
+            hasVisibleText(root, context.getString(R.string.dish_open_gamepad)) &&
+                hasVisibleText(root, context.getString(R.string.dish_unbind))
+        }
+
+    private fun isBindingCardStreaming(): Boolean = activeWindowRoot(context.packageName)?.let(::isBindingCardStreamingIn) == true
+
+    private fun isBindingCardStreamingWithoutPanels(): Boolean =
+        applicationRootWithoutPanels(context.packageName)?.let(::isBindingCardStreamingIn) == true
+
+    private fun isBindingCardStreamingIn(root: AccessibilityNodeInfo): Boolean {
         val card = findClickableButton(root, context.getString(R.string.default_virtual_controller_name)) ?: return false
         return hasVisibleText(card, context.getString(R.string.dish_streaming)) &&
             hasVisibleText(card, "Living Room PC") &&
@@ -206,6 +245,8 @@ class CardsIntegrationTest {
         val id = satelliteConnectionIdFor(server)
         AppSingletons.satellite.pairWithPin(server, "1234")
         assertTrue(
+            "Desk PC session should reach Live before opening Connections " +
+                "(state=${AppSingletons.satellite.get(id)?.state?.value})",
             await {
                 AppSingletons.satellite
                     .get(id)
@@ -219,10 +260,9 @@ class CardsIntegrationTest {
                 .setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse("dish://connections"))
         ActivityScenario.launch<MainActivity>(connectionsIntent).use {
-            assertTrue(
-                "live satellite PC card should show host name and enabled Open mouse; " +
-                    "visible=${dumpVisibleText(context.packageName)}",
-                await(condition = ::isLiveSatellitePcCardReady),
+            assertAwait(
+                "live satellite PC card should show host name and enabled Open mouse",
+                ::isLiveSatellitePcCardReady,
             )
 
             AppSingletons.satellite.disconnect(id)

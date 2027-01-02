@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -221,7 +222,7 @@ class RequestDeadlineTest {
     // Accepts TCP connections and holds them open without writing a TLS ServerHello, so the client
     // completes TCP connect immediately and hits the read deadline deterministically.
     private class StallingTcpHost : AutoCloseable {
-        private val server = ServerSocket(0)
+        private val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
         private val accepted = CopyOnWriteArrayList<Socket>()
         private val worker =
             Thread(Acceptor(server, accepted), "stalling-tcp-host").apply {

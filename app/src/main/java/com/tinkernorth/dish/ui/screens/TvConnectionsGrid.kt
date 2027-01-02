@@ -28,10 +28,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
@@ -95,7 +95,7 @@ internal fun rememberConnectionsListPadding(
     val verticalPad = if (compactHeight) DishSpace.s4 else DishSpace.s6
     return if (isTv) {
         rememberDishClearedContentPadding(
-            start = if (standaloneHost) TV_SAFE_HORIZONTAL else 0.dp,
+            start = if (standaloneHost) TV_SAFE_HORIZONTAL else TV_HALO_GUTTER,
             top = if (standaloneHost) TV_SAFE_VERTICAL else DishSpace.s4,
             end = TV_SAFE_HORIZONTAL,
             baseBottom = TV_SAFE_VERTICAL + extraBottomPadding,
@@ -112,7 +112,7 @@ internal fun Modifier.connectionsScanBarPadding(
 ): Modifier =
     if (isTv) {
         padding(
-            start = if (standaloneHost) TV_SAFE_HORIZONTAL else DishSpace.s0,
+            start = if (standaloneHost) TV_SAFE_HORIZONTAL else TV_HALO_GUTTER,
             end = TV_SAFE_HORIZONTAL,
             top = DishSpace.s2,
             bottom = DishSpace.s2,

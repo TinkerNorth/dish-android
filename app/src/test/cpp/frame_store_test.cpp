@@ -692,3 +692,25 @@ TEST(FrameStoreMemory, ParityReclaimAfterFecBlockCompletionPreventsDoubleComplet
     EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), k6.bytes);
     store60.giveBack(ready.slot);
 }
+
+TEST_F(Frames, JumpingToNewerCompleteKeyframeDoesNotCountIntactFramesAsLost) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    ASSERT_EQ(take(), 1u);
+    // Frames 2..5 arrive intact alongside complete keyframe 6; jumping straight to keyframe 6 sheds
+    // stale queued history without falsely reporting wire loss.
+    for (uint32_t n = 2; n <= 5; ++n) giveAll(Sent(n, n - 1, 3000, 0), n);
+    const Sent key6(6, 0, 3000, 0);
+    giveAll(key6, 6);
+    EXPECT_EQ(take(&key6), 6u);
+    EXPECT_EQ(store.lost(), 0u);
+
+    // By contrast, when frame 7 is actually missing, jumping to keyframe 10 still counts the
+    // broken chain (frames 7..9) as lost.
+    giveAll(Sent(7, 6, 3000, 0), 7, {0});
+    giveAll(Sent(8, 7, 3000, 0), 8);
+    giveAll(Sent(9, 8, 3000, 0), 9);
+    const Sent key10(10, 0, 3000, 0);
+    giveAll(key10, 10);
+    EXPECT_EQ(take(&key10), 10u);
+    EXPECT_EQ(store.lost(), 3u);
+}

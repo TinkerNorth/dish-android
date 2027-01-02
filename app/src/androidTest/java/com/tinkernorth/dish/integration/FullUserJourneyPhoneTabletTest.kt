@@ -7,6 +7,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.core.model.DimTimeout
 import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
@@ -36,6 +37,9 @@ class FullUserJourneyPhoneTabletTest : DirectPadDeviceTest() {
     @Test
     fun fullPhoneTabletJourneyTabsPairingContinuityDetailBindingAndSettings() {
         assumeFalse("Google TV flows are verified in TvCriticalFlowE2eTest", context.isTelevision())
+        // Drives a streaming MainActivity solely via accessibility clicks; disable auto-dim so the
+        // 15s + 5s OLED dimmer cannot hide the shell mid-journey on slow emulators.
+        AppSingletons.dimTimeout.setTimeout(DimTimeout.NEVER)
         val satellite = FakeSatellite(operatorPin = "4321")
         val session = FakeScreenSession(satellite)
         val server = satellite.announce("Studio PC")

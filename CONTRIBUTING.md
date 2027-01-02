@@ -174,10 +174,17 @@ CI are:
 
   ```bash
   # Uses the pixel6Api34 managed device (or pass -Pdish.useConnectedDevices=true
-  # for an attached emulator/test device):
+  # ONLY when targeting the default adb server on port 5037):
   ./gradlew :app:generateBaselineProfile
   ./gradlew :app:generateBaselineProfile -Pdish.useConnectedDevices=true
   ```
+
+  Do not combine `-Pdish.useConnectedDevices=true` (or any Gradle
+  `connected*AndroidTest` task) with a non-default `ANDROID_ADB_SERVER_PORT`:
+  AGP's isolated UTP worker drops `ANDROID_ADB_SERVER_PORT` and talks to port
+  5037 anyway, so the build refuses both while a non-default port is set. Use
+  the private-adb workflow under [Running instrumented tests on a private adb
+  server](#running-instrumented-tests-on-a-private-adb-server) instead.
 
 ## Translations
 
@@ -480,6 +487,37 @@ app, JNI and test code alike.
   recomposition-isolation and unmerged semantics-node budget assertions with
   zero wall-clock thresholds); `app/src/androidTestGithub` and
   `app/src/androidTestAmazon` hold the ones about a single flavour.
+
+### Running instrumented tests on a private adb server
+
+When your default adb server on port 5037 is attached to a personal phone or TV,
+isolate emulator runs on a dedicated `ANDROID_ADB_SERVER_PORT` (for example
+`5047`). Because AGP's isolated UTP worker drops `ANDROID_ADB_SERVER_PORT` and
+falls back to port 5037, Gradle tasks that talk to connected devices
+(`-Pdish.useConnectedDevices=true` and `connected*AndroidTest`) refuse to run
+when `ANDROID_ADB_SERVER_PORT` is set to a non-default port. Build the APKs with
+Gradle and drive the emulator directly through `scripts/ci_run_orchestrator.sh`
+(which invokes `adb` in your shell environment and honours
+`ANDROID_ADB_SERVER_PORT`):
+
+```bash
+export ANDROID_ADB_SERVER_PORT=5047
+"$ANDROID_HOME/emulator/emulator" -avd <your-avd> -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect &
+adb wait-for-device
+
+./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest :app:copyAndroidTestUtilApks
+bash scripts/ci_system_dialogs.sh
+bash scripts/ci_run_orchestrator.sh \
+  --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk \
+  --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk \
+  --util-dir app/build/outputs/androidTestUtil \
+  --results-dir app/build/outputs/androidTest-results \
+  --suite-name local-private-adb \
+  --not-package com.tinkernorth.dish.screenshots
+
+adb emu kill
+adb kill-server
+```
 
 ### Test-driven, every flow
 
