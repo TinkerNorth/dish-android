@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.activeLocalEndingFor
@@ -200,6 +201,7 @@ private fun rememberSelectedPcDetailUi(
             ?.value
             .orEmpty()
     val isWaking = animatedConnectionId != null && animatedConnectionId in wakingIds
+    val wakingLabel = stringResource(id = R.string.dish_waking_pc)
     val qualitySummary = rememberPcQualitySummary(context, animatedConnectionId)
     val macAvailable =
         remember(animatedConnectionId, sources.viewModels.connections) {
@@ -216,6 +218,7 @@ private fun rememberSelectedPcDetailUi(
         qualitySummary,
         macAvailable,
         isWaking,
+        wakingLabel,
     ) {
         assembleSelectedPcDetailUi(
             context = context,
@@ -227,7 +230,7 @@ private fun rememberSelectedPcDetailUi(
             activePairing = activePairing,
             qualitySummary = qualitySummary,
             macAvailable = macAvailable,
-        )?.withWakeState(context.getString(R.string.dish_waking_pc), isWaking)
+        )?.withWakeState(wakingLabel, isWaking)
     }
 }
 
