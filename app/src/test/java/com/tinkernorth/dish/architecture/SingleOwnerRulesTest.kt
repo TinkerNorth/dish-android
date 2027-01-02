@@ -45,20 +45,38 @@ class SingleOwnerRulesTest {
 
     // JSON-backed SharedPreferences stores must go through SafeJsonPrefs so an unreadable or
     // corrupt stored payload is never silently treated as empty and overwritten on the next save.
+    // Neither /source/store/ codecs nor SharedPreferences-holding files may bypass SafeJsonPrefs.
     @Test
     fun `persisted JSON SharedPreferences stores decode only through SafeJsonPrefs`() {
         val rawPersistedJsonDecoders =
             sources
-                .filter { (path, body) ->
-                    (path.contains("/repository/") || path.contains("/source/store/")) &&
-                        "decodeFromString" in body &&
+                .filter { (_, body) ->
+                    "decodeFromString" in body &&
                         ("SharedPreferences" in body || "getSharedPreferences(" in body)
                 }.keys
                 .map { it.substringAfterLast('/') }
                 .sorted()
+        assertEquals(listOf("SafeJsonPrefs.kt"), rawPersistedJsonDecoders)
+
+        val storeJsonDecoders =
+            sources
+                .filter { (path, body) ->
+                    path.contains("/source/store/") && "decodeFromString" in body
+                }.keys
+                .map { it.substringAfterLast('/') }
+                .sorted()
+        assertEquals(emptyList<String>(), storeJsonDecoders)
+
+        val repositoryJsonDecoders =
+            sources
+                .filter { (path, body) ->
+                    path.contains("/repository/") && "decodeFromString" in body
+                }.keys
+                .map { it.substringAfterLast('/') }
+                .sorted()
         assertEquals(
-            listOf("GlobalStreamSettingsStore.kt", "SafeJsonPrefs.kt"),
-            rawPersistedJsonDecoders,
+            listOf("SafeJsonPrefs.kt", "SatelliteCapabilitiesRepository.kt", "SatelliteCatalogRepository.kt"),
+            repositoryJsonDecoders,
         )
     }
 }

@@ -47,6 +47,7 @@ class PadArrangementStore
             arrangement: PadArrangement,
             orientation: PadOrientation = PadOrientation.LANDSCAPE,
         ) {
+            if (repo.isUnreadable(skin, orientation)) return
             val isTheSkinsOwn = arrangement == PadArrangement()
             if (isTheSkinsOwn) reset(skin, orientation) else keep(skin, arrangement, orientation)
         }
@@ -74,6 +75,8 @@ class PadArrangementStore
             orientation: PadOrientation,
         ) {
             repo.put(skin, arrangement, orientation)
-            setState { it + (PadArrangementKey(skin, orientation) to arrangement) }
+            if (!repo.isUnreadable(skin, orientation)) {
+                setState { it + (PadArrangementKey(skin, orientation) to arrangement) }
+            }
         }
     }

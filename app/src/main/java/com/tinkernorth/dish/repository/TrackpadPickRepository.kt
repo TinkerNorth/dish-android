@@ -41,6 +41,8 @@ class TrackpadPickRepository
             )
         private val writeLock = Any()
 
+        val isUnreadable: Boolean get() = storage.isUnreadable
+
         override fun keyOf(value: TrackpadPickPreference): String = value.slotId
 
         override fun get(key: String): TrackpadPickPreference? = all().firstOrNull { it.slotId == key }

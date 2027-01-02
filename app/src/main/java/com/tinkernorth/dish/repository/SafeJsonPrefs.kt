@@ -33,6 +33,8 @@ class SafeJsonPref<T>(
     @Volatile
     private var unreadable = false
 
+    val isUnreadable: Boolean get() = unreadable
+
     fun read(): T {
         val raw = readRawOrMarkUnreadable(logFailure = true) ?: return empty
         return runCatching { json.decodeFromString(serializer, raw) }
@@ -109,6 +111,8 @@ class SafeJsonPrefKeyed<T>(
 ) {
     private val checkedKeys: MutableSet<String> = Collections.synchronizedSet(HashSet())
     private val unreadableKeys: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+    fun isUnreadable(key: String): Boolean = key in unreadableKeys
 
     fun read(key: String): T? {
         val raw = readRaw(key, logFailure = true) ?: return null

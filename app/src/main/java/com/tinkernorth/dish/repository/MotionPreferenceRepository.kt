@@ -41,6 +41,8 @@ class MotionPreferenceRepository
             )
         private val writeLock = Any()
 
+        val isUnreadable: Boolean get() = storage.isUnreadable
+
         override fun keyOf(value: MotionPreference): String = value.slotId
 
         override fun get(key: String): MotionPreference? = all().firstOrNull { it.slotId == key }

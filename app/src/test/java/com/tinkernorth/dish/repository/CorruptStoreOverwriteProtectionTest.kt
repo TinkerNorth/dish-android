@@ -7,13 +7,22 @@ import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PerGameSettingsKey
 import com.tinkernorth.dish.core.model.RememberedScreenApp
 import com.tinkernorth.dish.core.model.RememberedScreenApps
 import com.tinkernorth.dish.core.model.StreamQuickSettings
+import com.tinkernorth.dish.core.model.StreamSettingsOverride
+import com.tinkernorth.dish.core.model.TrackpadPick
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.source.store.GlobalStreamSettingsStore
+import com.tinkernorth.dish.source.store.MotionEnabledStore
+import com.tinkernorth.dish.source.store.PadArrangementStore
+import com.tinkernorth.dish.source.store.PerGameStreamSettingsStore
 import com.tinkernorth.dish.source.store.StickTestHistoryStore
+import com.tinkernorth.dish.source.store.StreamQuickSettingsStore
+import com.tinkernorth.dish.source.store.TrackpadPickStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
+import com.tinkernorth.dish.source.store.storageKeyOf
 import com.tinkernorth.dish.source.usb.PathChoice
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -219,5 +228,111 @@ class CorruptStoreOverwriteProtectionTest {
         store.reset()
         store.update(StreamQuickSettings(bitrateMbps = 40))
         assertEquals(40, store.state.value.bitrateMbps)
+    }
+
+    @Test
+    fun `StreamQuickSettingsStore protects corrupt qso and qs entries and preserves healthy siblings`() {
+        val corruptOverride = "{corrupt qso payload"
+        val corruptLegacyJson = "{corrupt qs payload"
+        val corruptLegacyJunk = "not-pipe-and-not-json"
+        val validPipe = "1080p|35|AUTO|BALANCED|AUTO|STEREO"
+        val (ctx, backing) =
+            mapBackedPrefs(
+                mutableMapOf(
+                    "qso:host-corrupt-qso" to corruptOverride,
+                    "qs:host-corrupt-qs" to corruptLegacyJson,
+                    "qs:host-corrupt-junk" to corruptLegacyJunk,
+                    "qs:host-pipe" to validPipe,
+                ),
+            )
+        val store = StreamQuickSettingsStore(ctx)
+
+        // Legacy valid pipe entry still hydrates cleanly and can migrate to qso: on save.
+        assertEquals(35, store.overrideForHost("host-pipe").bitrateMbps)
+        store.updateOverride("host-pipe", StreamSettingsOverride(bitrateMbps = 60))
+        assertEquals(60, store.overrideForHost("host-pipe").bitrateMbps)
+        assertFalse(backing.containsKey("qs:host-pipe"))
+        assertTrue(backing.containsKey("qso:host-pipe"))
+
+        // Corrupt qso: entry refuses both non-empty and empty updates and leaves state untouched.
+        store.updateOverride("host-corrupt-qso", StreamSettingsOverride(bitrateMbps = 50))
+        store.updateOverride("host-corrupt-qso", StreamSettingsOverride.EMPTY)
+        assertEquals(corruptOverride, backing["qso:host-corrupt-qso"])
+        assertEquals(StreamSettingsOverride.EMPTY, store.overrideForHost("host-corrupt-qso"))
+        assertFalse("host-corrupt-qso" in store.state.value)
+
+        // Corrupt qs: entries (JSON and non-JSON junk) refuse overwrite and stay intact on disk.
+        store.updateOverride("host-corrupt-qs", StreamSettingsOverride(bitrateMbps = 55))
+        assertEquals(corruptLegacyJson, backing["qs:host-corrupt-qs"])
+        assertFalse(backing.containsKey("qso:host-corrupt-qs"))
+        assertEquals(StreamSettingsOverride.EMPTY, store.overrideForHost("host-corrupt-qs"))
+
+        store.updateOverride("host-corrupt-junk", StreamSettingsOverride(bitrateMbps = 55))
+        assertEquals(corruptLegacyJunk, backing["qs:host-corrupt-junk"])
+        assertFalse(backing.containsKey("qso:host-corrupt-junk"))
+
+        // Healthy sibling host writes normally.
+        store.updateOverride("host-healthy", StreamSettingsOverride(bitrateMbps = 45))
+        assertEquals(45, store.overrideForHost("host-healthy").bitrateMbps)
+
+        // Explicit reset clears the corrupt key and unlocks future writes.
+        store.reset("host-corrupt-qso")
+        assertFalse(backing.containsKey("qso:host-corrupt-qso"))
+        store.updateOverride("host-corrupt-qso", StreamSettingsOverride(bitrateMbps = 50))
+        assertEquals(50, store.overrideForHost("host-corrupt-qso").bitrateMbps)
+    }
+
+    @Test
+    fun `PerGameStreamSettingsStore protects corrupt key while healthy siblings remain writable`() {
+        val corruptKey = storageKeyOf(PerGameSettingsKey("host-1", "app-corrupt"))
+        val corrupt = "{corrupt per-game override"
+        val (ctx, backing) = mapBackedPrefs(mutableMapOf(corruptKey to corrupt))
+        val store = PerGameStreamSettingsStore(ctx)
+
+        store.update("host-1", "app-corrupt", StreamSettingsOverride(bitrateMbps = 70))
+        store.update("host-1", "app-corrupt", StreamSettingsOverride.EMPTY)
+        assertEquals(corrupt, backing[corruptKey])
+        assertEquals(StreamSettingsOverride.EMPTY, store.overrideFor("host-1", "app-corrupt"))
+
+        store.update("host-1", "app-healthy", StreamSettingsOverride(bitrateMbps = 80))
+        assertEquals(80, store.overrideFor("host-1", "app-healthy").bitrateMbps)
+
+        store.reset("host-1", "app-corrupt")
+        assertFalse(backing.containsKey(corruptKey))
+        store.update("host-1", "app-corrupt", StreamSettingsOverride(bitrateMbps = 70))
+        assertEquals(70, store.overrideFor("host-1", "app-corrupt").bitrateMbps)
+    }
+
+    @Test
+    fun `PadArrangementStore, MotionEnabledStore, and TrackpadPickStore keep memory consistent when disk is corrupt`() {
+        val corruptPad = "{corrupt xbox arrangement"
+        val (padCtx, padBacking) = mapBackedPrefs(mutableMapOf("arrangement_xbox" to corruptPad))
+        val padStore = PadArrangementStore(PadArrangementRepository(padCtx, json))
+        val arrangement = PadArrangement().withSize(PadControl.HOME, 120)
+
+        padStore.save(GamepadSkin.Xbox, arrangement)
+        padStore.save(GamepadSkin.Xbox, PadArrangement())
+        assertEquals(corruptPad, padBacking["arrangement_xbox"])
+        assertEquals(PadArrangement(), padStore.arrangementFor(GamepadSkin.Xbox))
+
+        // Healthy sibling skin still updates both disk and memory.
+        padStore.save(GamepadSkin.Switch, arrangement)
+        assertEquals(arrangement, padStore.arrangementFor(GamepadSkin.Switch))
+
+        val corruptMotion = "{corrupt motion"
+        val (motionCtx, motionBacking) = mapBackedPrefs(mutableMapOf("preferences" to corruptMotion))
+        val motionStore = MotionEnabledStore(MotionPreferenceRepository(motionCtx, json))
+        motionStore.setEnabled("9", enabled = false)
+        assertEquals(corruptMotion, motionBacking["preferences"])
+        assertTrue("in-memory state must not diverge from refused disk write", motionStore.state.value.isEmpty())
+        assertTrue(motionStore.isEnabled("9"))
+
+        val corruptTrackpad = "{corrupt trackpad"
+        val (tpCtx, tpBacking) = mapBackedPrefs(mutableMapOf("preferences" to corruptTrackpad))
+        val trackpadStore = TrackpadPickStore(TrackpadPickRepository(tpCtx, json))
+        trackpadStore.setPick("slot-1", TrackpadPick.MOUSE)
+        assertEquals(corruptTrackpad, tpBacking["preferences"])
+        assertTrue("in-memory state must not diverge from refused disk write", trackpadStore.state.value.isEmpty())
+        assertNull(trackpadStore.pickFor("slot-1"))
     }
 }

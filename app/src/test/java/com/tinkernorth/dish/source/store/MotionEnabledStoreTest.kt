@@ -70,6 +70,7 @@ class MotionEnabledStoreTest {
         val repo =
             mockk<MotionPreferenceRepository> {
                 every { all() } returns listOf(MotionPreference("9", enabled = false))
+                every { isUnreadable } returns false
                 justRun { remove("9") }
             }
         val store = MotionEnabledStore(repo)

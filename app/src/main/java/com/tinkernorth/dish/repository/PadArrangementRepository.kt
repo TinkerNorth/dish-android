@@ -59,6 +59,11 @@ class PadArrangementRepository
 
         fun allByOrientation(): Map<PadArrangementKey, PadArrangement> = allKeys().mapNotNull(::storedKeyedPairFor).toMap()
 
+        fun isUnreadable(
+            skin: GamepadSkin,
+            orientation: PadOrientation = PadOrientation.LANDSCAPE,
+        ): Boolean = storage.isUnreadable(arrangementKeyFor(skin, orientation))
+
         fun put(
             skin: GamepadSkin,
             arrangement: PadArrangement,

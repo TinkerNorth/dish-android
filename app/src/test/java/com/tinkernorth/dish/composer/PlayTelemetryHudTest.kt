@@ -36,8 +36,10 @@ import com.tinkernorth.dish.core.model.toAudioConfig
 import com.tinkernorth.dish.core.model.toWireQuickSettings
 import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.source.screen.viewerStatusOf
-import com.tinkernorth.dish.source.store.decodeStreamOverride
-import com.tinkernorth.dish.source.store.encodeStreamOverride
+import com.tinkernorth.dish.source.store.PersistedStreamOverrideDto
+import com.tinkernorth.dish.source.store.streamSettingsJson
+import com.tinkernorth.dish.source.store.toPersistedDto
+import com.tinkernorth.dish.source.store.toStreamSettingsOverride
 import com.tinkernorth.dish.ui.main.defaultOpusBitrateKbps
 import com.tinkernorth.dish.ui.main.formatOpusAudioLine
 import com.tinkernorth.dish.ui.main.framesToMsRounded
@@ -359,7 +361,11 @@ class PlayTelemetryHudTest {
         )
 
         val override = StreamSettingsOverride(soundStrategy = StreamSoundStrategyPreference.SHARED)
-        val roundTripped = decodeStreamOverride(encodeStreamOverride(override))
+        val encoded = streamSettingsJson.encodeToString(PersistedStreamOverrideDto.serializer(), override.toPersistedDto())
+        val roundTripped =
+            streamSettingsJson
+                .decodeFromString(PersistedStreamOverrideDto.serializer(), encoded)
+                .toStreamSettingsOverride()
         assertEquals(StreamSoundStrategyPreference.SHARED, roundTripped.soundStrategy)
 
         val resolved = resolveStreamSettings(global = base, liveSession = override)

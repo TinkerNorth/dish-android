@@ -6,6 +6,7 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.PerGameSettingsKey
 import com.tinkernorth.dish.core.model.PlayControlMode
 import com.tinkernorth.dish.core.model.RememberedScreenApp
 import com.tinkernorth.dish.core.model.RememberedScreenApps
@@ -48,6 +49,7 @@ import com.tinkernorth.dish.source.store.ScreenNoticeStore
 import com.tinkernorth.dish.source.store.SlotBindingStore
 import com.tinkernorth.dish.source.store.StreamQuickSettingsStore
 import com.tinkernorth.dish.source.store.parseStorageKey
+import com.tinkernorth.dish.source.store.storageKeyOf
 import io.mockk.every
 import io.mockk.justRun
 import io.mockk.mockk
@@ -112,12 +114,42 @@ class ForgetConnectionCompletenessTest {
         f.assertHostStillPresent(sibling, mac = "11:22:33:44:55:02", appId = "cyberpunk")
     }
 
-    private inner class Fixture {
+    @Test
+    fun `forgetConnection erases corrupt and unreadable per-game disk keys for the forgotten host`() {
+        val victim = "satellite:mid:victim"
+        val sibling = "satellite:mid:sibling"
+        val victimCorruptKey = storageKeyOf(PerGameSettingsKey(victim, "broken-app"))
+        val siblingCorruptKey = storageKeyOf(PerGameSettingsKey(sibling, "broken-app"))
+        val f =
+            Fixture(
+                initialPerGameBacking =
+                    mutableMapOf(
+                        victimCorruptKey to "{corrupt per-game json",
+                        siblingCorruptKey to "{corrupt sibling json",
+                    ),
+            )
+        f.seedHost(victim, ip = "192.168.1.50", mac = "AA:BB:CC:DD:EE:01", appId = "steam")
+        f.seedHost(sibling, ip = "192.168.1.51", mac = "AA:BB:CC:DD:EE:02", appId = "steam")
+
+        f.hub.forgetConnection(victim)
+
+        assertFalse("corrupt disk key for victim must be erased on Forget", victimCorruptKey in f.perGameBacking)
+        assertEquals(
+            "corrupt disk key for sibling host must stay untouched",
+            "{corrupt sibling json",
+            f.perGameBacking[siblingCorruptKey],
+        )
+    }
+
+    private inner class Fixture(
+        initialPerGameBacking: MutableMap<String, Any?> = mutableMapOf(),
+    ) {
         private val connStorePrefs = mapBackedPrefs()
         private val macPrefs = mapBackedPrefs()
         private val quickPrefs = mapBackedPrefs()
-        private val perGamePrefs = mapBackedPrefs()
+        private val perGamePrefs = mapBackedPrefs(initialPerGameBacking)
         private val playModePrefs = mapBackedPrefs()
+        val perGameBacking: MutableMap<String, Any?> get() = perGamePrefs.second
 
         val store =
             ConnectionStore(
