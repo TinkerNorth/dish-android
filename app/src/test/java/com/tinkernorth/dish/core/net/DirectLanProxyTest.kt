@@ -6,7 +6,10 @@ package com.tinkernorth.dish.core.net
 import com.tinkernorth.dish.core.model.NoOpCoreLogSink
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightHttp11Client
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightRtspClient
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -15,11 +18,21 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketAddress
+import java.net.SocketException
 import java.net.URI
 import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLParameters
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * Verifies X-6: every LAN request (Satellite HTTPS, Moonlight HTTP/HTTPS, Moonlight RTSP) bypasses
@@ -86,6 +99,184 @@ class DirectLanProxyTest {
             worker.join(1_000L)
         }
     }
+
+    @Test
+    fun `closing DirectLanSslSocketFactory socket during stalled TCP connect aborts immediately and throws SocketException`() {
+        val delegate = SSLContext.getDefault().socketFactory
+        val blockingRaw = BlockingConnectSocket()
+        val factory = directLanSslSocketFactory(delegate) { blockingRaw }
+        val socket = factory.createSocket() as SSLSocket
+
+        // Pre-connect supported/enabled protocols must reflect delegate, not emptyArray().
+        assertTrue("supportedProtocols must be populated before connect", socket.supportedProtocols.isNotEmpty())
+        assertTrue("enabledProtocols must be populated before connect", socket.enabledProtocols.isNotEmpty())
+
+        val connectError = AtomicReference<Throwable?>()
+        val done = CountDownLatch(1)
+        val dialer =
+            Thread(
+                {
+                    try {
+                        socket.connect(InetSocketAddress("127.0.0.1", 47_990), 30_000)
+                    } catch (e: Throwable) {
+                        connectError.set(e)
+                    } finally {
+                        done.countDown()
+                    }
+                },
+                "stalled-connect-test",
+            ).apply {
+                isDaemon = true
+                start()
+            }
+
+        assertTrue("connect entered raw.connect()", blockingRaw.connectEntered.await(5, TimeUnit.SECONDS))
+        socket.close()
+        assertTrue("close() must unblock stalled connect immediately", done.await(5, TimeUnit.SECONDS))
+        assertTrue("raw socket must be closed by close()", blockingRaw.rawClosed.get())
+        assertTrue("connect() must fail with SocketException on close()", connectError.get() is SocketException)
+        dialer.join(1_000L)
+    }
+
+    @Test
+    fun `closing socket after raw connect finishes but before upgrade completes still throws SocketException and closes raw`() {
+        val base = SSLContext.getDefault().socketFactory
+        val closedDuringUpgrade = AtomicBoolean(false)
+        val targetSocketRef = AtomicReference<SSLSocket?>()
+        val raw = Socket(Proxy.NO_PROXY)
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        try {
+            val racingDelegate =
+                ClosingDuringUpgradeSocketFactory(base) {
+                    // Simulate close() racing right after createSocket() before connect() returns.
+                    targetSocketRef.get()?.close()
+                    closedDuringUpgrade.set(true)
+                }
+            val factory = directLanSslSocketFactory(racingDelegate) { raw }
+            val sslSocket = factory.createSocket() as SSLSocket
+            targetSocketRef.set(sslSocket)
+
+            var caught: Throwable? = null
+            try {
+                sslSocket.connect(InetSocketAddress("127.0.0.1", server.localPort), 2_000)
+            } catch (e: SocketException) {
+                caught = e
+            }
+            assertTrue(closedDuringUpgrade.get())
+            assertNotNull("connect() must throw SocketException rather than returning normally after close()", caught)
+            assertTrue("raw socket must be closed on post-connect close abort", raw.isClosed)
+            assertTrue(sslSocket.isClosed)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `DirectLanSslSocketFactory delegates Socket options, endpoints, and TLS option order across connect`() {
+        val delegate = SSLContext.getDefault().socketFactory
+        val factory = directLanSslSocketFactory(delegate)
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val socket = factory.createSocket() as SSLSocket
+        try {
+            // Apply SSLParameters first, then override enabledProtocols — order must be preserved on upgrade.
+            val params = SSLParameters().apply { protocols = arrayOf("TLSv1.2") }
+            val chosenProtocols = arrayOf("TLSv1.3")
+            socket.sslParameters = params
+            socket.enabledProtocols = chosenProtocols
+            socket.soTimeout = 1_234
+            socket.tcpNoDelay = true
+            socket.keepAlive = true
+            assertEquals(1_234, socket.soTimeout)
+            assertTrue(socket.tcpNoDelay)
+            assertTrue(socket.keepAlive)
+
+            socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort), 2_000)
+
+            assertTrue(socket.isConnected)
+            assertTrue(socket.isBound)
+            assertEquals(server.localPort, socket.port)
+            assertEquals(InetAddress.getLoopbackAddress(), socket.inetAddress)
+            assertTrue(socket.localPort > 0)
+            assertNotNull(socket.localSocketAddress)
+            assertNotNull(socket.remoteSocketAddress)
+            assertEquals(1_234, socket.soTimeout)
+            assertTrue(socket.tcpNoDelay)
+            assertTrue(socket.keepAlive)
+            assertArrayEquals(chosenProtocols, socket.enabledProtocols)
+            assertFalse(socket.isInputShutdown)
+            assertFalse(socket.isOutputShutdown)
+        } finally {
+            socket.close()
+            server.close()
+        }
+    }
+}
+
+private class BlockingConnectSocket : Socket(Proxy.NO_PROXY) {
+    val connectEntered = CountDownLatch(1)
+    val rawClosed = AtomicBoolean(false)
+    private val unblock = CountDownLatch(1)
+
+    override fun connect(
+        endpoint: SocketAddress?,
+        timeout: Int,
+    ) {
+        connectEntered.countDown()
+        unblock.await(10, TimeUnit.SECONDS)
+        if (rawClosed.get()) throw SocketException("Socket closed")
+    }
+
+    override fun close() {
+        rawClosed.set(true)
+        unblock.countDown()
+        super.close()
+    }
+}
+
+private class ClosingDuringUpgradeSocketFactory(
+    private val base: SSLSocketFactory,
+    private val onUpgrade: () -> Unit,
+) : SSLSocketFactory() {
+    override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
+
+    override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
+
+    override fun createSocket(): Socket = base.createSocket()
+
+    override fun createSocket(
+        s: Socket,
+        host: String,
+        port: Int,
+        autoClose: Boolean,
+    ): Socket {
+        val upgraded = base.createSocket(s, host, port, autoClose)
+        onUpgrade()
+        return upgraded
+    }
+
+    override fun createSocket(
+        host: String,
+        port: Int,
+    ): Socket = base.createSocket(host, port)
+
+    override fun createSocket(
+        host: String,
+        port: Int,
+        localHost: InetAddress,
+        localPort: Int,
+    ): Socket = base.createSocket(host, port, localHost, localPort)
+
+    override fun createSocket(
+        host: InetAddress,
+        port: Int,
+    ): Socket = base.createSocket(host, port)
+
+    override fun createSocket(
+        address: InetAddress,
+        port: Int,
+        localAddress: InetAddress,
+        localPort: Int,
+    ): Socket = base.createSocket(address, port, localAddress, localPort)
 }
 
 private class DirectLanTestResponder(
