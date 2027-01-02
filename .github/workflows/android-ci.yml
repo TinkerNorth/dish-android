@@ -325,7 +325,8 @@ jobs:
 
       - name: Skip notice when no core/composer/hotpath classes changed
         if: steps.targets.outputs.mode == 'skip'
-        run: echo "::notice::PITest mutation gate skipped: 0 eligible core/, composer/, or hotpath/ Kotlin files changed."
+        run: |
+          echo "::notice::PITest mutation gate skipped: 0 eligible core/, composer/, or hotpath/ Kotlin files changed."
 
       - name: Upload PITest mutation report
         if: always() && steps.targets.outputs.mode != 'skip'
