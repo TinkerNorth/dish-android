@@ -53,6 +53,56 @@ class PitestChangedTargetsTest(unittest.TestCase):
             self.assertEqual(files, [])
             self.assertEqual(globs, [])
 
+    def test_extracts_fun_interface_file_jvm_name_and_same_line_annotations(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rel = "app/src/main/java/com/tinkernorth/dish/core/net/AnnotatedTargets.kt"
+            full = root / rel
+            full.parent.mkdir(parents=True, exist_ok=True)
+            full.write_text(
+                '@file:JvmName("CustomNetFacade")\n\n'
+                "package com.tinkernorth.dish.core.net\n\n"
+                "fun interface MillisClock {\n"
+                "    fun nowMs(): Long\n"
+                "}\n\n"
+                "@JvmInline value class StreamId(val raw: Long)\n"
+                "@Immutable @Serializable data class HostCard(val name: String)\n"
+                '@Deprecated("old", ReplaceWith("next()")) @VisibleForTesting internal fun helper(x: Int) = x + 1\n'
+                "sealed interface Outcome {\n"
+                "    data class Ok(val v: Int) : Outcome\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            files, globs = pct.resolve_targets(root, [rel])
+            self.assertEqual(files, [rel])
+            self.assertEqual(
+                globs,
+                [
+                    "com.tinkernorth.dish.core.net.MillisClock*",
+                    "com.tinkernorth.dish.core.net.StreamId*",
+                    "com.tinkernorth.dish.core.net.HostCard*",
+                    "com.tinkernorth.dish.core.net.Outcome*",
+                    "com.tinkernorth.dish.core.net.CustomNetFacade*",
+                ],
+            )
+
+    def test_fun_interface_alone_does_not_emit_spurious_kt_facade(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rel = "app/src/main/java/com/tinkernorth/dish/core/net/ClockOnly.kt"
+            full = root / rel
+            full.parent.mkdir(parents=True, exist_ok=True)
+            full.write_text(
+                "package com.tinkernorth.dish.core.net\n\n"
+                "internal fun interface ClockOnly {\n"
+                "    fun nowMs(): Long\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            files, globs = pct.resolve_targets(root, [rel])
+            self.assertEqual(files, [rel])
+            self.assertEqual(globs, ["com.tinkernorth.dish.core.net.ClockOnly*"])
+
 
 if __name__ == "__main__":
     unittest.main()

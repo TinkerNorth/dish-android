@@ -32,13 +32,14 @@ class ScreenSessionReducerPropertyTest {
     @Test
     fun `reconcile, patch, and roster merge preserve credentials and occupancy invariants across 2000 steps`() {
         val rng = PropGen()
-        val seed = rng.initialSeed
         var stream = initialTestStream()
         var state = initialTestScreenState()
 
         for (step in 0 until 2_000) {
-            val ctx = "seed=$seed step=$step"
-            when (rng.nextInt(5)) {
+            val op = rng.nextInt(5)
+            rng.record("op=$op")
+            val ctx = rng.failureContext(step)
+            when (op) {
                 0 -> stream = verifyPatchStep(stream, rng, ctx)
                 1 -> state = verifyReconcileStep(state, stream, rng, ctx)
                 2 -> state = verifyRosterMergeStep(state, rng, step, ctx)
@@ -169,7 +170,7 @@ private fun assertReconcileResult(
             assertNotNull(ctx, enriched)
             assertTrue("$ctx isSelf", reconciled.streams.single().isSelf)
             assertTrue("$ctx roster isSelf", reconciled.roster.single().isSelf)
-            if (enriched!!.video != null) assertEquals(ScreenPlace.Here, reconciled.video)
+            if (enriched!!.video != null) assertEquals("$ctx video here", ScreenPlace.Here, reconciled.video)
         }
         else -> assertNull(ctx, enriched)
     }

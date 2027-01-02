@@ -34,6 +34,8 @@ class PlayControlsChromeReducerPropertyTest {
                     else -> PlayControlsChromeEvent.CloseTransientChrome
                 }
 
+            rng.record(event::class.simpleName.orEmpty())
+            val ctx = rng.failureContext(step)
             val res = reducePlayControlsChrome(state, event)
             val next = res.state
 
@@ -44,31 +46,31 @@ class PlayControlsChromeReducerPropertyTest {
                     next.arranging ||
                     next.imeVisible ||
                     next.isZoomed
-            assertEquals("seed=$seed step=$step hasVisibleChrome", expectedVisible, next.hasVisibleChrome)
+            assertEquals("$ctx hasVisibleChrome", expectedVisible, next.hasVisibleChrome)
 
             // Invariant 2: explicit user mode selection clears preAutoHideMode and closes pill.
             if (event is PlayControlsChromeEvent.SelectModeByUser) {
-                assertNull("seed=$seed step=$step", next.preAutoHideMode)
-                assertFalse("seed=$seed step=$step", next.pillExpanded)
-                assertEquals("seed=$seed step=$step", event.mode == PlayControlMode.NONE, next.userExplicitNone)
-                assertTrue(PlayControlsChromeEffect.PersistMode(event.mode) in res.effects)
+                assertNull(ctx, next.preAutoHideMode)
+                assertFalse(ctx, next.pillExpanded)
+                assertEquals(ctx, event.mode == PlayControlMode.NONE, next.userExplicitNone)
+                assertTrue("$ctx persist mode", PlayControlsChromeEffect.PersistMode(event.mode) in res.effects)
             }
 
             // Invariant 3: hiding IME always releases sticky modifiers & reconciles pointer capture.
             if (event is PlayControlsChromeEvent.InsetsChanged && state.imeVisible && !event.imeVisible) {
-                assertTrue("seed=$seed step=$step release sticky", PlayControlsChromeEffect.ReleaseAllStickyModifiers in res.effects)
-                assertTrue("seed=$seed step=$step reconcile capture", PlayControlsChromeEffect.ReconcilePointerCapture in res.effects)
+                assertTrue("$ctx release sticky", PlayControlsChromeEffect.ReleaseAllStickyModifiers in res.effects)
+                assertTrue("$ctx reconcile capture", PlayControlsChromeEffect.ReconcilePointerCapture in res.effects)
             }
 
             // Invariant 4: opening overlay forces pill collapsed.
             if (event is PlayControlsChromeEvent.OverlayOpenChanged && event.open) {
-                assertFalse("seed=$seed step=$step overlay closes pill", next.pillExpanded)
+                assertFalse("$ctx overlay closes pill", next.pillExpanded)
             }
 
             // Invariant 5: ToggleDragLock flips lock and emits SyncDragLock matching new state.
             if (event is PlayControlsChromeEvent.ToggleDragLock) {
-                assertEquals("seed=$seed step=$step dragLock flip", !state.dragLocked, next.dragLocked)
-                assertEquals(listOf(PlayControlsChromeEffect.SyncDragLock(next.dragLocked)), res.effects)
+                assertEquals("$ctx dragLock flip", !state.dragLocked, next.dragLocked)
+                assertEquals("$ctx sync dragLock", listOf(PlayControlsChromeEffect.SyncDragLock(next.dragLocked)), res.effects)
             }
 
             state = next

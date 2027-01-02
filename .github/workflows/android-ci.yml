@@ -317,11 +317,18 @@ jobs:
         if: steps.targets.outputs.mode != 'skip'
         env:
           PITEST_CLASSES: ${{ steps.targets.outputs.classes }}
-        run: >-
-          ./gradlew :app:pitestMutationTest
-          "-Pdish.pitestTargetClasses=${PITEST_CLASSES}"
-          -Pdish.pitestThreads=4
-          -Pdish.pitestThreshold=80
+          PITEST_MODE: ${{ steps.targets.outputs.mode }}
+        run: |
+          set -euo pipefail
+          fail_no_mut="true"
+          if [ "$PITEST_MODE" = "diff" ]; then
+            fail_no_mut="false"
+          fi
+          ./gradlew :app:pitestMutationTest \
+            "-Pdish.pitestTargetClasses=${PITEST_CLASSES}" \
+            -Pdish.pitestThreads=4 \
+            -Pdish.pitestThreshold=80 \
+            "-Pdish.pitestFailWhenNoMutations=${fail_no_mut}"
 
       - name: Skip notice when no core/composer/hotpath classes changed
         if: steps.targets.outputs.mode == 'skip'

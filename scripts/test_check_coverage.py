@@ -331,6 +331,65 @@ class CheckCoverageTests(unittest.TestCase):
             files = cov.load_xml_coverage(xml_path, root, source_roots=ratchet["source_roots"])
             no_del = cov.evaluate(files, ratchet, root, changed_lines={}, net_deleted={})
             self.assertFalse(no_del["ok"])
+
+            # Net-addition PR with one shrinking hunk + one larger addition hunk MUST NOT get hysteresis.
+            net_add_diff = (
+                "diff --git a/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt "
+                "b/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "--- a/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "+++ b/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "@@ -1,2 +1,1 @@\n"
+                "@@ -10,0 +10,50 @@\n"
+            )
+            add_changed, add_net_del = cov.parse_unified_diff(net_add_diff)
+            self.assertEqual(
+                add_net_del["app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt"],
+                -49,
+            )
+            net_add_rep = cov.evaluate(files, ratchet, root, changed_lines=add_changed, net_deleted=add_net_del)
+            self.assertFalse(net_add_rep["ok"])
+
+            # Small net addition (1 deleted line + 8 added lines, below min_diff) also MUST NOT get hysteresis.
+            small_add_diff = (
+                "--- a/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "+++ b/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "@@ -1,2 +1,1 @@\n"
+                "@@ -20,0 +20,8 @@\n"
+            )
+            sm_changed, sm_net_del = cov.parse_unified_diff(small_add_diff)
+            sm_rep = cov.evaluate(files, ratchet, root, changed_lines=sm_changed, net_deleted=sm_net_del)
+            self.assertFalse(sm_rep["ok"])
+
+            # Whole-file deletion (+++ /dev/null) in tier1 credits net deleted lines even though file is gone.
+            whole_del_diff = (
+                "diff --git a/app/src/main/java/com/tinkernorth/dish/composer/RemovedEngine.kt "
+                "b/app/src/main/java/com/tinkernorth/dish/composer/RemovedEngine.kt\n"
+                "--- a/app/src/main/java/com/tinkernorth/dish/composer/RemovedEngine.kt\n"
+                "+++ /dev/null\n"
+                "@@ -1,50 +0,0 @@\n"
+            )
+            del_changed, del_net_del = cov.parse_unified_diff(whole_del_diff)
+            self.assertEqual(
+                del_net_del["app/src/main/java/com/tinkernorth/dish/composer/RemovedEngine.kt"],
+                50,
+            )
+            whole_del_rep = cov.evaluate(files, ratchet, root, changed_lines=del_changed, net_deleted=del_net_del)
+            self.assertTrue(whole_del_rep["ok"], whole_del_rep["errors"])
+
+            # Whole-file deletion outweighed by larger addition in same tier MUST NOT get hysteresis.
+            mixed_diff = (
+                whole_del_diff
+                + "diff --git a/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt "
+                "b/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "--- a/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "+++ b/app/src/main/java/com/tinkernorth/dish/composer/SessionReducer.kt\n"
+                "@@ -1,0 +1,60 @@\n"
+            )
+            mix_changed, mix_net_del = cov.parse_unified_diff(mixed_diff)
+            mix_rep = cov.evaluate(files, ratchet, root, changed_lines=mix_changed, net_deleted=mix_net_del)
+            self.assertFalse(mix_rep["ok"])
+
+            # Pure shrinking edit within hysteresis passes.
             with_del = cov.evaluate(
                 files,
                 ratchet,
@@ -340,6 +399,17 @@ class CheckCoverageTests(unittest.TestCase):
             )
             self.assertTrue(with_del["ok"], with_del["errors"])
 
+    def test_llvm_branch_extractor_ignores_non_zero_file_id_expansions(self) -> None:
+        _, _, bhits = cov.extract_llvm_line_and_region_hits(
+            segments=[],
+            branches=[
+                [20, 5, 20, 20, 4, 4, 0, 0, 4],  # FileID 0 (current file): 2/2 covered
+                [20, 5, 20, 20, 0, 0, 1, 0, 4],  # FileID 1 (foreign macro header): ignored
+                [21, 5, 21, 20, 0, 0, 2, 1, 4],  # FileID 2 (foreign macro header): ignored
+            ],
+        )
+        self.assertEqual(bhits, {20: (2, 2)})
+
     def test_anti_gaming_exclusion_scanner_rejects_all_markers(self) -> None:
         markers = [
             "// LCOV_EXCL_START",
@@ -347,6 +417,10 @@ class CheckCoverageTests(unittest.TestCase):
             "// llvm-cov-excl",
             "@CoverageIgnore",
             "// coverage:disable",
+            "@Generated",
+            "@CoverageGenerated",
+            "@KotlinGenerated",
+            "@javax.annotation.Generated",
         ]
         for marker in markers:
             with tempfile.TemporaryDirectory() as tmp:

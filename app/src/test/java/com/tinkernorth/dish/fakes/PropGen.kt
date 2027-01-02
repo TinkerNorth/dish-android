@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.fakes
 
 internal const val DEFAULT_PROP_SEED: Long = 0x5EED2027L
+private const val TRACE_CAPACITY = 16
 
 internal fun resolveDefaultPropSeed(): Long {
     val raw =
@@ -28,6 +29,7 @@ internal class PropGen(
     val initialSeed: Long = resolveDefaultPropSeed(),
 ) {
     private var state: Long = initialSeed
+    private val recentCommands = ArrayDeque<String>(TRACE_CAPACITY)
 
     fun nextLong(): Long {
         state += -0x61c8864680b583ebL // 0x9E3779B97F4A7C15
@@ -49,4 +51,11 @@ internal class PropGen(
     fun <T> pick(items: List<T>): T = items[nextInt(items.size)]
 
     fun <T> pick(items: Array<T>): T = items[nextInt(items.size)]
+
+    fun record(command: String) {
+        if (recentCommands.size == TRACE_CAPACITY) recentCommands.removeFirst()
+        recentCommands.addLast(command)
+    }
+
+    fun failureContext(step: Int): String = "seed=$initialSeed step=$step recent=[${recentCommands.joinToString(" -> ")}]"
 }

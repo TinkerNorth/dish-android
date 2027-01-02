@@ -32,16 +32,61 @@ EXCLUDED_PATTERNS = (
 )
 
 PACKAGE_RE = re.compile(r"^\s*package\s+([A-Za-z0-9_.]+)", re.MULTILINE)
-TOP_TYPE_RE = re.compile(
-    r"^(?:(?:public|internal|private|sealed|data|value|enum|abstract|open|final|annotation|inner|inline)\s+)*"
-    r"(?:class|interface|object)\s+([A-Za-z_][A-Za-z0-9_]*)",
+FILE_JVM_NAME_RE = re.compile(
+    r'^\s*@file\s*:\s*(?:kotlin\.jvm\.)?JvmName\s*\(\s*"([^"]+)"\s*\)',
     re.MULTILINE,
+)
+ANN_NAME_RE = re.compile(r"^@[A-Za-z_][A-Za-z0-9_.]*")
+TOP_TYPE_RE = re.compile(
+    r"^(?:(?:public|internal|private|sealed|data|value|enum|abstract|open|final|annotation|inner|inline|expect|actual|fun)\s+)*"
+    r"(?:class|interface|object)\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
 TOP_FUN_OR_PROP_RE = re.compile(
-    r"^(?:(?:public|internal|private|inline|suspend|const|operator|infix|tailrec|external)\s+)*"
-    r"(?:fun|val|var)\s+",
-    re.MULTILINE,
+    r"^(?:(?:public|internal|private|inline|suspend|const|operator|infix|tailrec|external|lateinit|expect|actual)\s+)*"
+    r"(?:fun|val|var)\s+"
 )
+
+
+def _strip_leading_annotations(line: str) -> str:
+    """Strip zero or more same-line Kotlin annotations (e.g. `@JvmInline`, `@Deprecated(...)`) from a top-level line."""
+    s = line
+    while s.startswith("@") and not re.match(r"^@file\s*:", s):
+        m = ANN_NAME_RE.match(s)
+        if not m:
+            break
+        idx = m.end()
+        if idx < len(s) and s[idx] == "(":
+            depth = 0
+            in_str = False
+            escaped = False
+            closed = False
+            while idx < len(s):
+                ch = s[idx]
+                if in_str:
+                    if escaped:
+                        escaped = False
+                    elif ch == "\\":
+                        escaped = True
+                    elif ch == '"':
+                        in_str = False
+                else:
+                    if ch == '"':
+                        in_str = True
+                    elif ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                        if depth == 0:
+                            idx += 1
+                            closed = True
+                            break
+                idx += 1
+            if not closed:
+                return ""
+        if idx < len(s) and s[idx] not in (" ", "\t"):
+            break
+        s = s[idx:].lstrip(" \t")
+    return s
 
 
 def is_eligible_source(rel_posix: str) -> bool:
@@ -58,18 +103,33 @@ def extract_target_globs(file_path: Path) -> list[str]:
     if not pkg_match:
         return []
     pkg = pkg_match.group(1)
+    jvm_name_match = FILE_JVM_NAME_RE.search(text)
+    facade_name = jvm_name_match.group(1) if jvm_name_match else f"{file_path.stem}Kt"
+
     globs: list[str] = []
     seen: set[str] = set()
+    has_top_fun_or_prop = False
 
     def add(pattern: str) -> None:
         if pattern not in seen:
             seen.add(pattern)
             globs.append(pattern)
 
-    for m in TOP_TYPE_RE.finditer(text):
-        add(f"{pkg}.{m.group(1)}*")
-    if TOP_FUN_OR_PROP_RE.search(text) or not globs:
-        add(f"{pkg}.{file_path.stem}Kt*")
+    for raw_line in text.splitlines():
+        if not raw_line or raw_line[0] in (" ", "\t"):
+            continue
+        stripped = _strip_leading_annotations(raw_line)
+        if not stripped:
+            continue
+        type_match = TOP_TYPE_RE.match(stripped)
+        if type_match:
+            add(f"{pkg}.{type_match.group(1)}*")
+            continue
+        if TOP_FUN_OR_PROP_RE.match(stripped):
+            has_top_fun_or_prop = True
+
+    if has_top_fun_or_prop or not globs:
+        add(f"{pkg}.{facade_name}*")
     return globs
 
 
@@ -79,6 +139,8 @@ def git_changed_files(repo_root: Path, diff_base: str) -> list[str]:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if proc.returncode != 0:

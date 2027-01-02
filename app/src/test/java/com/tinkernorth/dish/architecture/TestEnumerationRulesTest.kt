@@ -47,6 +47,15 @@ class TestEnumerationRulesTest {
         val enumFile = layout.repoDir.resolve("scripts/test-enumeration.json")
         assertTrue("scripts/test-enumeration.json must exist", enumFile.isFile)
         val config = json.decodeFromString<TestEnumerationConfig>(enumFile.readText())
+        assertTrue(
+            "max_exemptions (${config.maxExemptions}) exceeds pinned shrink-only ceiling ($MAX_ALLOWED_EXEMPTIONS)",
+            config.maxExemptions <= MAX_ALLOWED_EXEMPTIONS,
+        )
+        val presentLayers = config.layers.map { it.name }.toSet()
+        assertTrue(
+            "scripts/test-enumeration.json must declare all required layers $REQUIRED_LAYER_NAMES, got $presentLayers",
+            presentLayers.containsAll(REQUIRED_LAYER_NAMES),
+        )
         val findings = validateEnumeration(layout.repoDir, config)
         assertEquals(
             "Test enumeration violations (map new units to mirrored tests, update scripts/test-enumeration.json, " +
@@ -57,37 +66,50 @@ class TestEnumerationRulesTest {
     }
 
     @Test
-    fun `enumeration validator rejects unmapped, stale, dual-listed, blank-reason, and over-budget fixtures`() {
+    fun `enumeration validator rejects unmapped, stale, dual-listed, blank-reason, invalid-override, and over-budget fixtures`() {
         val tempRoot = Files.createTempDirectory("dish-enum-selftest").toFile()
         try {
             val unitA = tempRoot.resolve("src/Alpha.kt").apply { parentFile?.mkdirs() }
             val unitB = tempRoot.resolve("src/Beta.kt")
+            val unitC = tempRoot.resolve("src/Gamma.kt")
             unitA.writeText("fun a() = 1\n")
             unitB.writeText("fun b() = 2\n")
+            unitC.writeText("fun c() = 3\n")
             val testA = tempRoot.resolve("tests/AlphaTest.kt").apply { parentFile?.mkdirs() }
             testA.writeText("@Test fun works() {}\n")
+            val emptyTest = tempRoot.resolve("tests/EmptyHelper.kt")
+            emptyTest.writeText("fun notATest() = 1\n")
+            val outsideFile = tempRoot.resolve("other/OutsideTest.kt").apply { parentFile?.mkdirs() }
+            outsideFile.writeText("@Test fun escaped() {}\n")
 
             val layer = EnumerationLayer("core", "src", "tests", listOf(".kt"), "ratchet.json", "tier0")
 
-            // Valid baseline: Alpha auto-mapped, Beta exempt within budget 1.
             val valid =
                 TestEnumerationConfig(
                     maxExemptions = 1,
                     layers = listOf(layer),
+                    suiteOverrides = mapOf("src/Gamma.kt" to listOf("tests/AlphaTest.kt")),
                     exemptions = mapOf("src/Beta.kt" to "JNI wrapper"),
                 )
             assertEquals(emptyList<String>(), validateEnumeration(tempRoot, valid))
 
-            // Unmapped unit must fail.
-            val unmapped = TestEnumerationConfig(maxExemptions = 1, layers = listOf(layer))
+            val unmapped =
+                TestEnumerationConfig(
+                    maxExemptions = 1,
+                    layers = listOf(layer),
+                    suiteOverrides = mapOf("src/Gamma.kt" to listOf("tests/AlphaTest.kt")),
+                )
             assertTrue(validateEnumeration(tempRoot, unmapped).any { it.contains("Unmapped unit: src/Beta.kt") })
 
-            // Stale exemption + over-budget + dual-listed + blank reason must all fail.
             val broken =
                 TestEnumerationConfig(
                     maxExemptions = 1,
                     layers = listOf(layer),
-                    suiteOverrides = mapOf("src/Ghost.kt" to listOf("tests/MissingTest.kt")),
+                    suiteOverrides =
+                        mapOf(
+                            "src/Ghost.kt" to listOf("tests/MissingTest.kt"),
+                            "src/Gamma.kt" to listOf("other/OutsideTest.kt", "tests/EmptyHelper.kt"),
+                        ),
                     exemptions =
                         mapOf(
                             "src/Alpha.kt" to "dual listed",
@@ -101,11 +123,18 @@ class TestEnumerationRulesTest {
             assertTrue(errors.any { it.contains("Blank exemption reason: src/Beta.kt") })
             assertTrue(errors.any { it.contains("Stale exemption: src/Stale.kt") })
             assertTrue(errors.any { it.contains("Stale suite_override: src/Ghost.kt") })
+            assertTrue(errors.any { it.contains("Override test outside tests for src/Gamma.kt") })
+            assertTrue(errors.any { it.contains("Override test has zero tests for src/Gamma.kt") })
         } finally {
             tempRoot.deleteRecursively()
         }
     }
 }
+
+private val REQUIRED_LAYER_NAMES = setOf("core", "composer", "repository", "hotpath", "cpp")
+private const val MAX_ALLOWED_EXEMPTIONS = 47
+private val KT_TEST_MARKER = Regex("@Test\\b")
+private val CPP_TEST_MARKER = Regex("\\bTEST(?:_F|_P)?\\s*\\(")
 
 private fun validateEnumeration(
     repoDir: File,
@@ -145,14 +174,17 @@ private fun validateLayer(
     val isCpp = ".cpp" in exts || ".h" in exts
     val units = walkFilesByExtensions(repoDir, srcDir, exts)
     allUnits += units
-    val testStems = discoverTestStems(repoDir.resolve(layer.testDir), isCpp)
+    val testDir = repoDir.resolve(layer.testDir)
+    val testStems = discoverTestStems(testDir, isCpp)
     for (unit in units) {
-        validateUnit(repoDir, unit, isCpp, testStems, config, findings)
+        validateUnit(repoDir, layer, testDir.canonicalFile, unit, isCpp, testStems, config, findings)
     }
 }
 
 private fun validateUnit(
     repoDir: File,
+    layer: EnumerationLayer,
+    testRootCanonical: File,
     unit: String,
     isCpp: Boolean,
     testStems: Set<String>,
@@ -169,9 +201,7 @@ private fun validateUnit(
     val autoMatched = expectedStems.any { it in testStems }
     val explicit = config.suiteOverrides[unit].orEmpty()
     for (testPath in explicit) {
-        if (!repoDir.resolve(testPath).isFile) {
-            findings += "Missing override test for $unit: $testPath"
-        }
+        validateOverrideTest(repoDir, layer.testDir, testRootCanonical, unit, testPath, isCpp, findings)
     }
     val hasSuite = autoMatched || explicit.isNotEmpty()
     val isExempt = unit in config.exemptions
@@ -179,6 +209,32 @@ private fun validateUnit(
     if (isExempt && reason.isEmpty()) findings += "Blank exemption reason: $unit"
     if (hasSuite && isExempt) findings += "Dual-listed unit: $unit"
     if (!hasSuite && !isExempt) findings += "Unmapped unit: $unit"
+}
+
+private fun validateOverrideTest(
+    repoDir: File,
+    testDirLabel: String,
+    testRootCanonical: File,
+    unit: String,
+    testPath: String,
+    isCpp: Boolean,
+    findings: MutableList<String>,
+) {
+    val testFile = repoDir.resolve(testPath)
+    if (!testFile.isFile) {
+        findings += "Missing override test for $unit: $testPath"
+        return
+    }
+    val canonical = testFile.canonicalFile
+    val insideTestDir = canonical.path.startsWith(testRootCanonical.path + File.separator)
+    if (!insideTestDir) {
+        findings += "Override test outside $testDirLabel for $unit: $testPath"
+        return
+    }
+    val marker = if (isCpp) CPP_TEST_MARKER else KT_TEST_MARKER
+    if (!marker.containsMatchIn(testFile.readText())) {
+        findings += "Override test has zero tests for $unit: $testPath"
+    }
 }
 
 private fun walkFilesByExtensions(

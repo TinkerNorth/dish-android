@@ -124,23 +124,25 @@ case "${1:-}" in
       --ignore-filename-regex='(^|/)(_deps|src/test|build/native-cov)/' \
       "$first_bin" ${cov_objs[@]+"${cov_objs[@]}"} \
       > build/native-cov/coverage.json
-    if [ -f scripts/coverage-ratchet-native.json ]; then
-      extra_cov_args=()
-      if [ -n "${DISH_COVERAGE_DIFF_BASE:-}" ]; then
-        extra_cov_args+=(--diff-base "$DISH_COVERAGE_DIFF_BASE")
-      fi
-      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-        extra_cov_args+=(--summary-md "$GITHUB_STEP_SUMMARY")
-      fi
-      if [ "${DISH_COVERAGE_BOOTSTRAP:-0}" = "1" ]; then
-        extra_cov_args+=(--bootstrap)
-      fi
-      python3 -I scripts/check_coverage.py \
-        --llvm-cov build/native-cov/coverage.json \
-        --ratchet scripts/coverage-ratchet-native.json \
-        --out-json build/native-cov/coverage-summary.json \
-        ${extra_cov_args[@]+"${extra_cov_args[@]}"}
+    if [ ! -f scripts/coverage-ratchet-native.json ]; then
+      echo "host-coverage: missing required ratchet file scripts/coverage-ratchet-native.json" >&2
+      exit 1
     fi
+    extra_cov_args=()
+    if [ -n "${DISH_COVERAGE_DIFF_BASE:-}" ]; then
+      extra_cov_args+=(--diff-base "$DISH_COVERAGE_DIFF_BASE")
+    fi
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      extra_cov_args+=(--summary-md "$GITHUB_STEP_SUMMARY")
+    fi
+    if [ "${DISH_COVERAGE_BOOTSTRAP:-0}" = "1" ]; then
+      extra_cov_args+=(--bootstrap)
+    fi
+    python3 -I scripts/check_coverage.py \
+      --llvm-cov build/native-cov/coverage.json \
+      --ratchet scripts/coverage-ratchet-native.json \
+      --out-json build/native-cov/coverage-summary.json \
+      ${extra_cov_args[@]+"${extra_cov_args[@]}"}
     ;;
   armv7)
     # NEON is part of Android's armeabi-v7a baseline, but this compiler defaults to VFPv3-D16

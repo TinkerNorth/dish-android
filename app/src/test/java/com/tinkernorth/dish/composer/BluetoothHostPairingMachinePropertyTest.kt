@@ -33,7 +33,7 @@ class BluetoothHostPairingMachinePropertyTest {
         for (step in 0 until 2_500) {
             nextBondOutcome = rng.nextBoolean()
             val transition = stepPairingMachine(machine, state, rng, step, ::nextCreateBondOutcome)
-            assertPairingInvariants(state, transition, "seed=$seed step=$step")
+            assertPairingInvariants(state, transition, rng.failureContext(step))
             state = transition.state
         }
 
@@ -59,6 +59,7 @@ private fun stepPairingMachine(
     val macs = listOf("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02", "11:22:33:44:55:66")
     val device = ScannedBluetoothDevice(mac = rng.pick(macs), name = "Host-$step", bonded = rng.nextBoolean())
     val op = rng.nextInt(18)
+    rng.record("op=$op")
     return when {
         op < 9 -> stepUiActions(machine, state, env, rng, op)
         op < 14 -> stepDeviceAndRegistry(machine, state, env, device, macs, rng, step, op, createBondSucceeded)
@@ -171,8 +172,8 @@ private fun assertPairingInvariants(
         assertFalse("$ctx non-ready no scanner", next.scannerStarted)
     }
     if (prev.open && next == BtPairingState()) {
-        assertFalse(next.open)
-        assertTrue(transition.effects.any { it is BtPairingEffect.CancelTimers })
+        assertFalse("$ctx reset implies closed", next.open)
+        assertTrue("$ctx reset cancels timers", transition.effects.any { it is BtPairingEffect.CancelTimers })
     }
 }
 

@@ -41,7 +41,7 @@ XML_COUNTER_KEY = {
     "METHOD": "function",
 }
 EXCLUSION_RE = re.compile(
-    r"(?:LCOV_EXCL|GCOVR_EXCL|llvm-cov-excl|coverage\s*:\s*(?:disable|ignore)|@CoverageIgnore|ExcludeFromCodeCoverage)",
+    r"(?:LCOV_EXCL|GCOVR_EXCL|llvm-cov-excl|coverage\s*:\s*(?:disable|ignore)|@CoverageIgnore|ExcludeFromCodeCoverage|@[A-Za-z0-9_.]*Generated\b)",
     re.IGNORECASE,
 )
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -218,27 +218,48 @@ def load_xml_coverage(
     return [by_path[k] for k in sorted(by_path)]
 
 
-def assign_tiers(
-    files: list[FileCoverage],
+def build_tier_matchers(
     ratchet: dict[str, Any],
-) -> tuple[dict[str, list[FileCoverage]], list[str]]:
+) -> tuple[list[str], list[re.Pattern[str]], dict[str, tuple[list[re.Pattern[str]], list[re.Pattern[str]]]]]:
     prefixes = ratchet.get("source_prefixes") or ["app/src/"]
     excludes = compile_res(ratchet.get("exclude_patterns", []))
     tiers = {
         name: (compile_res(cfg.get("include", [])), compile_res(cfg.get("exclude", [])))
         for name, cfg in ratchet.get("tiers", {}).items()
     }
+    return prefixes, excludes, tiers
+
+
+def classify_path_tier(
+    path: str,
+    prefixes: list[str],
+    excludes: list[re.Pattern[str]],
+    tiers: dict[str, tuple[list[re.Pattern[str]], list[re.Pattern[str]]]],
+) -> tuple[bool, str | None]:
+    """Return (is_tracked_first_party, matched_tier_name_or_None)."""
+    if not any(path.startswith(p) for p in prefixes):
+        return False, None
+    if matches_any(path, excludes):
+        return False, None
+    for name, (inc, exc) in tiers.items():
+        if matches_any(path, inc) and not matches_any(path, exc):
+            return True, name
+    return True, None
+
+
+def assign_tiers(
+    files: list[FileCoverage],
+    ratchet: dict[str, Any],
+) -> tuple[dict[str, list[FileCoverage]], list[str]]:
+    prefixes, excludes, tiers = build_tier_matchers(ratchet)
     bucketed: dict[str, list[FileCoverage]] = {name: [] for name in tiers}
     unmatched: list[str] = []
     for fc in files:
-        if not any(fc.path.startswith(p) for p in prefixes):
+        tracked, tier_name = classify_path_tier(fc.path, prefixes, excludes, tiers)
+        if not tracked:
             continue
-        if matches_any(fc.path, excludes):
-            continue
-        for name, (inc, exc) in tiers.items():
-            if matches_any(fc.path, inc) and not matches_any(fc.path, exc):
-                bucketed[name].append(fc)
-                break
+        if tier_name is not None:
+            bucketed[tier_name].append(fc)
         else:
             unmatched.append(fc.path)
     return bucketed, unmatched
@@ -254,24 +275,41 @@ def aggregate(files: list[FileCoverage]) -> dict[str, Counts]:
 
 def parse_unified_diff(diff_text: str) -> tuple[dict[str, set[int]], dict[str, int]]:
     changed: dict[str, set[int]] = {}
-    deleted: dict[str, int] = {}
-    cur: str | None = None
+    net_deleted: dict[str, int] = {}
+    old_path: str | None = None
+    new_path: str | None = None
     for line in diff_text.splitlines():
-        if line.startswith("+++ b/"):
-            cur = line[6:].strip()
+        if line.startswith("diff --git "):
+            old_path = None
+            new_path = None
+        elif line.startswith("--- a/"):
+            old_path = line[6:].strip()
+        elif line.startswith("--- /dev/null"):
+            old_path = None
+        elif line.startswith("+++ b/"):
+            new_path = line[6:].strip()
         elif line.startswith("+++ /dev/null"):
-            cur = None
-        elif cur and line.startswith("@@ "):
+            new_path = None
+        elif line.startswith("@@ "):
             m = HUNK_RE.match(line)
-            if m:
-                old_c = int(m.group(2)) if m.group(2) is not None else 1
-                new_s = int(m.group(3))
-                new_c = int(m.group(4)) if m.group(4) is not None else 1
-                if new_c > 0:
-                    changed.setdefault(cur, set()).update(range(new_s, new_s + new_c))
-                if old_c > new_c:
-                    deleted[cur] = deleted.get(cur, 0) + (old_c - new_c)
-    return changed, deleted
+            if not m:
+                continue
+            old_c = int(m.group(2)) if m.group(2) is not None else 1
+            new_s = int(m.group(3))
+            new_c = int(m.group(4)) if m.group(4) is not None else 1
+            if new_path and new_c > 0:
+                changed.setdefault(new_path, set()).update(range(new_s, new_s + new_c))
+            if new_path is None and old_path is not None:
+                # Whole-file deletion (+++ /dev/null): credit all removed lines to old_path.
+                net_deleted[old_path] = net_deleted.get(old_path, 0) + old_c
+            elif new_path is not None and (old_path is None or old_path == new_path):
+                # In-place edit or new file: signed net deleted (old_c - new_c; negative on net additions).
+                net_deleted[new_path] = net_deleted.get(new_path, 0) + (old_c - new_c)
+            elif new_path is not None and old_path is not None and old_path != new_path:
+                # Rename/move between paths: credit removals to old_path and additions to new_path.
+                net_deleted[old_path] = net_deleted.get(old_path, 0) + old_c
+                net_deleted[new_path] = net_deleted.get(new_path, 0) - new_c
+    return changed, net_deleted
 
 
 def git_diff_changes(repo_root: Path, diff_base: str) -> tuple[dict[str, set[int]], dict[str, int]]:
@@ -280,6 +318,8 @@ def git_diff_changes(repo_root: Path, diff_base: str) -> tuple[dict[str, set[int
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if proc.returncode != 0:
@@ -317,6 +357,8 @@ def extract_llvm_line_and_region_hits(
         # Clang llvm-cov branch record: [l1, c1, l2, c2, true_cnt, false_cnt, file_id, exp_id, kind]
         if len(br) < 6:
             continue
+        if len(br) >= 7 and int(br[6]) != 0:
+            continue
         ln = int(br[0])
         t_hit = 1 if int(br[4]) > 0 else 0
         f_hit = 1 if int(br[5]) > 0 else 0
@@ -328,15 +370,20 @@ def extract_llvm_line_and_region_hits(
 def compute_diff_coverage(
     bucketed: dict[str, list[FileCoverage]],
     changed: dict[str, set[int]],
-    deleted: dict[str, int],
+    net_deleted: dict[str, int],
+    ratchet: dict[str, Any],
 ) -> tuple[dict[str, dict[str, Counts]], dict[str, int]]:
+    prefixes, excludes, tiers = build_tier_matchers(ratchet)
+    tier_net_del: dict[str, int] = {tier: 0 for tier in bucketed}
+    for rel_path, delta in net_deleted.items():
+        tracked, tier_name = classify_path_tier(rel_path, prefixes, excludes, tiers)
+        if tracked and tier_name in tier_net_del:
+            tier_net_del[tier_name] += delta
+
     diff_totals: dict[str, dict[str, Counts]] = {}
-    tier_del: dict[str, int] = {}
     for tier, files in bucketed.items():
         lc, bc, rc = Counts(), Counts(), Counts()
-        dsum = 0
         for fc in files:
-            dsum += deleted.get(fc.path, 0)
             lines = changed.get(fc.path)
             if not lines:
                 continue
@@ -358,8 +405,7 @@ def compute_diff_coverage(
                         cov_b, tot_b = bhits[ln]
                         bc.add(cov_b, tot_b)
         diff_totals[tier] = {"line": lc, "branch": bc, "region": rc}
-        tier_del[tier] = dsum
-    return diff_totals, tier_del
+    return diff_totals, tier_net_del
 
 
 def scan_coverage_exclusions(
@@ -427,7 +473,7 @@ def evaluate(
     min_diff = int(ratchet.get("min_diff_lines_for_gate", 10))
     min_diff_br = int(ratchet.get("min_diff_branches_for_gate", 6))
     diff_totals, tier_del = (
-        compute_diff_coverage(bucketed, changed_lines, net_deleted or {})
+        compute_diff_coverage(bucketed, changed_lines, net_deleted or {}, ratchet)
         if changed_lines is not None
         else ({}, {})
     )

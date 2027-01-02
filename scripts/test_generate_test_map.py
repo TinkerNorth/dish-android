@@ -98,6 +98,26 @@ class GenerateTestMapTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exceeds shrink-only ceiling"):
                 gtm.build_test_map(root, enum_path)
 
+    def test_rejects_suite_override_outside_test_dir_or_without_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            enum_path = self._build_fixture_repo(root)
+            (root / "fixture/core/Gamma.kt").write_text("fun g() = 0\n", encoding="utf-8")
+            (root / "other/FakeTest.kt").parent.mkdir(parents=True, exist_ok=True)
+            (root / "other/FakeTest.kt").write_text("@Test fun x() {}\n", encoding="utf-8")
+            (root / "fixture/tests/EmptyHelper.kt").write_text("fun helper() = 1\n", encoding="utf-8")
+
+            cfg = json.loads(enum_path.read_text(encoding="utf-8"))
+            cfg["suite_overrides"]["fixture/core/Gamma.kt"] = ["other/FakeTest.kt"]
+            enum_path.write_text(json.dumps(cfg), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "outside fixture/tests"):
+                gtm.build_test_map(root, enum_path)
+
+            cfg["suite_overrides"]["fixture/core/Gamma.kt"] = ["fixture/tests/EmptyHelper.kt"]
+            enum_path.write_text(json.dumps(cfg), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "zero test cases"):
+                gtm.build_test_map(root, enum_path)
+
 
 if __name__ == "__main__":
     unittest.main()

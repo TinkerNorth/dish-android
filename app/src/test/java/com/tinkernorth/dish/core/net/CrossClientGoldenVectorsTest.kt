@@ -88,6 +88,8 @@ class CrossClientGoldenVectorsTest {
                 Triple("[::1]:9876", ParsedHostPort("::1", 9876, isIpv6 = true), "bracketed IPv6 loopback"),
                 Triple("[fe80::1%eth0]", ParsedHostPort("fe80::1%eth0", 9443, isIpv6 = true), "IPv6 link-local zone"),
                 Triple("[fe80::1%eth0]:9443", ParsedHostPort("fe80::1%eth0", 9443, isIpv6 = true), "IPv6 link-local zone + port"),
+                Triple("fe80::1%eth0", ParsedHostPort("fe80::1%eth0", 9443, isIpv6 = true), "bare IPv6 link-local zone"),
+                Triple("fe80::1%br-lan_0.1", ParsedHostPort("fe80::1%br-lan_0.1", 9443, isIpv6 = true), "bare IPv6 zone punctuation"),
             )
         for ((raw, expected, label) in valid) {
             assertEquals(label, HostPortResult.Accepted(expected), parseHostPort(raw, defaultPort = 9443))
@@ -105,9 +107,16 @@ class CrossClientGoldenVectorsTest {
                 "192.168.1.1:0" to HostPortProblem.PORT_INVALID,
                 "192.168.1.1:65536" to HostPortProblem.PORT_INVALID,
                 "192.168.1.1:-1" to HostPortProblem.PORT_INVALID,
+                "192.168.1.1:+80" to HostPortProblem.PORT_INVALID,
                 "[::1]:0" to HostPortProblem.PORT_INVALID,
                 "[::1]:65536" to HostPortProblem.PORT_INVALID,
+                "[::1]:+80" to HostPortProblem.PORT_INVALID,
                 "[fe80::1%]" to HostPortProblem.HOST_INVALID,
+                "fe80::1%" to HostPortProblem.HOST_INVALID,
+                "fe80::1%eth0:9443" to HostPortProblem.HOST_INVALID,
+                "fe80::1%eth0/api?x=1#frag" to HostPortProblem.HOST_INVALID,
+                "fe80::1%eth0\r\nHost: evil" to HostPortProblem.HOST_INVALID,
+                "fe80::1%eth0%eth1" to HostPortProblem.HOST_INVALID,
                 "192.168.1.1\r\nEvil" to HostPortProblem.HOST_INVALID,
                 "192.168.1.1/api?x=1" to HostPortProblem.HOST_INVALID,
                 "user@192.168.1.1" to HostPortProblem.HOST_INVALID,

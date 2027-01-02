@@ -57,6 +57,8 @@ HOT_PATHS: list[dict[str, Any]] = [
             "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightOutboundRing.kt",
             "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightTurnQueue.kt",
             "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightHotSealer.kt",
+            "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/enet/EnetReliableSlab.kt",
+            "app/src/main/java/com/tinkernorth/dish/core/net/moonlight/MoonlightControlSession.kt",
             "app/src/main/cpp/moonlight_control_socket.cpp",
         ],
         "lock_suites": [
@@ -148,12 +150,13 @@ HOT_PATHS: list[dict[str, Any]] = [
             "app/src/main/java/com/tinkernorth/dish/hotpath/input/PhysicalGamepadRegistry.kt",
             "app/src/main/java/com/tinkernorth/dish/hotpath/input/FeedbackRouter.kt",
         ],
-        "lock_suites": ["app/src/test/java/com/tinkernorth/dish/architecture/HotPathAllocationCoverageTest.kt"],
+        "lock_suites": [],
+        "lock_note": "Lock-free UI/input thread (no locks; JNI handoff covered by `lock_laws_test.cpp`)",
         "alloc_suites": [
             "app/src/test/java/com/tinkernorth/dish/architecture/HotPathAllocationCoverageTest.kt",
             "app/src/test/java/com/tinkernorth/dish/hotpath/overlay/ScreenMouseTouchEngineTest.kt",
         ],
-        "bench": ["ThreadAllocationTest (26+ hotpath suites)"],
+        "bench": ["ThreadAllocationTest (39 Kotlin alloc suites)"],
         "guard": "app/src/test/java/com/tinkernorth/dish/architecture/HotPathAllocationCoverageTest.kt",
         "lanes": "`unit-tests` (`-XX:-DoEscapeAnalysis`), `checkArchitecture`, `mutation-test` (PITest)",
     },
@@ -268,9 +271,19 @@ def build_test_map(repo_root: Path, enum_path: Path) -> str:
         for unit in units:
             auto = auto_match_suites(unit, tfiles, is_cpp=is_cpp)
             explicit = overrides.get(unit, [])
+            test_root = (repo_root / layer["test_dir"]).resolve()
             for t in explicit:
-                if not (repo_root / t).exists():
+                tp = (repo_root / t).resolve()
+                if not tp.is_file():
                     raise ValueError(f"suite_overrides references missing test file for {unit}: {t}")
+                try:
+                    tp.relative_to(test_root)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"suite_overrides test file outside {layer['test_dir']} for {unit}: {t}"
+                    ) from exc
+                if count_test_cases(tp, count_cache) <= 0:
+                    raise ValueError(f"suite_overrides test file has zero test cases for {unit}: {t}")
             suites = sorted(set(auto + explicit))
             ex = exemptions.get(unit, "").strip()
             if unit in exemptions and not ex:
@@ -341,7 +354,11 @@ def build_test_map(repo_root: Path, enum_path: Path) -> str:
     ]
     for hp in HOT_PATHS:
         units_s = ", ".join(f"`{Path(u).name}`" for u in hp["units"])
-        locks_s = ", ".join(f"`{Path(s).name}`" for s in hp["lock_suites"])
+        locks_s = (
+            ", ".join(f"`{Path(s).name}`" for s in hp["lock_suites"])
+            if hp["lock_suites"]
+            else hp.get("lock_note", "-")
+        )
         allocs_s = ", ".join(f"`{Path(s).name}`" for s in hp["alloc_suites"])
         bench_s = ", ".join(f"`{b}`" for b in hp["bench"]) if hp["bench"] else "-"
         guard_s = f"`{Path(hp['guard']).name}`"

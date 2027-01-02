@@ -571,7 +571,6 @@ val jacocoClassExcludes =
         "dagger/hilt/**",
         "hilt_aggregated_deps/**",
         "**/*ComposableSingletons*.class",
-        "**/*\$\$inlined\$*.class",
         "com/tinkernorth/dish/bench/**",
         "com/tinkernorth/dish/di/**",
         "com/tinkernorth/dish/databinding/**",
@@ -639,6 +638,47 @@ class PitestCliArgumentProvider(
         outDir.mkdirs()
         val cpFile = File(outDir, "pitest-classpath.txt")
         val mutableExisting = mutableCodeDirs.files.filter(File::exists)
+        val classRegexes =
+            targetClasses
+                .get()
+                .split(',')
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .map { glob ->
+                    val pattern =
+                        buildString {
+                            append('^')
+                            for (ch in glob) {
+                                when (ch) {
+                                    '*' -> append(".*")
+                                    '?' -> append('.')
+                                    else -> append(Regex.escape(ch.toString()))
+                                }
+                            }
+                            append('$')
+                        }
+                    Regex(pattern)
+                }
+        val matchedCompiledClass =
+            mutableExisting.any { root ->
+                root
+                    .walkTopDown()
+                    .filter { it.isFile && it.extension == "class" }
+                    .any { cls ->
+                        val fqcn =
+                            cls
+                                .relativeTo(root)
+                                .path
+                                .replace(File.separatorChar, '.')
+                                .removeSuffix(".class")
+                        classRegexes.any { it.matches(fqcn) }
+                    }
+            }
+        if (!matchedCompiledClass) {
+            throw GradleException(
+                "PITest targetClasses matched 0 compiled .class files in mutableCodeDirs: ${targetClasses.get()}",
+            )
+        }
         val orderedEntries = LinkedHashSet<File>()
         orderedEntries.addAll(mutableExisting)
         orderedEntries.addAll(testClasspath.files.filter(File::exists))

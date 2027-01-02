@@ -175,19 +175,13 @@ private fun parseBracketedAuthority(trimmed: String): AuthorityParseResult {
     val closeIdx = trimmed.indexOf(']')
     val host = if (closeIdx > 1) trimmed.substring(1, closeIdx).trim() else ""
     val tail = if (closeIdx > 1) trimmed.substring(closeIdx + 1).trim() else ""
-    val pct = host.indexOf('%')
-    val zoneOk =
-        pct < 0 ||
-            host.substring(pct + 1).let { z ->
-                z.isNotEmpty() && z.all { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-' }
-            }
     return when {
-        closeIdx <= 1 || !isIpv6Literal(host) || !zoneOk -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
+        closeIdx <= 1 || !isIpv6Literal(host) -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
         tail.isEmpty() -> AuthorityParseResult.Accepted(ParsedHostInput(host, explicitPort = null, isIpv6 = true))
         !tail.startsWith(':') -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
         else -> {
             val portText = tail.substring(1).trim()
-            val port = portText.toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT }
+            val port = if (portText.all(Char::isDigit)) portText.toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT } else null
             if (port == null) {
                 AuthorityParseResult.Rejected(AuthorityParseError.PORT_INVALID)
             } else {
@@ -206,7 +200,7 @@ private fun parseBracketedAuthority(trimmed: String): AuthorityParseResult {
 private fun parseHostColonPortAuthority(trimmed: String): AuthorityParseResult {
     val host = trimmed.substringBefore(':').trim()
     val portText = trimmed.substringAfter(':').trim()
-    val port = portText.toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT }
+    val port = if (portText.all(Char::isDigit)) portText.toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT } else null
     return when {
         host.isEmpty() -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_MISSING)
         port == null -> AuthorityParseResult.Rejected(AuthorityParseError.PORT_INVALID)

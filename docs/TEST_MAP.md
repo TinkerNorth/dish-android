@@ -13,12 +13,12 @@ Measured coverage percentages for each run are published in that CI run's job su
 
 | Layer | Coverage Tier | Units | Mapped | Exempt | Unique Suites | Test Cases | Locked Floors |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `core` | `tier0_pure_core` | 113 | 100 | 13 | 78 | 1048 | L >= 94.0%, Br >= 78.5%, I >= 89.0%, F >= 87.0% |
+| `core` | `tier0_pure_core` | 113 | 100 | 13 | 78 | 1049 | L >= 94.0%, Br >= 78.5%, I >= 89.0%, F >= 87.0% |
 | `composer` | `tier1_domain_engine` | 81 | 80 | 1 | 66 | 618 | L >= 84.0%, Br >= 76.5%, F >= 82.5% |
 | `repository` | `tier1_domain_engine` | 19 | 19 | 0 | 17 | 164 | L >= 84.0%, Br >= 76.5%, F >= 82.5% |
 | `hotpath` | `tier0_pure_core` | 38 | 32 | 6 | 31 | 461 | L >= 94.0%, Br >= 78.5%, I >= 89.0%, F >= 87.0% |
 | `cpp` | `tier0_pure_core` | 139 | 112 | 27 | 58 | 1314 | L >= 95.0%, Br >= 88.5%, R >= 94.5%, F >= 96.5%, MC/DC >= 68.5% |
-| **Total** | - | **390** | **343** | **47** | **242** | **3402** | - |
+| **Total** | - | **390** | **343** | **47** | **242** | **3403** | - |
 
 ## 2. Hot-Path Verification Matrix
 
@@ -28,12 +28,12 @@ Native host bench scenarios validated against `app/src/test/cpp/send_path_bench.
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Satellite Input Send (`X-12`: `UsbPoller`, `UiInput` -> `TurnQueue` -> `sendto`) | `send_path.cpp`, `slot_table.cpp`, `session_table.cpp`, `turn_queue.h`, `mpmc_ring.h`, `gamepad_input.cpp`, `wire_encoders.h`, `send_counter.h` | `lock_laws_test.cpp` | `lock_laws_test.cpp`, `syscall_laws_test.cpp` | `S1`, `S2`, `S3`, `S4`, `S5`, `S6`, `S7` | `lock_laws_test.cpp` | `host-asan`, `host-tsan`, `native-coverage` (MC/DC), `native-armv7`, `Measurements` (`Compare with the merge base`) |
 | USB Direct HID Report Parse & Output (`UsbPoller`, `UsbOutput`) | `usb_parsers.cpp`, `usb_hid_descriptor.cpp`, `usb_report_pipeline.cpp`, `usb_output.cpp`, `usb_device_table.h` | `lock_laws_test.cpp` | `lock_laws_test.cpp` | `S1`, `S2`, `S6`, `S7` | `lock_laws_test.cpp` | `fuzz_hid_descriptor`, `fuzz_usb_parsers`, `fuzz_corpus_test`, `host-asan`, `host-tsan`, `native-coverage` (MC/DC) |
-| Moonlight Input Send (`X-19`: `MoonlightOutboundRing` -> `MoonlightTurnQueue` -> UDP) | `MoonlightOutboundRing.kt`, `MoonlightTurnQueue.kt`, `MoonlightHotSealer.kt`, `moonlight_control_socket.cpp` | `moonlight_viewer_laws_test.cpp`, `MoonlightTurnQueueTest.kt` | `MoonlightDirectSendTest.kt`, `PlayInputRouterTest.kt` | `X-19 (MoonlightDirectSendBenchmarkTest)` | `HotPathAllocationCoverageTest.kt` | `host-asan`, `host-tsan`, `native-coverage` (MC/DC), `unit-tests` (`-XX:-DoEscapeAnalysis`), `mutation-test` |
+| Moonlight Input Send (`X-19`: `MoonlightOutboundRing` -> `MoonlightTurnQueue` -> UDP) | `MoonlightOutboundRing.kt`, `MoonlightTurnQueue.kt`, `MoonlightHotSealer.kt`, `EnetReliableSlab.kt`, `MoonlightControlSession.kt`, `moonlight_control_socket.cpp` | `moonlight_viewer_laws_test.cpp`, `MoonlightTurnQueueTest.kt` | `MoonlightDirectSendTest.kt`, `PlayInputRouterTest.kt` | `X-19 (MoonlightDirectSendBenchmarkTest)` | `HotPathAllocationCoverageTest.kt` | `host-asan`, `host-tsan`, `native-coverage` (MC/DC), `unit-tests` (`-XX:-DoEscapeAnalysis`), `mutation-test` |
 | Satellite Feedback, Heartbeat & Controller Audio Receive (`Receive`, `Feedback`, `Speaker`, `MicCapture`) | `receive_path.cpp`, `feedback_queue.cpp`, `bridge_queue.cpp`, `speaker_queue.cpp`, `direct_feedback_router.h`, `audio_codec.cpp`, `replay_window.h` | `lock_laws_test.cpp` | `lock_laws_test.cpp`, `FeedbackRouterTest.kt` | `S4`, `S5`, `S6` | `lock_laws_test.cpp` | `fuzz_receive_datagram`, `fuzz_corpus_test`, `host-asan`, `host-tsan`, `native-coverage` (MC/DC), `Measurements` |
 | Satellite Screen Video Media Pipeline (`MediaReceiver` -> FEC -> `FrameStore` -> `PictureThread`) | `media_receiver.cpp`, `lane_receiver.cpp`, `media_crypto.cpp`, `shard_rebuild.cpp`, `gf256.cpp`, `frame_store.cpp`, `picture_thread.cpp`, `screen_viewer.cpp` | `viewer_laws_test.cpp` | `viewer_laws_test.cpp` | `viewer_laws_test`, `media_loopback_test` | `viewer_laws_test.cpp` | `fuzz_media_lane`, `fuzz_corpus_test`, `host-asan`, `host-tsan`, `native-coverage` (MC/DC) |
 | Satellite Screen Audio Pipeline (`AudioJitter` -> `SoundDecoder` -> `AudioResampler` -> `SoundThread`) | `audio_jitter.h`, `sound_decoder.cpp`, `audio_resampler.h`, `sound_thread.cpp`, `aaudio_sizing.h`, `spsc_ring.h` | `viewer_laws_test.cpp` | `viewer_laws_test.cpp`, `sound_playback_test.cpp` | `sound_playback_test`, `viewer_laws_test` | `viewer_laws_test.cpp` | `fuzz_media_lane`, `host-asan`, `host-tsan`, `native-coverage` (MC/DC) |
 | Moonlight Video & Audio Media Pipeline (`MoonlightViewer` -> RTP Reassemblers -> `MoonlightCrypto`) | `moonlight_viewer.cpp`, `moonlight_video_reassembler.cpp`, `moonlight_audio_reassembler.cpp`, `moonlight_crypto.cpp` | `moonlight_viewer_laws_test.cpp` | `moonlight_viewer_laws_test.cpp` | `moonlight_viewer_laws_test`, `moonlight_media_test` | `moonlight_viewer_laws_test.cpp` | `fuzz_moonlight_media`, `fuzz_corpus_test`, `host-asan`, `host-tsan`, `native-coverage` (MC/DC) |
-| Kotlin Per-Event Input, Touchpad & Overlay Hot Path (`UiInput` / `hotpath/**`) | `ScreenMouseTouchEngine.kt`, `ViewportCoordinateMapper.kt`, `PlayInputRouter.kt`, `PhysicalGamepadRegistry.kt`, `FeedbackRouter.kt` | `HotPathAllocationCoverageTest.kt` | `HotPathAllocationCoverageTest.kt`, `ScreenMouseTouchEngineTest.kt` | `ThreadAllocationTest (26+ hotpath suites)` | `HotPathAllocationCoverageTest.kt` | `unit-tests` (`-XX:-DoEscapeAnalysis`), `checkArchitecture`, `mutation-test` (PITest) |
+| Kotlin Per-Event Input, Touchpad & Overlay Hot Path (`UiInput` / `hotpath/**`) | `ScreenMouseTouchEngine.kt`, `ViewportCoordinateMapper.kt`, `PlayInputRouter.kt`, `PhysicalGamepadRegistry.kt`, `FeedbackRouter.kt` | Lock-free UI/input thread (no locks; JNI handoff covered by `lock_laws_test.cpp`) | `HotPathAllocationCoverageTest.kt`, `ScreenMouseTouchEngineTest.kt` | `ThreadAllocationTest (39 Kotlin alloc suites)` | `HotPathAllocationCoverageTest.kt` | `unit-tests` (`-XX:-DoEscapeAnalysis`), `checkArchitecture`, `mutation-test` (PITest) |
 
 ## 3. Per-Layer Unit Enumeration
 
@@ -109,7 +109,7 @@ Shrink-only exemption budget: **47 / 47** (enforced by `app/src/test/java/com/ti
 | `app/src/main/java/com/tinkernorth/dish/core/net/HostDeduplicator.kt` | `app/src/test/java/com/tinkernorth/dish/core/net/CrossClientGoldenVectorsTest.kt`, `app/src/test/java/com/tinkernorth/dish/core/net/UniversalHostDiscoveryAndProberTest.kt` | 8 | - |
 | `app/src/main/java/com/tinkernorth/dish/core/net/HostPinStore.kt` | `app/src/test/java/com/tinkernorth/dish/core/net/DirectLanProxyTest.kt` | 6 | - |
 | `app/src/main/java/com/tinkernorth/dish/core/net/HostProtocolKind.kt` | `app/src/test/java/com/tinkernorth/dish/core/net/UniversalHostDiscoveryAndProberTest.kt` | 4 | - |
-| `app/src/main/java/com/tinkernorth/dish/core/net/IpLiterals.kt` | `app/src/test/java/com/tinkernorth/dish/core/net/IpLiteralsTest.kt` | 2 | - |
+| `app/src/main/java/com/tinkernorth/dish/core/net/IpLiterals.kt` | `app/src/test/java/com/tinkernorth/dish/core/net/IpLiteralsTest.kt` | 3 | - |
 | `app/src/main/java/com/tinkernorth/dish/core/net/LanDiscoverySource.kt` | - | 0 | Pure port interface implemented by Android NSD/mDNS discovery sources |
 | `app/src/main/java/com/tinkernorth/dish/core/net/NetworkUtils.kt` | `app/src/test/java/com/tinkernorth/dish/core/net/NetworkUtilsTest.kt` | 37 | - |
 | `app/src/main/java/com/tinkernorth/dish/core/net/SatelliteHttpBodies.kt` | `app/src/test/java/com/tinkernorth/dish/core/net/SatelliteHttpBodiesTest.kt` | 15 | - |

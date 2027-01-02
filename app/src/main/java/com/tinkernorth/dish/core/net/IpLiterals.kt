@@ -54,7 +54,14 @@ fun isPrivateHostLiteral(host: String): Boolean {
  */
 fun isIpv6Literal(host: String): Boolean {
     val unbracketed = if (host.startsWith("[") && host.endsWith("]")) host.substring(1, host.length - 1) else host
-    return ipv6Groups(unbracketed.substringBefore('%')) != null
+    val pct = unbracketed.indexOf('%')
+    val addr = if (pct < 0) unbracketed else unbracketed.substring(0, pct)
+    val zoneOk =
+        pct < 0 ||
+            unbracketed.substring(pct + 1).let { zone ->
+                zone.isNotEmpty() && zone.all { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-' }
+            }
+    return zoneOk && ipv6Groups(addr) != null
 }
 
 /** True for a canonical dotted-decimal IPv4 literal (no leading zeroes, each octet 0..255). */
