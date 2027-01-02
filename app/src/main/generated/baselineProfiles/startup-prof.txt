@@ -18884,8 +18884,6 @@ Lcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_BindsModule_Binds_La
 HSPLcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_BindsModule_Binds_LazyMapKey;-><clinit>()V
 Lcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_KeyModule_Provide_LazyMapKey;
 HSPLcom/tinkernorth/dish/ui/donate/DonateViewModel_HiltModules_KeyModule_Provide_LazyMapKey;-><clinit>()V
-Lcom/tinkernorth/dish/ui/donate/HiltWrapper_TipJarEntryPoint;
-Lcom/tinkernorth/dish/ui/donate/TipJarEntryPoint;
 Lcom/tinkernorth/dish/ui/kit/ComposableSingletons$DishFeedbackKitKt;
 HSPLcom/tinkernorth/dish/ui/kit/ComposableSingletons$DishFeedbackKitKt;-><clinit>()V
 HSPLcom/tinkernorth/dish/ui/kit/ComposableSingletons$DishFeedbackKitKt;-><init>()V

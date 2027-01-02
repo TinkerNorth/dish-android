@@ -23,7 +23,9 @@ class MotionEnabledStore
             enabled: Boolean,
         ) {
             repo.put(MotionPreference(slotId = slotId, enabled = enabled))
-            setState { it + (slotId to enabled) }
+            if (!repo.isUnreadable) {
+                setState { it + (slotId to enabled) }
+            }
         }
 
         // Absent entry collapses to DEFAULT_ENABLED; raw map keeps absence distinct from explicit true.
@@ -31,7 +33,9 @@ class MotionEnabledStore
 
         fun forget(slotId: String) {
             repo.remove(slotId)
-            setState { it - slotId }
+            if (!repo.isUnreadable) {
+                setState { it - slotId }
+            }
         }
 
         companion object {

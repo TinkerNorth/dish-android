@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.repository
 
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -24,30 +25,13 @@ import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
 import java.nio.file.Files
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 class AppArtRepositoryTest {
-    private val fakePng =
-        byteArrayOf(
-            0x89.toByte(),
-            0x50,
-            0x4E,
-            0x47,
-            0x0D,
-            0x0A,
-            0x1A,
-            0x0A,
-            0x00,
-            0x00,
-            0x00,
-            0x0D,
-            0x49,
-            0x48,
-            0x44,
-            0x52,
-        )
+    private val fakePng = buildCompleteTestPng(extraPayloadBytes = 0)
 
-    private val fakePngV2 = fakePng + byteArrayOf(1, 2, 3, 4)
+    private val fakePngV2 = buildCompleteTestPng(extraPayloadBytes = 4)
 
     @Test
     fun `cache stores valid artwork on disk, revalidates via ETag 304, serves offline, and deduplicates concurrent loads`() =
@@ -144,12 +128,17 @@ class AppArtRepositoryTest {
         }
 
     @Test
-    fun `magic header validation rejects corrupt payloads and computeInSampleSize downsamples cleanly`() {
-        assertTrue(hasSupportedImageHeader(fakePng))
-        assertTrue(hasSupportedImageHeader(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0)))
-        assertTrue(hasSupportedImageHeader("RIFFxxxxWEBP".toByteArray(Charsets.US_ASCII)))
-        assertFalse(hasSupportedImageHeader("<html>not an image</html>".toByteArray(Charsets.UTF_8)))
-        assertFalse(hasSupportedImageHeader(byteArrayOf(1, 2, 3)))
+    fun `complete image framing validation rejects corrupt or truncated payloads and computeInSampleSize works`() {
+        val validJpeg =
+            byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) +
+                ByteArray(6) +
+                byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+        val validWebp = "RIFF".toByteArray(Charsets.US_ASCII) + byteArrayOf(4, 0, 0, 0) + "WEBP".toByteArray(Charsets.US_ASCII)
+        assertTrue(hasCompleteSupportedImage(fakePng))
+        assertTrue(hasCompleteSupportedImage(validJpeg))
+        assertTrue(hasCompleteSupportedImage(validWebp))
+        assertFalse(hasCompleteSupportedImage("<html>not an image</html>".toByteArray(Charsets.UTF_8)))
+        assertFalse(hasCompleteSupportedImage(byteArrayOf(1, 2, 3)))
 
         assertEquals(1, computeInSampleSize(400, 600, 420, 630))
         assertEquals(2, computeInSampleSize(1200, 1800, 420, 630))
@@ -161,7 +150,7 @@ class AppArtRepositoryTest {
         runBlocking {
             val dir = Files.createTempDirectory("dish-art-evict").toFile()
             try {
-                val payload = fakePng + ByteArray(40)
+                val payload = buildCompleteTestPng(extraPayloadBytes = 40)
                 val mem = LinkedHashMap<String, ByteArray>()
                 val engine =
                     AppArtCacheEngine(
@@ -266,6 +255,91 @@ class AppArtRepositoryTest {
                 dir.deleteRecursively()
             }
         }
+
+    @Test
+    fun `moonlight background revalidation clears stale memory cache when cover bytes change`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("dish-art-ml-reval").toFile()
+            try {
+                var clock = 1_000L
+                val refreshedSignal = CompletableDeferred<Unit>()
+                val transport =
+                    FakeArtTransport(
+                        AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePng, null),
+                        secondFetchSignal = refreshedSignal,
+                    )
+                val mem = Collections.synchronizedMap(LinkedHashMap<String, ByteArray>())
+                val engine =
+                    AppArtCacheEngine(
+                        cacheDir = dir,
+                        transport = transport,
+                        decoder = FakeArtDecoder(validateHeader = true),
+                        ioDispatcher = Dispatchers.IO,
+                        memoryCache = MapAppArtMemoryCache(mem),
+                        nowMs = { clock },
+                        backgroundScope = this,
+                    )
+
+                val hostId = "${MoonlightHost.ID_PREFIX}host-1"
+                assertArrayEquals(fakePng, engine.load(hostId, "101", "cover"))
+                assertEquals(1, transport.calls.get())
+
+                // Advance past the 6 h background-revalidation threshold while still inside 24 h disk TTL.
+                mem.clear()
+                clock += MOONLIGHT_REVALIDATE_AFTER_MS + 1_000L
+                transport.reply = AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePngV2, null)
+                assertArrayEquals(fakePng, engine.load(hostId, "101", "cover"))
+
+                withTimeout(3_000L) { refreshedSignal.await() }
+                var attempts = 0
+                while (mem.isNotEmpty() && attempts < 50) {
+                    delay(10L)
+                    attempts++
+                }
+                assertTrue("memory cache must be cleared after Moonlight cover changes", mem.isEmpty())
+                if (renamesOverAFile(dir)) {
+                    assertArrayEquals(fakePngV2, engine.load(hostId, "101", "cover"))
+                }
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun `truncated PNG, JPEG, and WebP covers are never cached as complete`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("dish-art-truncated").toFile()
+            try {
+                // Valid PNG header + IHDR header, cut short before IEND.
+                val truncatedPng = fakePng.copyOfRange(0, 18)
+                // Valid JPEG header, cut short before FF D9 EOI.
+                val truncatedJpeg =
+                    byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(8)
+                // Valid WebP header declaring 200-byte RIFF payload, cut short at 16 bytes.
+                val truncatedWebp =
+                    "RIFF".toByteArray(Charsets.US_ASCII) +
+                        byteArrayOf(200.toByte(), 0, 0, 0) +
+                        "WEBPVP8 ".toByteArray(Charsets.US_ASCII)
+
+                for ((index, truncated) in listOf(truncatedPng, truncatedJpeg, truncatedWebp).withIndex()) {
+                    val mem = LinkedHashMap<String, ByteArray>()
+                    val engine =
+                        AppArtCacheEngine(
+                            cacheDir = dir,
+                            transport = FakeArtTransport(AppArtFetchResult(HttpURLConnection.HTTP_OK, truncated, null)),
+                            decoder = FakeArtDecoder(validateHeader = true),
+                            ioDispatcher = Dispatchers.IO,
+                            memoryCache = MapAppArtMemoryCache(mem),
+                        )
+                    val loaded = engine.load("${MoonlightHost.ID_PREFIX}host-1", "app-$index", "cover")
+                    assertNull("Truncated image #$index must not be returned as complete", loaded)
+                    val cachedFiles = dir.listFiles()?.filter { it.name.endsWith(".img") }.orEmpty()
+                    assertEquals("Truncated image #$index must not be written to disk cache", 0, cachedFiles.size)
+                }
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
 }
 
 private class CancellableArtTransport(
@@ -292,6 +366,7 @@ private class CancellableArtTransport(
 private class FakeArtTransport(
     var reply: AppArtFetchResult,
     private val delayMs: Long = 0L,
+    private val secondFetchSignal: CompletableDeferred<Unit>? = null,
 ) : AppArtTransport {
     val calls = AtomicInteger(0)
     val seenEtags = mutableListOf<String?>()
@@ -302,11 +377,35 @@ private class FakeArtTransport(
         variant: String,
         etag: String?,
     ): AppArtFetchResult {
-        calls.incrementAndGet()
+        val call = calls.incrementAndGet()
         seenEtags.add(etag)
         if (delayMs > 0L) delay(delayMs)
-        return reply
+        val result = reply
+        if (call == 2) secondFetchSignal?.complete(Unit)
+        return result
     }
+}
+
+private fun buildCompleteTestPng(extraPayloadBytes: Int): ByteArray {
+    val sig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+    val ihdr = byteArrayOf(0, 0, 0, 13, 'I'.code.toByte(), 'H'.code.toByte(), 'D'.code.toByte(), 'R'.code.toByte()) + ByteArray(13 + 4)
+    val extra =
+        if (extraPayloadBytes > 0) {
+            byteArrayOf(
+                0,
+                0,
+                0,
+                extraPayloadBytes.toByte(),
+                't'.code.toByte(),
+                'E'.code.toByte(),
+                'X'.code.toByte(),
+                't'.code.toByte(),
+            ) + ByteArray(extraPayloadBytes) { 0x41 } + ByteArray(4)
+        } else {
+            ByteArray(0)
+        }
+    val iend = byteArrayOf(0, 0, 0, 0, 'I'.code.toByte(), 'E'.code.toByte(), 'N'.code.toByte(), 'D'.code.toByte(), 0, 0, 0, 0)
+    return sig + ihdr + extra + iend
 }
 
 private class FakeArtDecoder(
@@ -316,7 +415,7 @@ private class FakeArtDecoder(
         bytes: ByteArray,
         maxWidthPx: Int,
         maxHeightPx: Int,
-    ): ByteArray? = if (validateHeader) bytes.takeIf(::hasSupportedImageHeader) else bytes
+    ): ByteArray? = if (validateHeader) bytes.takeIf(::hasCompleteSupportedImage) else bytes
 
     override fun byteCountOf(image: ByteArray): Int = image.size
 }

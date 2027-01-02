@@ -144,6 +144,3 @@ internal fun nextTvSortOrder(current: AppLibrarySortOrder): AppLibrarySortOrder 
     val all = AppLibrarySortOrder.entries
     return all[(all.indexOf(current) + 1) % all.size]
 }
-
-internal fun tvPosterGridRowCount(gameCount: Int): Int =
-    if (gameCount <= TV_GAME_RAIL_THRESHOLD) 0 else (gameCount + TV_POSTER_GRID_COLUMNS - 1) / TV_POSTER_GRID_COLUMNS

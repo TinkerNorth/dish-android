@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Donation copy specific to the Play flavor, where tips go through Google
-    Play's billing system: the tier cards and the three lines whose wording
-    differs from the github flavor (donate_bar_ask, donate_lead,
-    settings_support_body). Shared donation copy lives in src/main and
-    src/donate.
+    Play's billing system: the tier cards and the two lines whose wording
+    differs from the github flavor (donate_lead, settings_support_body).
+    Shared donation copy lives in src/main and src/donate.
 -->
 <resources>
     <string name="donate_lead">Dish, Satellite, and every Dish client are free, open source, ad-free, and analytics-free. No paywalled features, no upsells, and no plans for any of that. Tips are what keep them true.</string>

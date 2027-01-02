@@ -115,7 +115,7 @@ internal fun startPlayControlSurfaceObservers(
     onPreferencesChanged: () -> Unit,
     onPosture: (Posture) -> Unit,
     onPeripheralChanged: () -> Unit,
-    onHardwareMouseChanged: (Boolean) -> Unit,
+    onHardwareMouseChanged: () -> Unit,
 ) {
     owner.lifecycleScope.launch {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) { controlModeStore.state.collect { onPreferencesChanged() } }
@@ -127,7 +127,7 @@ internal fun startPlayControlSurfaceObservers(
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) { gamepadRegistry.devices.collect { onPeripheralChanged() } }
     }
     owner.lifecycleScope.launch {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { gamepadRegistry.hasHardwareMouse.collect(onHardwareMouseChanged) }
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { gamepadRegistry.hasHardwareMouse.collect { onHardwareMouseChanged() } }
     }
 }
 

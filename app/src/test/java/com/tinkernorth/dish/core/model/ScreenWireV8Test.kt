@@ -300,10 +300,6 @@ class ScreenWireV8Test {
 
     @Test
     fun `serializes live Satellite v8 request bodies with exact field names`() {
-        assertEquals(StreamAudioRouteV8.WITH_STREAM, soundRouteToV8AudioRoute(SoundRoute.WITH_THE_PICTURE))
-        assertEquals(StreamAudioRouteV8.DEVICE_ONLY, soundRouteToV8AudioRoute(SoundRoute.ONE_DEVICE))
-        assertEquals(StreamAudioRouteV8.OFF, soundRouteToV8AudioRoute(SoundRoute.OFF))
-
         val createJson =
             streamCreateBody(
                 StreamCreateRequestDto(

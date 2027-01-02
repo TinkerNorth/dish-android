@@ -85,20 +85,6 @@ fun classifyListDetailTransition(
     }
 
 /**
- * Classifies a top-level shell place switch. Moving from Home into a detail view drills forward
- * so the tapped Home card stays visible briefly for its Material press-wash ripple.
- */
-fun classifyShellPlaceTransition(
-    leavingHome: Boolean,
-    enteringDetail: Boolean,
-): DishTransitionDirection =
-    if (leavingHome && enteringDetail) {
-        DishTransitionDirection.FORWARD
-    } else {
-        DishTransitionDirection.PEER
-    }
-
-/**
  * Material 3 Expressive spring-driven transition paired with Dish motion tokens
  * (`DishMotion.FAST_MILLIS` 120 ms, `DishMotion.INSTANT_MILLIS` 80 ms).
  *

@@ -36,16 +36,6 @@ enum class StreamAudioRouteV8(
     OFF("off"),
 }
 
-fun streamAudioRouteV8Of(wire: String?): StreamAudioRouteV8 =
-    StreamAudioRouteV8.entries.firstOrNull { it.wire.equals(wire, ignoreCase = true) } ?: StreamAudioRouteV8.WITH_STREAM
-
-fun soundRouteToV8AudioRoute(route: SoundRoute): StreamAudioRouteV8 =
-    when (route) {
-        SoundRoute.WITH_THE_PICTURE -> StreamAudioRouteV8.WITH_STREAM
-        SoundRoute.ONE_DEVICE -> StreamAudioRouteV8.DEVICE_ONLY
-        SoundRoute.OFF -> StreamAudioRouteV8.OFF
-    }
-
 /** Canonical snake_case reasons why a separate screen cannot be opened (100-reconciled §1.1). */
 enum class SeparateScreenReason(
     val wire: String,
@@ -91,9 +81,6 @@ enum class CastOverlayMode(
     INTRO("intro"),
     PINNED("pinned"),
 }
-
-fun castOverlayModeOf(wire: String?): CastOverlayMode =
-    CastOverlayMode.entries.firstOrNull { it.wire.equals(wire, ignoreCase = true) } ?: CastOverlayMode.INTRO
 
 /** Cast device capability classification from `GET /api/screen/targets` (Errata §1.5.B). */
 enum class CastCapabilityTier(

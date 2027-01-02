@@ -291,11 +291,12 @@ class D83CtaAndLoaderContractTest {
     )
 
     @Test
-    fun `allPcCardsFrom sorts paired PCs above unpaired Found cards across Satellite, Moonlight, and Bluetooth`() {
+    fun `partitionedPcCardsFrom sorts paired PCs above unpaired Found cards across Satellite, Moonlight, and Bluetooth`() {
         val ctx = testContext()
         val state = mixedConnectionRowsState()
 
-        val cards = allPcCardsFrom(ctx, state)
+        val partitioned = partitionedPcCardsFrom(ctx, state)
+        val cards = partitioned.paired + partitioned.found
         assertEquals(
             listOf("sat:paired", "ml:paired", "bt:aa", "satellite:mid:disc-sat", "ml:unpaired", "moonlight:10.0.0.5"),
             cards.map { it.id },

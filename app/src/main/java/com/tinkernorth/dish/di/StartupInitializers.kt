@@ -26,6 +26,7 @@ import com.tinkernorth.dish.hotpath.input.RumbleBridge
 import com.tinkernorth.dish.hotpath.input.RumbleRouter
 import com.tinkernorth.dish.runtime.CrashReportingController
 import com.tinkernorth.dish.runtime.MoonlightSessionController
+import com.tinkernorth.dish.runtime.RumbleLifecycleController
 import com.tinkernorth.dish.runtime.ScreenSoundFocus
 import com.tinkernorth.dish.runtime.SoundAloneCoordinator
 import com.tinkernorth.dish.runtime.StreamingActions
@@ -234,6 +235,7 @@ class InputLifecycleObserversInitializer
         private val physicalBatterySource: PhysicalBatterySource,
         private val virtualBatterySource: VirtualBatterySource,
         private val physicalMotionSource: PhysicalMotionSource,
+        private val rumbleLifecycleController: RumbleLifecycleController,
         private val wakeStateController: WakeStateController,
         private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
@@ -245,6 +247,8 @@ class InputLifecycleObserversInitializer
                 context.streaming.addObserver(physicalBatterySource)
                 context.screens.addObserver(virtualBatterySource)
                 context.screens.addObserver(physicalMotionSource)
+                rumbleLifecycleController.start()
+                context.streaming.addObserver(rumbleLifecycleController)
             }
             context.streaming.addObserver(wakeStateController)
         }

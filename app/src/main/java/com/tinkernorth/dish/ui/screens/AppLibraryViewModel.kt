@@ -207,8 +207,7 @@ class AppLibraryViewModel internal constructor(
         viewModelScope.launch {
             val layer = gateway.launchMoonlightApp(connectionId, appId, appName, resolved)
             if (layer != null) {
-                val sent = navigationEventsChannel.trySend(AppLibraryNavigationEvent.OpenPlaySurface(connectionId, layer))
-                if (sent.isSuccess) Unit
+                navigationEventsChannel.trySend(AppLibraryNavigationEvent.OpenPlaySurface(connectionId, layer))
             }
         }
     }
@@ -334,8 +333,7 @@ class AppLibraryViewModel internal constructor(
     }
 
     private fun emitHostEvent(event: AppLibraryEvent) {
-        val sent = eventsChannel.trySend(event)
-        if (sent.isSuccess) Unit
+        eventsChannel.trySend(event)
     }
 
     private companion object {

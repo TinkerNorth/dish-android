@@ -232,6 +232,91 @@ class DocumentationAgreesWithCodeTest {
     }
 
     @Test
+    fun `every semantic dimen, widget style, drawable, string, resource folder, and path in DESIGN exists in app resources`() {
+        val document = text("DESIGN.md")
+        val resDirs =
+            File(repo, "app/src")
+                .listFiles()
+                .orEmpty()
+                .map { File(it, "res") }
+                .filter(File::isDirectory)
+        val dimens = collectResourceNames(resDirs, DIMEN)
+        val styles = collectResourceNames(resDirs, ANY_STYLE)
+        val strings = collectResourceNames(resDirs, STRING_RES)
+        val drawables = collectResourceFileStems(resDirs, "drawable")
+        val layouts = collectResourceFileStems(resDirs, "layout")
+        val folders =
+            resDirs
+                .flatMap { resDir ->
+                    resDir
+                        .listFiles()
+                        .orEmpty()
+                        .filter(File::isDirectory)
+                        .map(File::getName)
+                }.toSet()
+        val relResPaths = collectRelativeResPaths(resDirs)
+
+        assertEquals(
+            "stale semantic dimen names in DESIGN.md",
+            emptyList<String>(),
+            semanticDimensDocumentedIn(document).filterNot { it in dimens },
+        )
+        assertEquals(
+            "stale Widget.Dish.* styles in DESIGN.md",
+            emptyList<String>(),
+            widgetStylesNamedIn(document).filterNot { it in styles },
+        )
+        assertEquals(
+            "stale drawables in DESIGN.md",
+            emptyList<String>(),
+            drawablesNamedIn(document).filterNot { it in drawables },
+        )
+        assertEquals(
+            "stale string keys in DESIGN.md",
+            emptyList<String>(),
+            stringKeysNamedIn(document).filterNot { it in strings || it in layouts },
+        )
+        assertEquals(
+            "stale resource folders in DESIGN.md",
+            emptyList<String>(),
+            resourceFoldersNamedIn(document).filterNot { it in folders },
+        )
+        assertEquals(
+            "stale resource subpaths in DESIGN.md table",
+            emptyList<String>(),
+            whereEverythingLivesResSubpathsIn(document).filterNot { it in relResPaths },
+        )
+    }
+
+    @Test
+    fun `the design resource readers extract semantic dimens, styles, drawables, strings, and folders accurately`() {
+        val sample =
+            """
+            | Group | Names |
+            |---|---|
+            | icon sizes | `icon_dot[_lg]` |
+            | chip | `chip_padding_horizontal/_vertical`, `chip_margin_end` |
+
+            Use `Widget.Dish.StatusDot.Small` with `bg_pair_pin_field`, `donate_bar_ask`, and `layout-sw600dp`.
+            Ignore placeholders like `Widget.Dish.X` and wildcards like `donate_why_*`.
+
+            | Concern | File |
+            |---|---|
+            | Button styles + themes | `app/src/main/res/values/themes.xml` (+ `values-night/themes.xml`) |
+            """.trimIndent()
+
+        assertEquals(
+            listOf("icon_dot", "icon_dot_lg", "chip_padding_horizontal", "chip_padding_vertical", "chip_margin_end"),
+            semanticDimensDocumentedIn(sample),
+        )
+        assertEquals(listOf("Widget.Dish.StatusDot.Small"), widgetStylesNamedIn(sample))
+        assertEquals(listOf("bg_pair_pin_field"), drawablesNamedIn(sample))
+        assertEquals(listOf("donate_bar_ask"), stringKeysNamedIn(sample))
+        assertEquals(listOf("layout-sw600dp", "values-night"), resourceFoldersNamedIn(sample))
+        assertEquals(listOf("values/themes.xml", "values-night/themes.xml"), whereEverythingLivesResSubpathsIn(sample))
+    }
+
+    @Test
     fun `the file reader takes the names in code marks, and neither a pattern nor a build script`() {
         val document = "`res/color/a_b.xml`, `C.kt` (`*_primitives.xml`, `app/build.gradle.kts`), plain.xml"
 
@@ -325,6 +410,8 @@ private const val REFERENCE = "@color/"
 private const val NONE = "none"
 
 private val STYLE = Regex("""<style name="${Regex.escape(STYLE_PREFIX)}([\w.]+)"[^>]*>(.*?)</style>""", RegexOption.DOT_MATCHES_ALL)
+private val ANY_STYLE = Regex("""<style name="([\w.]+)"""")
+private val STRING_RES = Regex("""<string name="(\w+)"""")
 private val ITEM = Regex("""<item name="android:(\w+)">([^<]*)</item>""")
 private val DIMEN = Regex("""<dimen name="(\w+)">\s*([^<\s]+)\s*</dimen>""")
 private val COLOUR = Regex("""<color name="(\w+)">([^<]+)</color>""")
@@ -418,6 +505,104 @@ private fun appFilesNamedIn(document: String): List<String> =
         .findAll(document)
         .flatMap { Regex("""(?<![*\w-])[\w-]+\.(?:xml|kt)\b""").findAll(it.groupValues[1]) }
         .map { it.value }
+        .toList()
+
+private fun collectResourceNames(
+    resDirs: List<File>,
+    regex: Regex,
+): Set<String> =
+    resDirs
+        .flatMap { it.walkTopDown().filter { f -> f.isFile && f.extension == "xml" }.toList() }
+        .flatMap { file -> regex.findAll(file.readText()).map { it.groupValues[1] }.toList() }
+        .toSet()
+
+private fun collectResourceFileStems(
+    resDirs: List<File>,
+    folderPrefix: String,
+): Set<String> =
+    resDirs
+        .flatMap { it.listFiles().orEmpty().filter { dir -> dir.isDirectory && dir.name.startsWith(folderPrefix) } }
+        .flatMap { dir ->
+            dir
+                .listFiles()
+                .orEmpty()
+                .filter(File::isFile)
+                .map(File::nameWithoutExtension)
+        }.toSet()
+
+private fun collectRelativeResPaths(resDirs: List<File>): Set<String> =
+    resDirs
+        .flatMap { rd ->
+            rd
+                .walkTopDown()
+                .filter(File::isFile)
+                .map { it.relativeTo(rd).path.replace('\\', '/') }
+                .toList()
+        }.toSet()
+
+private fun semanticDimensDocumentedIn(document: String): List<String> =
+    tableLinesAfter(document, "| Group | Names |")
+        .flatMap { line ->
+            val namesCell = line.split('|').getOrNull(2).orEmpty()
+            Regex("""`([^`\n]+)`""")
+                .findAll(namesCell)
+                .flatMap { expandShorthandDimen(it.groupValues[1]) }
+                .toList()
+        }
+
+private fun expandShorthandDimen(token: String): List<String> {
+    val bracket = Regex("""^(\w+)\[(_\w+)]$""").matchEntire(token)
+    if (bracket != null) return listOf(bracket.groupValues[1], bracket.groupValues[1] + bracket.groupValues[2])
+    if ('/' in token && !token.contains(' ')) {
+        val parts = token.split('/')
+        val first = parts.first()
+        val prefix = first.substringBeforeLast('_', missingDelimiterValue = "")
+        if (prefix.isNotEmpty()) {
+            return listOf(first) + parts.drop(1).map { suffix -> prefix + suffix }
+        }
+    }
+    return if (Regex("""^[a-z][a-z0-9_]+$""").matches(token)) listOf(token) else emptyList()
+}
+
+private fun widgetStylesNamedIn(document: String): List<String> =
+    codeTokensIn(document)
+        .filter { Regex("""^Widget\.Dish\.[A-Za-z0-9_.]+$""").matches(it) && it != "Widget.Dish.X" }
+        .distinct()
+
+private fun drawablesNamedIn(document: String): List<String> =
+    codeTokensIn(document)
+        .filter { Regex("""^(?:bg|ic|dot)_[a-z0-9_]+$""").matches(it) }
+        .distinct()
+
+private fun stringKeysNamedIn(document: String): List<String> =
+    codeTokensIn(document)
+        .filter { Regex("""^(?:donate|settings)_[a-z0-9_]+$""").matches(it) }
+        .distinct()
+
+private fun resourceFoldersNamedIn(document: String): List<String> =
+    codeTokensIn(document)
+        .filter { Regex("""^(?:values|layout|drawable|color|anim|interpolator)-[a-z0-9-]+$""").matches(it) }
+        .distinct()
+
+private fun whereEverythingLivesResSubpathsIn(document: String): List<String> =
+    tableLinesAfter(document, "| Concern | File |")
+        .flatMap { line ->
+            Regex("""`([^`\n]+)`""")
+                .findAll(line)
+                .flatMap {
+                    Regex("""(?:values|layout|drawable|color|anim|interpolator|navigation)(?:-[a-z0-9-]+)?/[\w.-]+""")
+                        .findAll(it.groupValues[1])
+                }.map { it.value }
+                .filterNot { '*' in it }
+                .toList()
+        }.distinct()
+
+private fun codeTokensIn(document: String): List<String> =
+    Regex("""`([^`\n]+)`""")
+        .findAll(document)
+        .flatMap { Regex("""[A-Za-z][A-Za-z0-9_.*-]+""").findAll(it.groupValues[1]) }
+        .map { it.value }
+        .filterNot { it.endsWith("*") }
         .toList()
 
 private fun newestReleasedIn(changelog: String): String? =

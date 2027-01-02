@@ -3,8 +3,6 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
-import android.util.Log
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.interfaces.KeyedRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
@@ -35,6 +33,18 @@ class MoonlightBindingRepository
         private val prefs by lazy {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
+        private val storage =
+            SafeJsonPref(
+                prefsProvider = { prefs },
+                key = KEY_LIST,
+                json = json,
+                serializer = ListSerializer(RememberedBinding.serializer()),
+                empty = emptyList(),
+                logTag = TAG,
+                decodeFailureMessage =
+                    "Failed to decode the Moonlight binding list; treating as empty. " +
+                        "User-facing impact: no pad is put back on its host until it is bound again.",
+            )
         private val writeLock = Any()
 
         override fun keyOf(value: RememberedBinding): String = value.descriptor
@@ -44,20 +54,7 @@ class MoonlightBindingRepository
         /** Every pad remembered for [hostId]. */
         fun forHost(hostId: String): List<RememberedBinding> = all().filter { it.hostId == hostId }
 
-        override fun all(): List<RememberedBinding> {
-            val raw = prefs.getString(KEY_LIST, null) ?: return emptyList()
-            return runCatching {
-                json.decodeFromString(ListSerializer(RememberedBinding.serializer()), raw)
-            }.getOrElse { err ->
-                Log.w(
-                    TAG,
-                    "Failed to decode the Moonlight binding list; treating as empty. " +
-                        "User-facing impact: no pad is put back on its host until it is bound again. " +
-                        "Cause: ${err.javaClass.simpleName}",
-                )
-                emptyList()
-            }
-        }
+        override fun all(): List<RememberedBinding> = storage.read()
 
         override fun put(
             key: String,
@@ -67,25 +64,20 @@ class MoonlightBindingRepository
                 val list = all().toMutableList()
                 list.removeAll { it.descriptor == key }
                 list += value
-                persist(list)
+                storage.write(list)
             }
         }
 
         override fun remove(key: String) {
             synchronized(writeLock) {
-                persist(all().filterNot { it.descriptor == key })
+                storage.write(all().filterNot { it.descriptor == key })
             }
         }
 
         override fun clear() {
             synchronized(writeLock) {
-                prefs.edit { remove(KEY_LIST) }
+                storage.clear()
             }
-        }
-
-        private fun persist(list: List<RememberedBinding>) {
-            val raw = json.encodeToString(ListSerializer(RememberedBinding.serializer()), list)
-            prefs.edit { putString(KEY_LIST, raw) }
         }
 
         private companion object {

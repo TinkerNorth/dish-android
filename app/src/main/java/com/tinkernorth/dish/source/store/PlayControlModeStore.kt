@@ -59,6 +59,16 @@ class PlayControlModeStore
             prefs?.edit { putString(modeKey(connectionId, appId), mode.wireId) }
         }
 
+        fun clearHost(connectionId: String) {
+            val activePrefs = prefs ?: return
+            val prefix = modeHostPrefix(connectionId)
+            val keys = activePrefs.all.keys.filter { it.startsWith(prefix) }
+            if (keys.isEmpty()) return
+            activePrefs.edit {
+                for (key in keys) remove(key)
+            }
+        }
+
         fun setPadOverlayOpacity(opacity: Float) {
             val clamped = opacity.coerceIn(MIN_PAD_OVERLAY_OPACITY, MAX_PAD_OVERLAY_OPACITY)
             prefs?.edit { putFloat(KEY_OPACITY, clamped) }
@@ -146,10 +156,12 @@ class PlayControlModeStore
         }
     }
 
+private fun modeHostPrefix(connectionId: String): String = "mode:$connectionId:"
+
 private fun modeKey(
     connectionId: String,
     appId: String?,
-): String = "mode:$connectionId:${appId.orEmpty()}"
+): String = "${modeHostPrefix(connectionId)}${appId.orEmpty()}"
 
 private fun readControlPreferences(prefs: SharedPreferences?): PlayControlPreferences {
     if (prefs == null) return PlayControlPreferences()

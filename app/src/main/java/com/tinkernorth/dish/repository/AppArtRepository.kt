@@ -92,7 +92,7 @@ internal class AndroidBitmapArtDecoder : AppArtImageDecoder<Bitmap> {
         maxWidthPx: Int,
         maxHeightPx: Int,
     ): Bitmap? {
-        if (!hasSupportedImageHeader(bytes)) return null
+        if (!hasCompleteSupportedImage(bytes)) return null
         val bounds =
             BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
@@ -210,8 +210,7 @@ internal class AppArtCacheEngine<T : Any>(
         val prefix = hostPrefix(hostId)
         for (key in negativeCache.keys) {
             if (key.startsWith(prefix)) {
-                val ignored = negativeCache.remove(key)
-                if (ignored != null) Unit
+                negativeCache.remove(key)
             }
         }
     }
@@ -299,17 +298,15 @@ internal class AppArtCacheEngine<T : Any>(
         return when {
             reply.isNotModified && cached != null -> {
                 touchDiskEntry(diskKey)
-                val removed = negativeCache.remove(diskKey)
-                if (removed != null) Unit
+                negativeCache.remove(diskKey)
                 cached.bytes
             }
-            reply.isOk && reply.bytes.size <= MAX_ART_PAYLOAD_BYTES && hasSupportedImageHeader(reply.bytes) -> {
+            reply.isOk && reply.bytes.size <= MAX_ART_PAYLOAD_BYTES && hasCompleteSupportedImage(reply.bytes) -> {
                 val resolvedEtag =
                     reply.etag?.takeIf(String::isNotBlank)
                         ?: if (hostId.startsWith(MoonlightHost.ID_PREFIX)) "ml-${sha256ShortBytes(reply.bytes)}" else null
                 writeDiskEntry(diskKey, reply.bytes, resolvedEtag)
-                val removed = negativeCache.remove(diskKey)
-                if (removed != null) Unit
+                negativeCache.remove(diskKey)
                 reply.bytes
             }
             else -> {
@@ -327,8 +324,8 @@ internal class AppArtCacheEngine<T : Any>(
     ): Boolean {
         val recordedAt = negativeCache[diskKey] ?: return false
         if (now - recordedAt < NEGATIVE_CACHE_TTL_MS) return true
-        val ignored = negativeCache.remove(diskKey, recordedAt)
-        return !ignored && false
+        negativeCache.remove(diskKey, recordedAt)
+        return false
     }
 
     private fun shouldServeDiskDirectly(
@@ -358,11 +355,12 @@ internal class AppArtCacheEngine<T : Any>(
             try {
                 revalidateSemaphore.withPermit {
                     val refreshed = fetchAndUpdateDisk(hostId, appId, variant, diskKey, cached)
-                    if (refreshed != null) Unit
+                    if (refreshed != null && !refreshed.contentEquals(cached.bytes)) {
+                        memoryCache.clear()
+                    }
                 }
             } finally {
-                val ignored = revalidating.remove(diskKey)
-                if (ignored) Unit
+                revalidating.remove(diskKey)
             }
         }
     }
@@ -378,7 +376,7 @@ internal class AppArtCacheEngine<T : Any>(
             val dataFile = File(cacheDir, "$diskKey.img")
             if (!dataFile.isFile || dataFile.length() !in 1L..MAX_ART_PAYLOAD_BYTES.toLong()) return@synchronized null
             val bytes = runCatching { AtomicFile(dataFile).readFully() }.getOrNull() ?: return@synchronized null
-            if (!hasSupportedImageHeader(bytes)) {
+            if (!hasCompleteSupportedImage(bytes)) {
                 AtomicFile(dataFile).delete()
                 return@synchronized null
             }
@@ -395,8 +393,7 @@ internal class AppArtCacheEngine<T : Any>(
         synchronized(diskLock) {
             val dataFile = File(cacheDir, "$diskKey.img")
             if (dataFile.isFile) {
-                val ignored = dataFile.setLastModified(nowMs())
-                if (ignored) Unit
+                dataFile.setLastModified(nowMs())
             }
         }
     }
@@ -412,8 +409,7 @@ internal class AppArtCacheEngine<T : Any>(
             val etagFile = File(cacheDir, "$diskKey.etag")
             runCatching {
                 writeAtomically(target, bytes)
-                val touched = target.setLastModified(nowMs())
-                if (touched) Unit
+                target.setLastModified(nowMs())
                 if (!etag.isNullOrBlank()) {
                     writeAtomically(etagFile, etag.toByteArray(Charsets.UTF_8))
                 } else if (etagFile.exists()) {
@@ -572,21 +568,53 @@ internal const val MOONLIGHT_REVALIDATE_AFTER_MS = 6L * 60L * 60L * 1000L
 internal const val NEGATIVE_CACHE_TTL_MS = 60L * 1000L
 private const val MAX_CONCURRENT_REVALIDATIONS = 4
 
-internal fun hasSupportedImageHeader(bytes: ByteArray): Boolean =
-    bytes.size >= 12 && (isPngHeader(bytes) || isJpegHeader(bytes) || isWebpHeader(bytes))
+/**
+ * Verifies both magic bytes AND container-level end framing so truncated close-delimited covers
+ * (X-13) are never accepted or cached on disk as complete artwork.
+ */
+internal fun hasCompleteSupportedImage(bytes: ByteArray): Boolean =
+    bytes.size >= 12 && (isCompletePng(bytes) || isCompleteJpeg(bytes) || isCompleteWebp(bytes))
 
-private fun isPngHeader(bytes: ByteArray): Boolean =
-    bytes[0] == 0x89.toByte() &&
-        bytes[1] == 0x50.toByte() &&
-        bytes[2] == 0x4E.toByte() &&
-        bytes[3] == 0x47.toByte()
+private fun isCompletePng(bytes: ByteArray): Boolean {
+    if (!bytes.startsWithBytes(PNG_SIGNATURE)) return false
+    var offset = PNG_SIGNATURE.size
+    while (offset.toLong() + PNG_CHUNK_OVERHEAD <= bytes.size.toLong()) {
+        val chunkLen =
+            ((bytes[offset].toLong() and 0xFFL) shl 24) or
+                ((bytes[offset + 1].toLong() and 0xFFL) shl 16) or
+                ((bytes[offset + 2].toLong() and 0xFFL) shl 8) or
+                (bytes[offset + 3].toLong() and 0xFFL)
+        val nextOffset = offset.toLong() + PNG_CHUNK_OVERHEAD + chunkLen
+        if (nextOffset > bytes.size.toLong()) return false
+        val isIend =
+            bytes[offset + 4] == 'I'.code.toByte() &&
+                bytes[offset + 5] == 'E'.code.toByte() &&
+                bytes[offset + 6] == 'N'.code.toByte() &&
+                bytes[offset + 7] == 'D'.code.toByte()
+        if (isIend) return chunkLen == 0L
+        offset = nextOffset.toInt()
+    }
+    return false
+}
 
-private fun isJpegHeader(bytes: ByteArray): Boolean =
-    bytes[0] == 0xFF.toByte() &&
-        bytes[1] == 0xD8.toByte() &&
-        bytes[2] == 0xFF.toByte()
+private fun ByteArray.startsWithBytes(prefix: ByteArray): Boolean {
+    if (size < prefix.size) return false
+    for (i in prefix.indices) if (this[i] != prefix[i]) return false
+    return true
+}
 
-private fun isWebpHeader(bytes: ByteArray): Boolean {
+private fun isCompleteJpeg(bytes: ByteArray): Boolean {
+    val hasHeader =
+        bytes[0] == 0xFF.toByte() &&
+            bytes[1] == 0xD8.toByte() &&
+            bytes[2] == 0xFF.toByte()
+    if (!hasHeader) return false
+    var end = bytes.size
+    while (end > 4 && bytes[end - 1] == 0.toByte()) end--
+    return end >= 4 && bytes[end - 2] == 0xFF.toByte() && bytes[end - 1] == 0xD9.toByte()
+}
+
+private fun isCompleteWebp(bytes: ByteArray): Boolean {
     val isRiff =
         bytes[0] == 'R'.code.toByte() &&
             bytes[1] == 'I'.code.toByte() &&
@@ -597,8 +625,19 @@ private fun isWebpHeader(bytes: ByteArray): Boolean {
             bytes[9] == 'E'.code.toByte() &&
             bytes[10] == 'B'.code.toByte() &&
             bytes[11] == 'P'.code.toByte()
-    return isRiff && isWebp
+    if (!isRiff || !isWebp) return false
+    val payloadLen =
+        (bytes[4].toLong() and 0xFFL) or
+            ((bytes[5].toLong() and 0xFFL) shl 8) or
+            ((bytes[6].toLong() and 0xFFL) shl 16) or
+            ((bytes[7].toLong() and 0xFFL) shl 24)
+    return payloadLen >= 4L && RIFF_HEADER_BYTES + payloadLen <= bytes.size.toLong()
 }
+
+private val PNG_SIGNATURE =
+    byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+private const val PNG_CHUNK_OVERHEAD = 12L
+private const val RIFF_HEADER_BYTES = 8L
 
 internal fun computeInSampleSize(
     outWidth: Int,

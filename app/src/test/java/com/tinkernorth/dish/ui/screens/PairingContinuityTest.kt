@@ -145,6 +145,8 @@ class PairingContinuityTest {
             mockk<ConnectionStore>(relaxed = true) {
                 every { rememberedSatellitesFlow } returns MutableStateFlow(emptyList())
                 every { rememberedBtFlow } returns MutableStateFlow(emptyList())
+                every { satelliteSharedKeyIdsFlow } returns MutableStateFlow(emptySet())
+                every { refusedSatelliteIdsFlow } returns MutableStateFlow(emptySet())
                 every { satelliteSharedKey(discoveredId) } answers { keyProvider() }
             }
         return ConnectionsComposer(

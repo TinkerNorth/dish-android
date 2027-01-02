@@ -55,7 +55,7 @@ private fun satelliteLinkAction(
         row.summary.live == LinkState.Ready || (row.summary.live == LinkState.Saved && row.summary.closedByThePerson) ->
             PcActionDisplay(R.string.pc_action_connect, CardButtonEmphasis.FILLED, kind = PcActionKind.CONNECT)
 
-        row.summary.live == LinkState.Found ->
+        row.summary.live == LinkState.Found || (!row.summary.holdsPairing && row.summary.live == LinkState.Saved) ->
             PcActionDisplay(R.string.pc_action_pair, CardButtonEmphasis.FILLED, kind = PcActionKind.PAIR)
 
         online -> satelliteOnlineMouseAction(row)

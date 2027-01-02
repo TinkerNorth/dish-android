@@ -52,13 +52,6 @@ internal fun panelHdrFormatsOf(
     return out
 }
 
-internal fun panelSupportsHdr10(
-    sdkInt: Int,
-    supportedHdrTypes: IntArray,
-): Boolean =
-    sdkInt >= FIRST_API_WITH_HDR10 &&
-        (HDR_TYPE_HDR10 in supportedHdrTypes || HDR_TYPE_HDR10_PLUS in supportedHdrTypes)
-
 internal fun bestDisplayPanelOf(
     modes: List<ProbedDisplayMode>,
     fallbackMode: ProbedDisplayMode?,

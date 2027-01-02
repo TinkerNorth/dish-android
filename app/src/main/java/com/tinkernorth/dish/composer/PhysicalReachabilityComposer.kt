@@ -123,10 +123,3 @@ internal fun telemetrySinkFor(
         ConnectionKind.BLUETOOTH -> null
     }
 }
-
-internal fun satelliteSinkFor(
-    slotId: String,
-    bindings: Map<String, String>,
-    summariesById: Map<String, ConnectionSummary>,
-    connections: Map<String, SatelliteConnection>,
-): SatelliteConnection? = telemetrySinkFor(slotId, bindings, summariesById, connections) as? SatelliteConnection

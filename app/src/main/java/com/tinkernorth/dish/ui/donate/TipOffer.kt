@@ -3,13 +3,7 @@
 
 package com.tinkernorth.dish.ui.donate
 
-import android.content.Context
 import androidx.annotation.StringRes
-
-/** Whether this device already supports the project, which keeps the donate pill away. */
-fun interface SupporterCheck {
-    fun isSupporter(context: Context): Boolean
-}
 
 /**
  * What a build asks of its users for tips. Each flavor declares its own `TIP_OFFER`, and every
@@ -22,6 +16,5 @@ sealed interface TipOffer {
 
     class Ask(
         @StringRes val settingsBody: Int,
-        val supporters: SupporterCheck,
     ) : TipOffer
 }

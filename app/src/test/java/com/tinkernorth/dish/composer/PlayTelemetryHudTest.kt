@@ -29,14 +29,17 @@ import com.tinkernorth.dish.core.model.ViewerNumbers
 import com.tinkernorth.dish.core.model.ViewerPhase
 import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.model.Viewing
-import com.tinkernorth.dish.core.model.classifyLiveReconfigurePath
+import com.tinkernorth.dish.core.model.classifyAudioReconfigurePath
 import com.tinkernorth.dish.core.model.resolveStreamSettings
 import com.tinkernorth.dish.core.model.screenStateOf
+import com.tinkernorth.dish.core.model.toAudioConfig
 import com.tinkernorth.dish.core.model.toWireQuickSettings
 import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.source.screen.viewerStatusOf
-import com.tinkernorth.dish.source.store.decodeStreamOverride
-import com.tinkernorth.dish.source.store.encodeStreamOverride
+import com.tinkernorth.dish.source.store.PersistedStreamOverrideDto
+import com.tinkernorth.dish.source.store.streamSettingsJson
+import com.tinkernorth.dish.source.store.toPersistedDto
+import com.tinkernorth.dish.source.store.toStreamSettingsOverride
 import com.tinkernorth.dish.ui.main.defaultOpusBitrateKbps
 import com.tinkernorth.dish.ui.main.formatOpusAudioLine
 import com.tinkernorth.dish.ui.main.framesToMsRounded
@@ -338,11 +341,31 @@ class PlayTelemetryHudTest {
     fun `soundStrategy wire, persistence, live reconfigure path, and audio telemetry slots work end to end`() {
         val base = StreamQuickSettings()
         val virtual = base.copy(soundStrategy = StreamSoundStrategyPreference.VIRTUAL)
-        assertEquals(LiveReconfigurePath.FAST_PATH_1_ATOMIC, classifyLiveReconfigurePath(base, virtual, isMoonlight = false))
-        assertEquals(LiveReconfigurePath.NONE, classifyLiveReconfigurePath(base, virtual, isMoonlight = true))
+        assertEquals(
+            LiveReconfigurePath.FAST_PATH_1_ATOMIC,
+            classifyAudioReconfigurePath(
+                base.toAudioConfig(),
+                virtual.toAudioConfig(),
+                isMoonlight = false,
+                liveAudioSwitchSupported = false,
+            ),
+        )
+        assertEquals(
+            LiveReconfigurePath.NONE,
+            classifyAudioReconfigurePath(
+                base.toAudioConfig(),
+                virtual.toAudioConfig(),
+                isMoonlight = true,
+                liveAudioSwitchSupported = false,
+            ),
+        )
 
         val override = StreamSettingsOverride(soundStrategy = StreamSoundStrategyPreference.SHARED)
-        val roundTripped = decodeStreamOverride(encodeStreamOverride(override))
+        val encoded = streamSettingsJson.encodeToString(PersistedStreamOverrideDto.serializer(), override.toPersistedDto())
+        val roundTripped =
+            streamSettingsJson
+                .decodeFromString(PersistedStreamOverrideDto.serializer(), encoded)
+                .toStreamSettingsOverride()
         assertEquals(StreamSoundStrategyPreference.SHARED, roundTripped.soundStrategy)
 
         val resolved = resolveStreamSettings(global = base, liveSession = override)

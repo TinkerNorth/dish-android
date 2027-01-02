@@ -483,7 +483,6 @@ class PlaySurfaceViewModel internal constructor(
     private fun emitLiveFormatReconfigure(resolved: ResolvedStreamSettings) = emitEvent(PlaySurfaceVmEvent.LiveFormatReconfigure(resolved))
 
     private fun emitEvent(event: PlaySurfaceVmEvent) {
-        val ok = eventsChannel.trySend(event)
-        if (ok.isSuccess) Unit
+        eventsChannel.trySend(event)
     }
 }

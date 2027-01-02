@@ -15,8 +15,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 // Owns every generation-guarded state transition, retry backoff, approval poll cancellation,
 // and user-disconnect hold for SatelliteConnectionManager under a single transitionLock.
-internal class SatelliteTransitionGate {
-    private val _staleSatelliteIds = MutableStateFlow<Set<String>>(emptySet())
+internal class SatelliteTransitionGate(
+    initialStaleIds: Set<String> = emptySet(),
+) {
+    private val _staleSatelliteIds = MutableStateFlow(initialStaleIds)
     val staleSatelliteIds: StateFlow<Set<String>> = _staleSatelliteIds.asStateFlow()
 
     // Satellites the user disconnected: every reconnect the app makes on its own (the foreground

@@ -77,51 +77,6 @@ class RumbleRouterTest {
         assertEquals(RumbleTarget.None, classifyTarget(""))
     }
 
-    @Test
-    fun `combinedRumblePlan separates strong and weak across two actuators`() {
-        assertEquals(listOf(0 to 200, 1 to 100), combinedRumblePlan(vibratorCount = 2, strongAmp = 200, weakAmp = 100))
-    }
-
-    @Test
-    fun `combinedRumblePlan drops a zero-strong actuator on a dual target`() {
-        assertEquals(listOf(1 to 100), combinedRumblePlan(vibratorCount = 2, strongAmp = 0, weakAmp = 100))
-    }
-
-    @Test
-    fun `combinedRumblePlan drops a zero-weak actuator on a dual target`() {
-        assertEquals(listOf(0 to 200), combinedRumblePlan(vibratorCount = 2, strongAmp = 200, weakAmp = 0))
-    }
-
-    @Test
-    fun `combinedRumblePlan yields nothing when both amplitudes are zero on a dual target`() {
-        assertEquals(emptyList<Pair<Int, Int>>(), combinedRumblePlan(vibratorCount = 2, strongAmp = 0, weakAmp = 0))
-    }
-
-    @Test
-    fun `combinedRumblePlan folds a strong-dominant effect onto a single actuator`() {
-        assertEquals(listOf(0 to 200), combinedRumblePlan(vibratorCount = 1, strongAmp = 200, weakAmp = 50))
-    }
-
-    @Test
-    fun `combinedRumblePlan folds a weak-dominant effect onto a single actuator`() {
-        assertEquals(listOf(0 to 180), combinedRumblePlan(vibratorCount = 1, strongAmp = 40, weakAmp = 180))
-    }
-
-    @Test
-    fun `combinedRumblePlan drives the single actuator when only weak is set`() {
-        assertEquals(listOf(0 to 90), combinedRumblePlan(vibratorCount = 1, strongAmp = 0, weakAmp = 90))
-    }
-
-    @Test
-    fun `combinedRumblePlan yields nothing for a single actuator with no amplitude`() {
-        assertEquals(emptyList<Pair<Int, Int>>(), combinedRumblePlan(vibratorCount = 1, strongAmp = 0, weakAmp = 0))
-    }
-
-    @Test
-    fun `combinedRumblePlan yields nothing when there are no actuators`() {
-        assertEquals(emptyList<Pair<Int, Int>>(), combinedRumblePlan(vibratorCount = 0, strongAmp = 200, weakAmp = 100))
-    }
-
     private fun conn(
         handle: Int,
         connected: Boolean = true,
@@ -129,56 +84,27 @@ class RumbleRouterTest {
     ) = RumbleConnectionSnapshot(connectionId = "c$handle", handle = handle, connected = connected, slots = slots)
 
     @Test
-    fun `resolveRumble routes to the framework slot bound at the controller index`() {
+    fun `connectionForHandle matches the session handle and ignores negative or missing handles`() {
         val snapshot = listOf(conn(handle = 7, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.Framework(1234), resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 0))
+        assertEquals(snapshot.single(), connectionForHandle(snapshot, sessionHandle = 7))
+        assertNull(connectionForHandle(snapshot, sessionHandle = 99))
+        assertNull(connectionForHandle(emptyList(), sessionHandle = 7))
+        assertNull(connectionForHandle(snapshot, sessionHandle = -1))
     }
 
     @Test
-    fun `resolveRumble routes the virtual slot to the phone`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf(VIRTUAL_SLOT_ID to slot(0))))
-        assertEquals(RumbleTarget.Phone, resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 0))
-    }
-
-    @Test
-    fun `resolveRumble routes a synthetic slot to the USB-direct path`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf("-1000" to slot(2))))
-        assertEquals(RumbleTarget.DirectUsb(-1000), resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 2))
-    }
-
-    @Test
-    fun `resolveRumble yields None when no connection has the session handle`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.None, resolveRumble(snapshot, sessionHandle = 99, controllerIndex = 0))
-        assertEquals(RumbleTarget.None, resolveRumble(emptyList(), sessionHandle = 7, controllerIndex = 0))
-    }
-
-    @Test
-    fun `resolveRumble yields None for a negative session handle`() {
-        val snapshot = listOf(conn(handle = -1, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.None, resolveRumble(snapshot, sessionHandle = -1, controllerIndex = 0))
-    }
-
-    @Test
-    fun `resolveRumble yields None when the matched connection has no slot at the index`() {
-        val snapshot = listOf(conn(handle = 7, slots = mapOf("1234" to slot(0))))
-        assertEquals(RumbleTarget.None, resolveRumble(snapshot, sessionHandle = 7, controllerIndex = 5))
-    }
-
-    @Test
-    fun `resolveRumble prefers the connected connection when two share a handle`() {
+    fun `connectionForHandle prefers the connected connection when two share a handle`() {
         val stale = conn(handle = 7, connected = false, slots = mapOf("1111" to slot(0)))
         val live = conn(handle = 7, connected = true, slots = mapOf("2222" to slot(0)))
-        // Stale listed first: the connected match must still win, not first-match.
-        assertEquals(RumbleTarget.Framework(2222), resolveRumble(listOf(stale, live), sessionHandle = 7, controllerIndex = 0))
-        assertEquals(RumbleTarget.Framework(2222), resolveRumble(listOf(live, stale), sessionHandle = 7, controllerIndex = 0))
+        assertEquals(live, connectionForHandle(listOf(stale, live), sessionHandle = 7))
+        assertEquals(live, connectionForHandle(listOf(live, stale), sessionHandle = 7))
     }
 
     @Test
-    fun `resolveRumble falls back to the first match when no sharing connection is connected`() {
+    fun `connectionForHandle falls back to the first match when no sharing connection is connected`() {
         val first = conn(handle = 7, connected = false, slots = mapOf("1111" to slot(0)))
         val second = conn(handle = 7, connected = false, slots = mapOf("2222" to slot(0)))
-        assertEquals(RumbleTarget.Framework(1111), resolveRumble(listOf(first, second), sessionHandle = 7, controllerIndex = 0))
+        assertEquals(first, connectionForHandle(listOf(first, second), sessionHandle = 7))
     }
 
     @Test
@@ -389,6 +315,62 @@ class RumbleRouterTest {
 
         verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 100, 200, TRIGGER_HOLD_MS) }
         verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0, 0) }
+    }
+
+    @Test
+    fun `cancelSlot stops phone vibrator and stops both main and trigger motors on a Direct USB pad`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        h.router.dispatchToSlot("-1000", strongMagnitude = 12_000, weakMagnitude = 8_000, durationMs = 500)
+        h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 5_000, rightMagnitude = 4_000, holdMs = TRIGGER_HOLD_MS)
+
+        h.router.cancelSlot("-1000")
+        h.router.cancelSlot(VIRTUAL_SLOT_ID)
+
+        verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0, 0) }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0, 0) }
+        verify(atLeast = 1) { h.vibrator.cancel() }
+    }
+
+    @Test
+    fun `cancelAll stops phone vibrator, tracked framework pads, and tracked Direct USB pads`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        val padMotor = mockk<Vibrator>(relaxed = true) { every { hasVibrator() } returns true }
+        mockkStatic(InputDevice::class)
+        try {
+            every { InputDevice.getDevice(42) } returns padWithMotor(padMotor)
+            h.router.dispatchToSlot(VIRTUAL_SLOT_ID, strongMagnitude = 9_000, weakMagnitude = 9_000, durationMs = 300)
+            h.router.dispatchToSlot("42", strongMagnitude = 9_000, weakMagnitude = 9_000, durationMs = 300)
+            h.router.dispatchToSlot("-1000", strongMagnitude = 9_000, weakMagnitude = 9_000, durationMs = 300)
+            h.router.driveDirectTriggers(deviceId = -1001, leftMagnitude = 4_000, rightMagnitude = 0, holdMs = TRIGGER_HOLD_MS)
+
+            h.router.cancelAll()
+
+            verify(atLeast = 1) { h.vibrator.cancel() }
+            verify(atLeast = 1) { padMotor.cancel() }
+            verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0, 0) }
+            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0, 0) }
+            verify(exactly = 1) { h.native.sendUsbRumble(-1001, 0, 0, 0) }
+            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1001, 0, 0, 0) }
+        } finally {
+            unmockkStatic(InputDevice::class)
+        }
+    }
+
+    @Test
+    fun `forgetDirectUsb frees slots so more than 16 USB replugs remain tracked by cancelAll`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        for (i in 0 until 24) {
+            val id = -1000 - i
+            h.router.dispatchToSlot(id.toString(), strongMagnitude = 8_000, weakMagnitude = 4_000, durationMs = 200)
+            h.router.forgetDirectUsb(id)
+        }
+        val activeId = -2025
+        h.router.dispatchToSlot(activeId.toString(), strongMagnitude = 10_000, weakMagnitude = 10_000, durationMs = 200)
+
+        h.router.cancelAll()
+
+        verify(exactly = 1) { h.native.sendUsbRumble(activeId, 0, 0, 0) }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(activeId, 0, 0, 0) }
     }
 
     // ---- activity, the bench entry and the slot-addressed entry ----
@@ -717,11 +699,34 @@ private class CountingHapticExecutor : Executor {
     }
 }
 
+private class CountingDirectUsbRumbleSink : DirectUsbRumbleSink {
+    var writes = 0L
+
+    override fun sendUsbRumble(
+        deviceId: Int,
+        strong: Int,
+        weak: Int,
+        durationMs: Int,
+    ) {
+        writes += (deviceId.toLong() and 1L) + 1L
+    }
+
+    override fun sendUsbTriggerRumble(
+        deviceId: Int,
+        leftMagnitude: Int,
+        rightMagnitude: Int,
+        durationMs: Int,
+    ) {
+        writes += (deviceId.toLong() and 1L) + 1L
+    }
+}
+
 internal class RumbleRouterDispatchCycle :
     Runnable,
     LongSupplier {
     private val sessions = emptyMap<String, SatelliteConnection>()
     private val phoneRoute = FeedbackRoute(RumbleTarget.Phone, VIRTUAL_SLOT_ID, LightSource("sat:1", 0))
+    private val directUsbRoute = FeedbackRoute(RumbleTarget.DirectUsb(-1000), "-1000", LightSource("sat:1", 1))
     private val staticRoutes =
         FeedbackRoutes(
             sessions = sessions,
@@ -729,12 +734,13 @@ internal class RumbleRouterDispatchCycle :
             states = emptyArray(),
             slots = emptyArray(),
             handles = IntArray(0),
-            routeHandles = intArrayOf(RUMBLE_DISPATCH_HANDLE),
-            routeControllers = intArrayOf(0),
-            routes = arrayOf(phoneRoute),
+            routeHandles = intArrayOf(RUMBLE_DISPATCH_HANDLE, RUMBLE_DISPATCH_HANDLE),
+            routeControllers = intArrayOf(0, 1),
+            routes = arrayOf(phoneRoute, directUsbRoute),
         )
     private val activity = FeedbackActivityStore()
     private val executor = CountingHapticExecutor()
+    private val usbSink = CountingDirectUsbRumbleSink()
     private val context =
         mockk<Context>(relaxed = true) {
             every { getSystemService(any<String>()) } returns null
@@ -745,8 +751,7 @@ internal class RumbleRouterDispatchCycle :
     private val router =
         RumbleRouter(
             context = context,
-            satellite = mockk(relaxed = true),
-            native = PhysicalInputNative(),
+            usbSink = usbSink,
             rumbleEnabled = rumbleEnabled,
             feedbackActivity = activity,
             sdkInt = Build.VERSION_CODES.S,
@@ -756,8 +761,9 @@ internal class RumbleRouterDispatchCycle :
         )
 
     init {
-        // Warm per-slot FeedbackActivityStore bucket once (attach time).
+        // Warm per-slot FeedbackActivityStore buckets once (attach time).
         router.dispatch(RUMBLE_DISPATCH_HANDLE, 0, 10_000, 5_000, 100)
+        router.dispatch(RUMBLE_DISPATCH_HANDLE, 1, 10_000, 5_000, 100)
     }
 
     override fun run() {
@@ -765,10 +771,17 @@ internal class RumbleRouterDispatchCycle :
             val strong = (i * 31) and 0xFFFF
             val weak = (i * 17) and 0xFFFF
             router.dispatch(RUMBLE_DISPATCH_HANDLE, 0, strong, weak, 120)
+            router.dispatch(RUMBLE_DISPATCH_HANDLE, 1, strong, weak, 120)
             router.dispatchToRoute(phoneRoute, strong, weak, 120)
+            router.dispatchToRoute(directUsbRoute, strong, weak, 120)
             router.dispatchToSlot(VIRTUAL_SLOT_ID, strong, weak, 120)
+            router.driveDirectTriggers(-1000, strong, weak, 120)
+            router.cancelSlot(VIRTUAL_SLOT_ID)
+            router.cancelSlot("-1000")
+            router.cancelSlot("42")
+            router.cancelAll()
         }
     }
 
-    override fun getAsLong(): Long = executor.scheduled
+    override fun getAsLong(): Long = executor.scheduled + usbSink.writes
 }

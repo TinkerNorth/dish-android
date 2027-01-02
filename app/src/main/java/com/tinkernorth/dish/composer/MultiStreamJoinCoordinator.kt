@@ -211,16 +211,13 @@ class MultiStreamJoinCoordinator
                 MultiStreamJoinSettlement.Opened -> {
                     _pendingJoin.value = null
                     val ctx = prompt.bindContext
-                    val token = applyPlayAutoBind(hub, prompt.connectionId, ctx.pcName, ctx.candidates, ctx.usedSlots, ctx.maxSlots)
-                    if (token != null) Unit
-                    val emitted = _events.trySend(PlayDomainEvent.OpenPlaySurface(prompt.connectionId))
-                    if (emitted.isSuccess) Unit
+                    applyPlayAutoBind(hub, prompt.connectionId, ctx.pcName, ctx.candidates, ctx.usedSlots, ctx.maxSlots)
+                    _events.trySend(PlayDomainEvent.OpenPlaySurface(prompt.connectionId))
                 }
                 is MultiStreamJoinSettlement.UpdatePrompt -> _pendingJoin.value = settlement.nextPrompt
                 is MultiStreamJoinSettlement.ShowNotice -> {
                     _pendingJoin.value = null
-                    val emitted = _events.trySend(PlayDomainEvent.ShowNotice(settlement.notice))
-                    if (emitted.isSuccess) Unit
+                    _events.trySend(PlayDomainEvent.ShowNotice(settlement.notice))
                 }
                 is MultiStreamJoinSettlement.Failed -> {
                     _pendingJoin.value = null

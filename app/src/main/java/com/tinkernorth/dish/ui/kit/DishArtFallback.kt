@@ -71,7 +71,7 @@ fun fallbackPaletteIndex(appId: String): Int = (fnv1a64AppId(appId) and FALLBACK
 fun fallbackMonogramFor(title: String): String {
     val words = wordsOf(title)
     val startsWithAnArticle = words.size > 1 && words.first().lowercase(Locale.ROOT) in IGNORED_ARTICLES
-    val named = words.drop(if (startsWithAnArticle) 1 else 0).map { it.uppercase(Locale.ROOT) }
+    val named = words.drop(if (startsWithAnArticle) 1 else 0).take(2).map { it.uppercase(Locale.ROOT) }
     return when (named.size) {
         0 -> "?"
         1 -> firstGraphemes(named[0], 2)
@@ -79,12 +79,11 @@ fun fallbackMonogramFor(title: String): String {
     }
 }
 
-// Not a Regex: its \s is ASCII alone on the JVM of the unit tests and all of Unicode on Android.
-private fun wordsOf(title: String): List<String> =
-    generateSequence(title.trimStart()) { rest -> rest.dropWhile { !it.isWhitespace() }.trimStart() }
-        .takeWhile(String::isNotEmpty)
-        .map { rest -> rest.takeWhile { !it.isWhitespace() } }
-        .toList()
+// Explicit 25-code-point Unicode White_Space set so JVM and Android regex engines split identically.
+private val UNICODE_WHITESPACE =
+    Regex("""[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+""")
+
+internal fun wordsOf(title: CharSequence): List<String> = title.split(UNICODE_WHITESPACE).filter(String::isNotEmpty)
 
 private fun firstGraphemes(
     word: String,

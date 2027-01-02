@@ -10,7 +10,10 @@ import java.net.InetAddress
 const val WOL_MAGIC_PACKET_BYTES = 102
 const val WOL_PORT_PRIMARY = 9
 const val WOL_PORT_ALT = 7
-const val WOL_POLL_BUDGET_MS = 35_000L
+
+/** Shared Wake-on-LAN reconnect polling budget across all Dish clients (X-14: 90 s). */
+const val WOL_POLL_BUDGET_MS = 90_000L
+const val WOL_RECONNECT_POLL_MS = 5_000L
 
 /**
  * Builds the IEEE 802.1 Wake-on-LAN magic packet: 6 bytes of 0xFF followed by 16 repetitions of

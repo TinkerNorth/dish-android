@@ -28,6 +28,13 @@ internal interface SatelliteSessionOpenerHost {
         emitUserError: Boolean,
     )
 
+    suspend fun onMissingKey(
+        conn: SatelliteConnection,
+        server: DiscoveredServer,
+        intent: ConnectIntent,
+        generation: Int,
+    )
+
     suspend fun onFailSession(
         conn: SatelliteConnection,
         server: DiscoveredServer,
@@ -156,6 +163,10 @@ internal class SatelliteSessionOpener(
         }
         val creds = deps.mutations.credentialsFor(id)
         if (creds == null) {
+            if (deps.store.satelliteSharedKey(id) == null) {
+                host.onMissingKey(attempt.conn, attempt.server, attempt.intent, attempt.generation)
+                return SessionPutOutcome()
+            }
             host.onDropUntrustedKey(attempt.conn, attempt.intent, attempt.generation, attempt.emitUserError)
             return SessionPutOutcome(error = ConnectionError.RepairNeeded)
         }
@@ -225,6 +236,7 @@ internal class SatelliteSessionOpener(
         }
         deps.protocol.noteNegotiated(id, negotiated)
         deps.store.rememberSatellite(attempt.server)
+        deps.store.clearSatelliteRefused(id)
         deps.gate.clearStale(id)
         deps.gate.resetRetryAttempts(id)
         deps.gate.noteLive(id)

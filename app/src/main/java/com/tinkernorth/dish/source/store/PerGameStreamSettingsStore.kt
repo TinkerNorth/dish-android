@@ -5,10 +5,10 @@ package com.tinkernorth.dish.source.store
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.PerGameSettingsKey
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
+import com.tinkernorth.dish.repository.SafeJsonPrefKeyed
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -20,70 +20,81 @@ import javax.inject.Singleton
  * Unset fields inherit `Per-PC -> Global -> Auto display probe`.
  */
 @Singleton
-class PerGameStreamSettingsStore
+class PerGameStreamSettingsStore private constructor(
+    private val prefs: SharedPreferences,
+    private val storage: SafeJsonPrefKeyed<PersistedStreamOverrideDto>,
+) : AbstractStateSource<Map<PerGameSettingsKey, StreamSettingsOverride>>(
+        initialState = loadAllPerGameOverrides(prefs, storage),
+    ) {
     @Inject
     constructor(
         @ApplicationContext context: Context,
-    ) : AbstractStateSource<Map<PerGameSettingsKey, StreamSettingsOverride>>(
-            initialState = loadAllPerGameOverrides(context),
-        ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    ) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
-        fun overrideFor(
-            hostId: String,
-            appId: String,
-        ): StreamSettingsOverride = state.value[PerGameSettingsKey(hostId, appId)] ?: StreamSettingsOverride.EMPTY
+    private constructor(
+        prefs: SharedPreferences,
+    ) : this(prefs, createPerGameStreamStorage(prefs))
 
-        fun hasOverrides(
-            hostId: String,
-            appId: String,
-        ): Boolean = !overrideFor(hostId, appId).isEmpty
+    fun overrideFor(
+        hostId: String,
+        appId: String,
+    ): StreamSettingsOverride = state.value[PerGameSettingsKey(hostId, appId)] ?: StreamSettingsOverride.EMPTY
 
-        fun appIdsWithOverridesForHost(hostId: String): Set<String> =
-            state.value.entries
-                .filter { (key, override) -> key.hostId == hostId && !override.isEmpty }
-                .mapTo(LinkedHashSet()) { it.key.appId }
+    fun hasOverrides(
+        hostId: String,
+        appId: String,
+    ): Boolean = !overrideFor(hostId, appId).isEmpty
 
-        fun update(
-            hostId: String,
-            appId: String,
-            override: StreamSettingsOverride,
-        ) {
-            val key = PerGameSettingsKey(hostId, appId)
-            val normalized = override.normalized()
-            if (normalized.isEmpty) {
-                reset(hostId, appId)
-                return
-            }
-            prefs.edit { putString(storageKeyOf(key), encodeStreamOverride(normalized)) }
+    fun appIdsWithOverridesForHost(hostId: String): Set<String> =
+        state.value.entries
+            .filter { (key, override) -> key.hostId == hostId && !override.isEmpty }
+            .mapTo(LinkedHashSet()) { it.key.appId }
+
+    fun update(
+        hostId: String,
+        appId: String,
+        override: StreamSettingsOverride,
+    ) {
+        val key = PerGameSettingsKey(hostId, appId)
+        val rawKey = storageKeyOf(key)
+        if (storage.isUnreadable(rawKey)) return
+        val normalized = override.normalized()
+        if (normalized.isEmpty) {
+            reset(hostId, appId)
+            return
+        }
+        if (storage.write(rawKey, normalized.toPersistedDto())) {
             setState(state.value + (key to normalized))
         }
+    }
 
-        fun reset(
-            hostId: String,
-            appId: String,
-        ) {
-            val key = PerGameSettingsKey(hostId, appId)
-            prefs.edit { remove(storageKeyOf(key)) }
-            setState(state.value - key)
-        }
+    fun reset(
+        hostId: String,
+        appId: String,
+    ) {
+        val key = PerGameSettingsKey(hostId, appId)
+        storage.remove(storageKeyOf(key))
+        setState(state.value - key)
+    }
 
-        fun clearHost(hostId: String) {
-            val toRemove = state.value.keys.filter { it.hostId == hostId }
-            if (toRemove.isEmpty()) return
-            prefs.edit {
-                for (key in toRemove) remove(storageKeyOf(key))
-            }
-            setState(state.value - toRemove.toSet())
-        }
-
-        companion object {
-            const val PREFS_NAME = "dish_per_game_stream_settings"
-            internal const val KEY_PREFIX = "game:"
-            internal const val KEY_SEPARATOR = "|"
+    fun clearHost(hostId: String) {
+        val stateKeys = state.value.keys.filter { it.hostId == hostId }
+        val diskRawKeys = prefs.all.keys.filter { parseStorageKey(it)?.hostId == hostId }
+        val rawKeys = LinkedHashSet<String>(diskRawKeys.size + stateKeys.size)
+        rawKeys.addAll(diskRawKeys)
+        for (key in stateKeys) rawKeys.add(storageKeyOf(key))
+        for (rawKey in rawKeys) storage.remove(rawKey)
+        if (stateKeys.isNotEmpty()) {
+            setState(state.value - stateKeys.toSet())
         }
     }
+
+    companion object {
+        const val PREFS_NAME = "dish_per_game_stream_settings"
+        internal const val KEY_PREFIX = "game:"
+        internal const val KEY_SEPARATOR = "|"
+    }
+}
 
 internal fun storageKeyOf(key: PerGameSettingsKey): String =
     PerGameStreamSettingsStore.KEY_PREFIX +
@@ -105,13 +116,26 @@ private fun encodePart(part: String): String = URLEncoder.encode(part, Charsets.
 
 private fun decodePart(part: String): String? = runCatching { URLDecoder.decode(part, Charsets.UTF_8.name()) }.getOrNull()
 
-private fun loadAllPerGameOverrides(context: Context): Map<PerGameSettingsKey, StreamSettingsOverride> {
-    val prefs = context.getSharedPreferences(PerGameStreamSettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
+private fun createPerGameStreamStorage(prefs: SharedPreferences): SafeJsonPrefKeyed<PersistedStreamOverrideDto> =
+    SafeJsonPrefKeyed(
+        prefsProvider = { prefs },
+        json = streamSettingsJson,
+        serializer = PersistedStreamOverrideDto.serializer(),
+        logTag = "PerGameStreamSettings",
+        failureMessageFor = { key, err ->
+            "Failed to decode per-game stream override '$key'; preserving stored payload. " +
+                "Cause: ${err.javaClass.simpleName}: ${err.message}"
+        },
+    )
+
+private fun loadAllPerGameOverrides(
+    prefs: SharedPreferences,
+    storage: SafeJsonPrefKeyed<PersistedStreamOverrideDto>,
+): Map<PerGameSettingsKey, StreamSettingsOverride> {
     val out = LinkedHashMap<PerGameSettingsKey, StreamSettingsOverride>()
-    for ((rawKey, rawValue) in prefs.all) {
+    for (rawKey in prefs.all.keys) {
         val key = parseStorageKey(rawKey) ?: continue
-        val text = rawValue as? String ?: continue
-        val parsed = decodeStreamOverride(text)
+        val parsed = storage.read(rawKey)?.toStreamSettingsOverride() ?: continue
         if (!parsed.isEmpty) out[key] = parsed
     }
     return out

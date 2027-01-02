@@ -27,24 +27,3 @@ fun requestIdrFrame(): ByteArray {
     buf.putInt(0)
     return buf.array()
 }
-
-/** Frame FEC status notification (0x5502). */
-fun frameFecStatus(
-    frameIndex: Int,
-    highestReceivedSeq: Int,
-    nextContiguousSeq: Int,
-    missingPacketsBeforeHighest: Int,
-    nonzeroFrameIndex: Int,
-    frameCompleteTimeMs: Int,
-): ByteArray {
-    val buf = ByteBuffer.allocate(FEC_STATUS_LEN).order(ByteOrder.LITTLE_ENDIAN)
-    buf.putShort(CTRL_FRAME_FEC_STATUS.toShort())
-    buf.putShort((FEC_STATUS_LEN - CONTROL_HEADER_LEN).toShort())
-    buf.putInt(frameIndex)
-    buf.putShort(highestReceivedSeq.toShort())
-    buf.putShort(nextContiguousSeq.toShort())
-    buf.putShort(missingPacketsBeforeHighest.toShort())
-    buf.putShort(nonzeroFrameIndex.toShort())
-    buf.putLong(frameCompleteTimeMs.toLong())
-    return buf.array()
-}

@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
-import kotlin.math.ceil
 
 /** Immutable Compose wrapper for [ImageBitmap] so skippable composables keep stable parameters. */
 @Immutable
@@ -88,13 +87,3 @@ data class DishPlayCardUi(
     val noAppsLine: String? = null,
     val destinationPill: DishPlayDestinationPillUi? = null,
 )
-
-internal fun playRowHeightPxForLines(
-    minTileHeightPx: Int,
-    topPadPx: Int,
-    glyphPx: Int,
-    gapPx: Int,
-    captionLineHeightPx: Float,
-    lines: Int,
-    bottomPadPx: Int,
-): Int = maxOf(minTileHeightPx, ceil(topPadPx + glyphPx + gapPx + lines * captionLineHeightPx + bottomPadPx).toInt())

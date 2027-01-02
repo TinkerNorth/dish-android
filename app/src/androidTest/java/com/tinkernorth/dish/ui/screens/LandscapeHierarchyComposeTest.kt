@@ -21,6 +21,7 @@ import com.tinkernorth.dish.core.model.GlobalFeatureSettings
 import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
+import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.ThemeMode
 import com.tinkernorth.dish.core.model.UsbInputPreferences
 import com.tinkernorth.dish.ui.kit.DishMarkKind
@@ -100,10 +101,14 @@ class LandscapeHierarchyComposeTest {
 
     @Test
     fun appLibraryPhoneLandscapeRendersCompactHeaderAndScrollingSearch() {
-        val apps =
-            listOf(
-                ScreenApp(id = "steam", kind = ScreenAppKind.STEAM_BIG_PICTURE, name = "Steam Big Picture", running = false),
-                ScreenApp(id = "re4", kind = ScreenAppKind.OTHER, name = "Resident Evil 4", running = false, category = "Steam"),
+        val items =
+            buildAppLibraryItems(
+                listOf(
+                    ScreenApp(id = "steam", kind = ScreenAppKind.STEAM_BIG_PICTURE, name = "Steam Big Picture", running = false),
+                    ScreenApp(id = "re4", kind = ScreenAppKind.OTHER, name = "Resident Evil 4", running = false, category = "Steam"),
+                ),
+                emptyMap(),
+                hostId = "sat:1",
             ).toDishList()
         composeRule.setContent {
             DishTheme {
@@ -113,12 +118,20 @@ class LandscapeHierarchyComposeTest {
                     LocalDishWindowMetrics provides dishWindowMetricsFor(width = 915.dp, height = 412.dp),
                 ) {
                     Box(modifier = Modifier.requiredSize(width = 915.dp, height = 412.dp)) {
-                        AppLibraryScreen(
+                        RichAppLibraryScreen(
                             hostId = "sat:1",
                             pcName = "Den PC",
-                            apps = apps,
-                            columns = 2,
+                            items = items,
+                            isRefreshing = false,
+                            onRefresh = ::landscapeNoopUnit,
+                            onBack = ::landscapeNoopUnit,
                             onLaunchApp = ::landscapeNoopArg,
+                            onCloseApp = ::landscapeNoopTwo,
+                            resolveGameEditorUi = { StreamSettingsEditorUi(effective = StreamQuickSettings()) },
+                            onGameOverrideChange = ::landscapeNoopTwo,
+                            onGameEffectiveChange = ::landscapeNoopTwo,
+                            onResetGameOverride = ::landscapeNoopArg,
+                            fixedColumns = 2,
                         )
                     }
                 }
@@ -175,4 +188,11 @@ private fun landscapeNoopUnit() = Unit
 
 private fun landscapeNoopArg(ignored: Any?) {
     if (ignored == null) return
+}
+
+private fun landscapeNoopTwo(
+    first: Any?,
+    second: Any?,
+) {
+    if (first == null && second == null) return
 }

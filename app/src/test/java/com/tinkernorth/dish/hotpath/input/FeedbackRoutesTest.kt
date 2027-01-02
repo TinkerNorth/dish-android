@@ -43,11 +43,6 @@ class FeedbackRoutesTest {
 
     private fun sessionsOf(vararg live: Live): Map<String, SatelliteConnection> = live.associate { it.id to it.connection }
 
-    private fun snapshotsOf(vararg live: Live): List<RumbleConnectionSnapshot> =
-        live.map {
-            RumbleConnectionSnapshot(it.id, it.handle, it.state.value == SatelliteSessionState.Live, it.slots.value)
-        }
-
     private val everyKind =
         Live(
             "a",
@@ -57,24 +52,18 @@ class FeedbackRoutesTest {
         )
 
     @Test
-    fun `every target kind routes as resolveRumble decides it`() {
+    fun `every target kind routes through the winning connected session`() {
         val stale = Live("b", 7, SatelliteSessionState.Idle, mapOf("55" to slot(0)))
         val other = Live("c", 9, SatelliteSessionState.Live, mapOf("66" to slot(4)))
         val routes = feedbackRoutesOf(sessionsOf(stale, everyKind, other))
-        val snapshots = snapshotsOf(stale, everyKind, other)
-        for (handle in listOf(-1, 7, 9, 11)) {
-            for (controller in 0..5) {
-                assertEquals(
-                    "handle $handle controller $controller",
-                    resolveRumble(snapshots, handle, controller),
-                    routes.routeFor(handle, controller)?.target ?: RumbleTarget.None,
-                )
-            }
-        }
         assertEquals(RumbleTarget.Phone, routes.routeFor(7, 0)?.target)
         assertEquals(RumbleTarget.Framework(1234), routes.routeFor(7, 1)?.target)
         assertEquals(RumbleTarget.DirectUsb(-1000), routes.routeFor(7, 2)?.target)
         assertEquals(RumbleTarget.None, routes.routeFor(7, 3)?.target)
+        assertEquals(RumbleTarget.Framework(66), routes.routeFor(9, 4)?.target)
+        assertNull(routes.routeFor(-1, 0))
+        assertNull(routes.routeFor(11, 0))
+        assertNull(routes.routeFor(7, 5))
     }
 
     @Test

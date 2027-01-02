@@ -132,17 +132,15 @@ class ScreenMouseTouchEngine(
         if (next == touchButtonsMask) return
         touchButtonsMask = next
         if (engineMode == MOUSE_ENGINE_MODE_DIRECT) {
-            val sent =
-                router.sendPointerAbs(
-                    normX = normScratch[0],
-                    normY = normScratch[1],
-                    buttons = combinedButtons(),
-                    flags = POINTER_ABS_FLAG_HAS_BUTTONS,
-                    wheelV = 0,
-                    wheelH = 0,
-                    eventTimeUs = eventTimeUs,
-                )
-            if (sent) Unit
+            router.sendPointerAbs(
+                normX = normScratch[0],
+                normY = normScratch[1],
+                buttons = combinedButtons(),
+                flags = POINTER_ABS_FLAG_HAS_BUTTONS,
+                wheelV = 0,
+                wheelH = 0,
+                eventTimeUs = eventTimeUs,
+            )
         } else {
             emitRelButtons(eventTimeUs)
         }
@@ -351,17 +349,15 @@ class ScreenMouseTouchEngine(
                     directDragActive = true
                     touchButtonsMask = touchButtonsMask or ROUTER_MOUSE_BTN_LEFT
                 }
-                val sent =
-                    router.sendPointerAbs(
-                        normX = normScratch[0],
-                        normY = normScratch[1],
-                        buttons = combinedButtons(),
-                        flags = POINTER_ABS_FLAG_HAS_MOVE or POINTER_ABS_FLAG_HAS_BUTTONS,
-                        wheelV = 0,
-                        wheelH = 0,
-                        eventTimeUs = eventTimeUs,
-                    )
-                if (sent) Unit
+                router.sendPointerAbs(
+                    normX = normScratch[0],
+                    normY = normScratch[1],
+                    buttons = combinedButtons(),
+                    flags = POINTER_ABS_FLAG_HAS_MOVE or POINTER_ABS_FLAG_HAS_BUTTONS,
+                    wheelV = 0,
+                    wheelH = 0,
+                    eventTimeUs = eventTimeUs,
+                )
             }
         }
         return MOUSE_GESTURE_NONE
@@ -477,17 +473,15 @@ class ScreenMouseTouchEngine(
         if (directDragActive) {
             directDragActive = false
             touchButtonsMask = touchButtonsMask and ROUTER_MOUSE_BTN_LEFT.inv()
-            val sent =
-                router.sendPointerAbs(
-                    normX = normScratch[0],
-                    normY = normScratch[1],
-                    buttons = combinedButtons(),
-                    flags = POINTER_ABS_FLAG_HAS_BUTTONS,
-                    wheelV = 0,
-                    wheelH = 0,
-                    eventTimeUs = eventTimeUs,
-                )
-            if (sent) Unit
+            router.sendPointerAbs(
+                normX = normScratch[0],
+                normY = normScratch[1],
+                buttons = combinedButtons(),
+                flags = POINTER_ABS_FLAG_HAS_BUTTONS,
+                wheelV = 0,
+                wheelH = 0,
+                eventTimeUs = eventTimeUs,
+            )
             return MOUSE_GESTURE_NONE
         }
         if (gestureState == STATE_ONE_FINGER && !primaryMoved && (nowMs - gestureDownMs) <= TAP_MAX_MS) {
@@ -510,17 +504,15 @@ class ScreenMouseTouchEngine(
                 touchButtonsMask = touchButtonsMask and ROUTER_MOUSE_BTN_LEFT.inv()
                 return MOUSE_GESTURE_NONE
             }
-            val sent =
-                router.sendPointerAbs(
-                    normX = normScratch[0],
-                    normY = normScratch[1],
-                    buttons = combinedButtons(),
-                    flags = POINTER_ABS_FLAG_HAS_MOVE or POINTER_ABS_FLAG_HAS_BUTTONS,
-                    wheelV = 0,
-                    wheelH = 0,
-                    eventTimeUs = eventTimeUs,
-                )
-            if (sent) Unit
+            router.sendPointerAbs(
+                normX = normScratch[0],
+                normY = normScratch[1],
+                buttons = combinedButtons(),
+                flags = POINTER_ABS_FLAG_HAS_MOVE or POINTER_ABS_FLAG_HAS_BUTTONS,
+                wheelV = 0,
+                wheelH = 0,
+                eventTimeUs = eventTimeUs,
+            )
             return MOUSE_GESTURE_PULSE_LMB_UP
         }
         emitRelButtons(eventTimeUs)
@@ -539,8 +531,7 @@ class ScreenMouseTouchEngine(
 
     private fun emitAbsClick(eventTimeUs: Long) {
         val flags = POINTER_ABS_FLAG_HAS_MOVE or POINTER_ABS_FLAG_HAS_BUTTONS
-        val sent = router.sendPointerAbs(normScratch[0], normScratch[1], combinedButtons(), flags, 0, 0, eventTimeUs)
-        if (sent) Unit
+        router.sendPointerAbs(normScratch[0], normScratch[1], combinedButtons(), flags, 0, 0, eventTimeUs)
     }
 
     private fun emitTrackpadRelMove(
@@ -558,8 +549,7 @@ class ScreenMouseTouchEngine(
         remDx = scaledX - sendX
         remDy = scaledY - sendY
         if (sendX == 0 && sendY == 0) return
-        val sent = router.sendPointerRel(sendX, sendY, combinedButtons(), 0, 0, rawGame = false, eventTimeUs = eventTimeUs)
-        if (sent) Unit
+        router.sendPointerRel(sendX, sendY, combinedButtons(), 0, 0, rawGame = false, eventTimeUs = eventTimeUs)
     }
 
     private fun emitTwoFingerScroll(
@@ -574,13 +564,11 @@ class ScreenMouseTouchEngine(
         if (sv == 0 && sh == 0) return
         remScrollV -= sv
         remScrollH -= sh
-        val sent = router.sendPointerRel(0, 0, combinedButtons(), sv, sh, rawGame = false, eventTimeUs = eventTimeUs)
-        if (sent) Unit
+        router.sendPointerRel(0, 0, combinedButtons(), sv, sh, rawGame = false, eventTimeUs = eventTimeUs)
     }
 
     private fun emitRelButtons(eventTimeUs: Long) {
-        val sent = router.sendPointerRel(0, 0, combinedButtons(), 0, 0, rawGame = false, eventTimeUs = eventTimeUs)
-        if (sent) Unit
+        router.sendPointerRel(0, 0, combinedButtons(), 0, 0, rawGame = false, eventTimeUs = eventTimeUs)
     }
 
     private fun emitNativeTouchBatch(
@@ -600,8 +588,7 @@ class ScreenMouseTouchEngine(
             i += 1
         }
         if (count > 0) {
-            val sent = router.sendNativeTouch(flags = 0, count = count, packedContacts = packedTouchScratch)
-            if (sent) Unit
+            router.sendNativeTouch(flags = 0, count = count, packedContacts = packedTouchScratch)
         }
     }
 

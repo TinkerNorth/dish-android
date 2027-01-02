@@ -371,11 +371,3 @@ data class ServerCapabilitiesDto(
     // the per-backend flag stays only the answer to WHICH backend carries it.
     val controllerAudio: ServerControllerAudioDto? = null,
 )
-
-data class ControllerEntry(
-    val id: Int,
-    val name: String,
-    val controllerIndex: Int,
-    val isDisconnected: Boolean = false,
-    val disconnectTimeLeft: Int = 0,
-)

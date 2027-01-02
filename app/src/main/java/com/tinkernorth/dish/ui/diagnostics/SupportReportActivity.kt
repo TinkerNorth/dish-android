@@ -32,6 +32,7 @@ class SupportReportActivity : BaseGamepadHostActivity() {
     private var binding: ActivitySupportReportBinding? = null
 
     private var renderedSlots: List<String> = emptyList()
+    private val controllerChips = mutableListOf<Chip>()
     private var defaultApplied = false
     private var previewDialog: AlertDialog? = null
 
@@ -69,8 +70,13 @@ class SupportReportActivity : BaseGamepadHostActivity() {
         if (slots != renderedSlots) {
             val picked = pickedSlot(views)
             val group = views.chipGroupControllers
-            group.removeViews(1, group.childCount - 1)
-            state.controllers.forEach { choice -> group.addView(controllerChip(views, choice)) }
+            controllerChips.forEach(group::removeView)
+            controllerChips.clear()
+            state.controllers.forEach { choice ->
+                val chip = controllerChip(views, choice)
+                controllerChips += chip
+                group.addView(chip)
+            }
             renderedSlots = slots
             picked?.let { checkSlot(views, it) }
         }
@@ -148,6 +154,7 @@ class SupportReportActivity : BaseGamepadHostActivity() {
     override fun onDestroy() {
         previewDialog?.dismiss()
         previewDialog = null
+        controllerChips.clear()
         binding = null
         super.onDestroy()
     }

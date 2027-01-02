@@ -34,71 +34,23 @@ class PhysicalMotionSourceTest {
 
     @Test
     fun `zero gyro maps to zero`() {
-        val s =
-            convertControllerSample(
-                gyroX = 0f,
-                gyroY = 0f,
-                gyroZ = 0f,
-                accelX = 0,
-                accelY = 0,
-                accelZ = 0,
-            )
-        assertEquals(0, s.gyroX.toInt())
-        assertEquals(0, s.gyroY.toInt())
-        assertEquals(0, s.gyroZ.toInt())
+        assertEquals(0, gyroRadToWire(0f).toInt())
     }
 
     @Test
     fun `gyro full scale maps to int16 max`() {
         val fullScaleRad = Math.toRadians(2000.0).toFloat()
-        val s =
-            convertControllerSample(
-                gyroX = fullScaleRad,
-                gyroY = 0f,
-                gyroZ = 0f,
-                accelX = 0,
-                accelY = 0,
-                accelZ = 0,
-            )
-        assertEquals(true, s.gyroX.toInt() in 32766..32767)
+        assertEquals(true, gyroRadToWire(fullScaleRad).toInt() in 32766..32767)
     }
 
     @Test
-    fun `gyro axes are NOT remapped - identity, unlike the phone path`() {
+    fun `gyro sign is preserved across positive and negative angular velocities`() {
         val gx = Math.toRadians(200.0).toFloat()
         val gy = Math.toRadians(-600.0).toFloat()
         val gz = Math.toRadians(1000.0).toFloat()
-        val s =
-            convertControllerSample(
-                gyroX = gx,
-                gyroY = gy,
-                gyroZ = gz,
-                accelX = 0,
-                accelY = 0,
-                accelZ = 0,
-            )
-        assertEquals(gyroRadToWire(gx), s.gyroX)
-        assertEquals(gyroRadToWire(gy), s.gyroY)
-        assertEquals(gyroRadToWire(gz), s.gyroZ)
-        assertEquals(true, s.gyroX > 0)
-        assertEquals(true, s.gyroY < 0)
-        assertEquals(true, s.gyroZ > 0)
-    }
-
-    @Test
-    fun `accel triple passes through already-scaled`() {
-        val s =
-            convertControllerSample(
-                gyroX = 0f,
-                gyroY = 0f,
-                gyroZ = 0f,
-                accelX = 1234,
-                accelY = -5678,
-                accelZ = 8191,
-            )
-        assertEquals(1234, s.accelX.toInt())
-        assertEquals(-5678, s.accelY.toInt())
-        assertEquals(8191, s.accelZ.toInt())
+        assertEquals(true, gyroRadToWire(gx) > 0)
+        assertEquals(true, gyroRadToWire(gy) < 0)
+        assertEquals(true, gyroRadToWire(gz) > 0)
     }
 
     private fun fakeConn(): SatelliteConnection = mockk(relaxed = true)
@@ -181,16 +133,7 @@ class PhysicalMotionSourceTest {
     @Test
     fun `gyro beyond full scale clamps to the int16 range`() {
         val overRad = Math.toRadians(9000.0).toFloat()
-        val s =
-            convertControllerSample(
-                gyroX = overRad,
-                gyroY = -overRad,
-                gyroZ = 0f,
-                accelX = 0,
-                accelY = 0,
-                accelZ = 0,
-            )
-        assertEquals(32767, s.gyroX.toInt())
-        assertEquals(-32768, s.gyroY.toInt())
+        assertEquals(32767, gyroRadToWire(overRad).toInt())
+        assertEquals(-32768, gyroRadToWire(-overRad).toInt())
     }
 }

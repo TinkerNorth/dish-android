@@ -27,10 +27,13 @@ import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishIcon
+import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishRadioIndicator
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishFocusRing
@@ -218,7 +221,12 @@ internal fun PcManagementCardWithTvNote(
     val isTv = LocalIsTelevision.current
     DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         DishWrapRow(horizontalSpacing = DishSpace.s4, verticalSpacing = DishSpace.s3) {
-            if (ui.canWakePc) {
+            if (ui.isWakingPc) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_cancel),
+                    onClick = { onIntent(PcDetailIntent.CancelWakePc) },
+                )
+            } else if (ui.canWakePc) {
                 DishSecondaryButton(
                     text = stringResource(id = R.string.dish_wake_pc),
                     onClick = { onIntent(PcDetailIntent.WakePc) },
@@ -281,6 +289,24 @@ internal fun screenAndSoundItemIndexFor(
     if (!isTelevision) index += 1
     return index
 }
+
+internal fun PcDetailUi.withWakeState(
+    wakingLabel: String,
+    isWaking: Boolean,
+): PcDetailUi =
+    if (!isWaking) {
+        this
+    } else {
+        copy(
+            status =
+                DishStatusUi(
+                    mark = DishMarkKind.SPINNER,
+                    tone = DishTone.PRIMARY,
+                    label = wakingLabel,
+                ),
+            isWakingPc = true,
+        )
+    }
 
 internal fun closeAndInvoke(
     dismiss: () -> Unit,

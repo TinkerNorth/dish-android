@@ -8,18 +8,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-/** Desktop Mode touch pointer style on phones and tablets (D-99). */
-enum class DesktopTouchStyle {
-    /** Relative trackpad: 1-finger move/tap, 2-finger right-click/scroll, 3-finger OSK, pinch zoom. */
-    TRACKPAD,
-
-    /** Direct touch: finger lands directly at normalized screen coordinates (default on tablets). */
-    DIRECT_TOUCH,
-}
-
-fun defaultDesktopTouchStyle(isTablet: Boolean): DesktopTouchStyle =
-    if (isTablet) DesktopTouchStyle.DIRECT_TOUCH else DesktopTouchStyle.TRACKPAD
-
 /** Outbound virtual-mouse frame reused across samples by [PlayVirtualMouseController] (0-alloc). */
 class VirtualMouseFrame(
     var normX: Int = 0,

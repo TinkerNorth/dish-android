@@ -521,8 +521,6 @@ val DISH_PANE_EXPANSION_ANCHORS: List<DishPaneExpansionAnchor> =
         DishPaneExpansionAnchor.Proportion(0.50f),
     )
 
-internal const val INITIAL_PANE_ANCHOR_INDEX = 1
-
 internal fun dishListPaneWidthForAnchor(
     anchor: DishPaneExpansionAnchor,
     viewportWidth: Dp,
@@ -531,11 +529,6 @@ internal fun dishListPaneWidthForAnchor(
         is DishPaneExpansionAnchor.OffsetFromStart -> anchor.offset
         is DishPaneExpansionAnchor.Proportion -> viewportWidth * anchor.proportion
     }
-
-internal fun dishListCardInnerWidth(
-    paneWidth: Dp,
-    pageInset: Dp = DishSpace.pageInset,
-): Dp = (paneWidth - pageInset * 2).coerceAtLeast(0.dp)
 
 private const val MAX_LIST_PANE_PROPORTION = 0.50f
 private const val SLOT_LIST_PANE = "dish_two_pane_list"

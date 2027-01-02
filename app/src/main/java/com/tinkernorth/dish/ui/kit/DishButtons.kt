@@ -7,7 +7,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -25,8 +24,6 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -96,47 +93,6 @@ fun DishTonalButton(
         iconRes = iconRes,
         maxLines = maxLines,
     )
-}
-
-/**
- * Compact tonal icon button (`52 dp × 40 dp`, `>= 48 dp` accessible touch target) built directly on
- * Foundation primitives with [DishShape.control] corners for secondary binding-card edit actions.
- */
-@Composable
-fun DishTonalIconButton(
-    @DrawableRes iconRes: Int,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val colors = DishTheme.colors
-    val resolvedContainer = if (enabled) colors.primaryFill else colors.disabledFill
-    val resolvedContent = if (enabled) colors.onPrimaryFill else colors.disabled
-    val ripple = remember(resolvedContent) { DishColorRipple(color = resolvedContent) }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-            modifier
-                .dishMinTouchTarget()
-                .defaultMinSize(minWidth = DISH_TONAL_ICON_BUTTON_WIDTH, minHeight = DISH_BUTTON_MIN_HEIGHT)
-                .dishFocusRing(shape = DishShape.control, color = colors.primary)
-                .clip(DishShape.control)
-                .drawDishSurface(shape = DishShape.control, fillColor = resolvedContainer)
-                .clickable(
-                    interactionSource = null,
-                    indication = ripple,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics { this.contentDescription = contentDescription },
-    ) {
-        DishIcon(
-            iconRes = iconRes,
-            tint = resolvedContent,
-            size = DISH_BUTTON_ICON_SIZE,
-        )
-    }
 }
 
 /**
@@ -463,7 +419,6 @@ private val TextButtonPadding =
     )
 
 private val DISH_BUTTON_MIN_WIDTH = 58.dp
-private val DISH_TONAL_ICON_BUTTON_WIDTH = 52.dp
 private val DISH_TEXT_BUTTON_MIN_WIDTH = 48.dp
 private val DISH_BUTTON_MIN_HEIGHT = 40.dp
 private val DISH_BUTTON_ICON_SIZE = 18.dp

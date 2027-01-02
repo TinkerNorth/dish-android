@@ -76,6 +76,19 @@ class RememberedMacStore
             }
         }
 
+        fun clearHost(hostId: String) {
+            prefs.edit {
+                remove(MAC_PREFIX + hostId)
+                remove(PROTO_PREFIX + hostId)
+            }
+            setState(
+                state.value.copy(
+                    macByHostId = state.value.macByHostId - hostId,
+                    preferredProtocolByHostId = state.value.preferredProtocolByHostId - hostId,
+                ),
+            )
+        }
+
         companion object {
             const val PREFS_NAME = "dish_host_network_prefs"
             const val MAC_PREFIX = "mac:"

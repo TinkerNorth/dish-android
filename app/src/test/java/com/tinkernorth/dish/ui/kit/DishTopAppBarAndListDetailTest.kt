@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
+import com.tinkernorth.dish.ui.theme.DishSpace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -110,14 +111,14 @@ class DishTopAppBarAndListDetailTest {
         assertTrue(DISH_LIST_PANE_MIN_WIDTH >= DishLayout.cardMinWidth)
         assertEquals(360.dp, DISH_LIST_PANE_MIN_WIDTH)
         assertEquals(DishPaneExpansionAnchor.OffsetFromStart(360.dp), DISH_PANE_EXPANSION_ANCHORS[0])
-        assertEquals(DishPaneExpansionAnchor.OffsetFromStart(380.dp), DISH_PANE_EXPANSION_ANCHORS[INITIAL_PANE_ANCHOR_INDEX])
+        assertEquals(DishPaneExpansionAnchor.OffsetFromStart(380.dp), DISH_PANE_EXPANSION_ANCHORS[1])
         assertEquals(DishPaneExpansionAnchor.Proportion(0.50f), DISH_PANE_EXPANSION_ANCHORS[2])
 
         val postRailViewport = 760.dp
         val fullViewport = 840.dp
         for (anchor in DISH_PANE_EXPANSION_ANCHORS) {
-            val postRailInner = dishListCardInnerWidth(dishListPaneWidthForAnchor(anchor, postRailViewport))
-            val fullInner = dishListCardInnerWidth(dishListPaneWidthForAnchor(anchor, fullViewport))
+            val postRailInner = (dishListPaneWidthForAnchor(anchor, postRailViewport) - DishSpace.pageInset * 2).coerceAtLeast(0.dp)
+            val fullInner = (dishListPaneWidthForAnchor(anchor, fullViewport) - DishSpace.pageInset * 2).coerceAtLeast(0.dp)
             assertTrue("Expected >= 328dp at 760dp post-rail, got $postRailInner", postRailInner >= DishLayout.cardMinWidth)
             assertTrue("Expected >= 328dp at 840dp viewport, got $fullInner", fullInner >= DishLayout.cardMinWidth)
         }

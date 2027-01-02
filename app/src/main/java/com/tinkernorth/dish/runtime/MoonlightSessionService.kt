@@ -48,6 +48,8 @@ class MoonlightSessionService : Service() {
 
     @Inject lateinit var hub: ConnectionCoordinator
 
+    @Inject lateinit var rumbleLifecycle: RumbleLifecycleController
+
     @Inject @MainDispatcher
     lateinit var main: CoroutineDispatcher
 
@@ -69,11 +71,17 @@ class MoonlightSessionService : Service() {
     // Android took the service's notification down when it was told to stop. One this posted since then
     // is nobody's, and nothing else would take it down.
     override fun onDestroy() {
+        rumbleLifecycle.onMoonlightServiceStopped()
         observerJob?.cancel()
         observerJob = null
         notificationManager().cancel(MOONLIGHT_NOTIFICATION_ID)
         releaseLocks()
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        rumbleLifecycle.onMoonlightServiceStopped()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

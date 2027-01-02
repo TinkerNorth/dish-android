@@ -261,6 +261,14 @@ class MoonlightRtspTest {
         )
     }
 
+    private fun parseResponse(raw: String): Response? {
+        val normalized = raw.replace("\r\n", "\n")
+        val headerEnd = normalized.indexOf("\n\n")
+        val headerBlock = if (headerEnd >= 0) normalized.substring(0, headerEnd) else normalized
+        val payload = if (headerEnd >= 0) normalized.substring(headerEnd + 2) else ""
+        return parseResponseHead(headerBlock.split('\n').filter { it.isNotEmpty() }, payload)
+    }
+
     @Test
     fun `PLAY names the session`() {
         val encoded = play("rtsp://host:48010", cseq = 6).encode()

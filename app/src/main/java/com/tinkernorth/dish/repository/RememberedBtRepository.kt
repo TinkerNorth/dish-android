@@ -3,8 +3,6 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
-import android.util.Log
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.interfaces.KeyedRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,9 +24,22 @@ class RememberedBtRepository
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
 
+        private val storage =
+            SafeJsonPref(
+                prefsProvider = { prefs },
+                key = KEY_BT,
+                json = json,
+                serializer = ListSerializer(RememberedBt.serializer()),
+                empty = emptyList(),
+                logTag = TAG,
+                decodeFailureMessage =
+                    "Failed to decode remembered-Bluetooth list; treating as empty. " +
+                        "User-facing impact: every paired controller is forgotten.",
+            )
+
         private val writeLock = Any()
 
-        private val _entries = MutableStateFlow(readAllFromPrefs())
+        private val _entries = MutableStateFlow(storage.read())
 
         // Observable mirror so derived state reacts to remember/forget instead of re-reading prefs on a tick.
         val entries: StateFlow<List<RememberedBt>> = _entries.asStateFlow()
@@ -39,21 +50,6 @@ class RememberedBtRepository
 
         override fun all(): List<RememberedBt> = _entries.value
 
-        private fun readAllFromPrefs(): List<RememberedBt> {
-            val raw = prefs.getString(KEY_BT, null) ?: return emptyList()
-            return runCatching {
-                json.decodeFromString(ListSerializer(RememberedBt.serializer()), raw)
-            }.getOrElse { err ->
-                Log.w(
-                    TAG,
-                    "Failed to decode remembered-Bluetooth list; treating as empty. " +
-                        "User-facing impact: every paired controller is forgotten. " +
-                        "Cause: ${err.javaClass.simpleName}",
-                )
-                emptyList()
-            }
-        }
-
         override fun put(
             key: String,
             value: RememberedBt,
@@ -63,29 +59,22 @@ class RememberedBtRepository
                 list.removeAll { it.id == key }
                 list += value
                 val updated = list.toList()
-                persist(updated)
-                _entries.value = updated
+                if (storage.write(updated)) _entries.value = updated
             }
         }
 
         override fun remove(key: String) {
             synchronized(writeLock) {
                 val list = _entries.value.filterNot { it.id == key }
-                persist(list)
-                _entries.value = list
+                if (storage.write(list)) _entries.value = list
             }
         }
 
         override fun clear() {
             synchronized(writeLock) {
-                prefs.edit { remove(KEY_BT) }
+                storage.clear()
                 _entries.value = emptyList()
             }
-        }
-
-        private fun persist(list: List<RememberedBt>) {
-            val raw = json.encodeToString(ListSerializer(RememberedBt.serializer()), list)
-            prefs.edit { putString(KEY_BT, raw) }
         }
 
         private companion object {

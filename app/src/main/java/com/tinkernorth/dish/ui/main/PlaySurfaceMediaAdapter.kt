@@ -14,7 +14,6 @@ import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.PcScreen
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
-import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.ViewerPhase
@@ -306,19 +305,6 @@ internal class PlaySurfaceMediaAdapter(
         host.setPictureTargetMode(video.width, video.height, video.fps, video.isHdr10)
         host.applySurfaceFrameRate(attachedSurface, video.fps)
         applyWindowColorMode(video.isHdr10)
-    }
-
-    fun closeMoonlightAppIfNeeded(app: ScreenApp): Boolean {
-        if (app.id.isNotEmpty()) Unit
-        if (!backend.isMoonlight) return false
-        backend.quitMoonlightApp(connectionId)
-        return true
-    }
-
-    fun setMoonlightSoundIfNeeded(enabled: Boolean): Boolean {
-        if (!backend.isMoonlight) return false
-        backend.setMoonlightSound(connectionId, enabled)
-        return true
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {

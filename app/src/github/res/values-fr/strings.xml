@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Donation copy specific to the directly-distributed (github) flavor: the
-    external payment rails and the three lines whose wording differs from the
-    Play flavor (donate_bar_ask, donate_lead, settings_support_body). Shared
+    external payment rails and the two lines whose wording differs from the
+    Play flavor (donate_lead, settings_support_body). Shared
     donation copy lives in src/main and src/donate.
 -->
 <resources>

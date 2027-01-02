@@ -8,29 +8,6 @@ import org.junit.Test
 
 class ModelsTest {
     @Test
-    fun `ControllerEntry has correct defaults`() {
-        val entry = ControllerEntry(id = 1, name = "Test", controllerIndex = 0)
-        assertEquals(0, entry.controllerIndex)
-        assertFalse(entry.isDisconnected)
-        assertEquals(0, entry.disconnectTimeLeft)
-    }
-
-    @Test
-    fun `ControllerEntry equality`() {
-        val a = ControllerEntry(id = 1, name = "Test", controllerIndex = 0)
-        val b = ControllerEntry(id = 1, name = "Test", controllerIndex = 0)
-        assertEquals(a, b)
-    }
-
-    @Test
-    fun `ControllerEntry copy with disconnected state`() {
-        val entry = ControllerEntry(id = 1, name = "Test", controllerIndex = 0)
-        val disconnected = entry.copy(isDisconnected = true, disconnectTimeLeft = 30)
-        assertEquals(true, disconnected.isDisconnected)
-        assertEquals(30, disconnected.disconnectTimeLeft)
-    }
-
-    @Test
     fun `DiscoveredServer data class equality`() {
         val a = DiscoveredServer("PC", "10.0.0.1", 9876, 9878, 9877)
         val b = DiscoveredServer("PC", "10.0.0.1", 9876, 9878, 9877)

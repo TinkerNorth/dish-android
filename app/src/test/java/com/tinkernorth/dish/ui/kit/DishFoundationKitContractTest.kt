@@ -33,10 +33,9 @@ class DishFoundationKitContractTest {
             assertEquals(list, listOf("a", "b").toDishList())
             assertTrue(emptyDishList<String>().isEmpty())
 
-            val map = dishMapOf("k" to 42)
+            val map = mapOf("k" to 42).toDishMap()
             assertEquals(42, map["k"])
-            assertEquals(map, mapOf("k" to 42).toDishMap())
-            assertTrue(emptyDishMap<String, Int>().isEmpty())
+            assertTrue(emptyMap<String, Int>().toDishMap().isEmpty())
 
             val opts = dishSegmentOptionsOf(DishSegmentOption(1, "One"), DishSegmentOption(2, "Two"))
             assertEquals(2, opts.size)

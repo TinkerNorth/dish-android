@@ -54,6 +54,8 @@ class ConnectionsComposerMoonlightTest {
         mockk<ConnectionStore> {
             every { rememberedSatellitesFlow } returns MutableStateFlow(emptyList())
             every { rememberedBtFlow } returns MutableStateFlow(emptyList())
+            every { satelliteSharedKeyIdsFlow } returns MutableStateFlow(emptySet())
+            every { refusedSatelliteIdsFlow } returns MutableStateFlow(emptySet())
         }
 
     private val moonlight =
