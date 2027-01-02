@@ -890,7 +890,7 @@ jobs:
       # to the previous release; the flip below is what makes publication
       # atomic for every client polling latest.json.
       - name: Upload to GitHub Releases (as draft)
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
