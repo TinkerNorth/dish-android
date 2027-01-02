@@ -224,6 +224,8 @@ class ConnectionStore
             satelliteKeys.clearRefused(id)
         }
 
+        fun refusedSatelliteIds(): Set<String> = satelliteKeys.refusedIdsSnapshot()
+
         // What the PC granted this device goes with the pairing it granted it under.
         fun forgetSatelliteSharedKey(id: String) {
             satelliteKeys.remove(id)

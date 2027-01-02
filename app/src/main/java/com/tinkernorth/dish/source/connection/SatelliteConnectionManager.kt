@@ -61,7 +61,7 @@ class SatelliteConnectionManager
             )
         val events: SharedFlow<ConnectionEvent> = _events.asSharedFlow()
 
-        private val gate = SatelliteTransitionGate(initialStaleIds = store.refusedSatelliteIdsFlow.value)
+        private val gate = SatelliteTransitionGate(initialStaleIds = store.refusedSatelliteIds())
         val staleSatelliteIds: StateFlow<Set<String>> get() = gate.staleSatelliteIds
         val closedByThePerson: StateFlow<Set<String>> get() = gate.closedByThePerson
         val linkDiagnostics: StateFlow<Map<String, SatelliteLinkDiagnostics>> get() = gate.diagnostics

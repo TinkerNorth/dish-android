@@ -87,6 +87,8 @@ class SatelliteSharedKeyRepository
 
         fun isRefused(id: String): Boolean = id in _refusedIds.value
 
+        fun refusedIdsSnapshot(): Set<String> = _refusedIds.value
+
         private fun readKeyedIds(): Set<String> =
             prefs.all.keys
                 .filter { it.startsWith(KEY_PREFIX) }

@@ -95,8 +95,11 @@ class DiscoveryNoChurnDiffTest : SatelliteConnectionManagerFixture() {
         runMgrTest { mgr, _ ->
             val s = DiscoveredServer(name = "Desk", ip = "10.0.0.20", machineId = "mid-desk")
             val id = satelliteConnectionIdFor(s)
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any()) } returns unreachable()
-            mgr.connect(s, ConnectIntent.AUTO_RECONNECT)
+            every { store.satelliteSharedKey(id) } returns "aa".repeat(32)
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns unreachable()
+            mgr.connect(s, ConnectIntent.USER_INITIATED)
             scope.testScheduler.runCurrent()
             val conn = mgr.get(id)!!
 

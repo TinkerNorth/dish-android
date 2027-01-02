@@ -484,7 +484,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `explicit PC refusal persists in ConnectionStore across manager restart`() =
         runTest(scope.testScheduler) {
-            every { store.refusedSatelliteIdsFlow } returns kotlinx.coroutines.flow.MutableStateFlow(setOf(serverId))
+            every { store.refusedSatelliteIds() } returns setOf(serverId)
             val restarted = manager()
             assertTrue(serverId in restarted.staleSatelliteIds.value)
         }
