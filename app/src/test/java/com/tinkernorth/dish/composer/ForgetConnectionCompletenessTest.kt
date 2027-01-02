@@ -49,6 +49,7 @@ import com.tinkernorth.dish.source.store.SlotBindingStore
 import com.tinkernorth.dish.source.store.StreamQuickSettingsStore
 import com.tinkernorth.dish.source.store.parseStorageKey
 import io.mockk.every
+import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -141,11 +142,12 @@ class ForgetConnectionCompletenessTest {
         val bindingStore = SlotBindingStore()
         val typeStore = ControllerTypeStore()
         val satellite =
-            mockk<SatelliteConnectionManager>(relaxed = true) {
+            mockk<SatelliteConnectionManager> {
                 every { connections } returns MutableStateFlow(emptyMap())
                 every { discoveredServers } returns MutableStateFlow(emptyList())
                 every { staleSatelliteIds } returns MutableStateFlow(emptySet())
                 every { closedByThePerson } returns MutableStateFlow(emptySet())
+                justRun { forget(any()) }
             }
         val bt =
             mockk<BluetoothGamepadRegistry>(relaxed = true) {
@@ -154,10 +156,11 @@ class ForgetConnectionCompletenessTest {
                 every { closedByThePerson } returns MutableStateFlow(emptySet())
             }
         val moonlight =
-            mockk<MoonlightConnectionManager>(relaxed = true) {
+            mockk<MoonlightConnectionManager> {
                 every { connections } returns MutableStateFlow(emptyMap())
                 every { discovered } returns MutableStateFlow(emptyList())
                 every { remembered } returns MutableStateFlow(emptyList())
+                justRun { forget(any()) }
             }
         private val registry =
             mockk<PhysicalGamepadRegistry>(relaxed = true) {

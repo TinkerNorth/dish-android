@@ -163,15 +163,15 @@ class RumbleLifecycleControllerTest {
         val satConns = MutableStateFlow<Map<String, SatelliteConnection>>(emptyMap())
         val mlConns = MutableStateFlow<Map<String, MoonlightConnection>>(emptyMap())
         val hub =
-            mockk<ConnectionCoordinator>(relaxed = true) {
+            mockk<ConnectionCoordinator> {
                 every { this@mockk.bindings } returns this@Fixture.bindings
             }
         val satellite =
-            mockk<SatelliteConnectionManager>(relaxed = true) {
+            mockk<SatelliteConnectionManager> {
                 every { connections } returns satConns
             }
         val moonlight =
-            mockk<MoonlightConnectionManager>(relaxed = true) {
+            mockk<MoonlightConnectionManager> {
                 every { connections } returns mlConns
             }
         val rumble = mockk<RumbleRouter>(relaxed = true)
