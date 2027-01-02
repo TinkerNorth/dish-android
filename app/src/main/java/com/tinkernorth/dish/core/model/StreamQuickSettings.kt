@@ -126,9 +126,6 @@ const val STREAM_REFRESH_AUTO_HZ = 0
 const val STREAM_REFRESH_MIN_HZ = 24
 const val STREAM_REFRESH_MAX_HZ = 480
 
-val STANDARD_STREAM_REFRESH_PRESETS_HZ: List<Int> =
-    listOf(STREAM_REFRESH_AUTO_HZ, 30, 60, 90, 120, 144, 165, 240)
-
 data class StreamQuickSettings(
     val resolution: StreamResolutionPreset = StreamResolutionPreset.AUTO,
     // 0 = Auto (probe native max display refresh up to 240 Hz+); otherwise explicit Hz.
@@ -412,30 +409,6 @@ private fun <T> pickKnob(
         autoSentinel != null && globalVal == autoSentinel -> globalVal to StreamSettingTier.AUTO_DISPLAY
         else -> globalVal to StreamSettingTier.GLOBAL
     }
-
-/** Classifies which D-103/D-110 live reconfiguration path applies between [before] and [after]. */
-fun classifyLiveReconfigurePath(
-    before: StreamQuickSettings,
-    after: StreamQuickSettings,
-    isMoonlight: Boolean,
-    liveAudioSwitchSupported: Boolean = false,
-): LiveReconfigurePath {
-    val a = before.normalized()
-    val b = after.normalized()
-    if (a == b) return LiveReconfigurePath.NONE
-    val pacingOnly = a.copy(pacing = b.pacing, soundStrategy = b.soundStrategy) == b
-    val fastPath1 = a.copy(bitrateMbps = b.bitrateMbps, pacing = b.pacing, soundStrategy = b.soundStrategy) == b
-    val audioRequiresReconnect = a.audioChannels != b.audioChannels && !liveAudioSwitchSupported
-    val fastPath3KnobsChanged = a.codec != b.codec || a.chroma != b.chroma || audioRequiresReconnect
-    return when {
-        isMoonlight && a.copy(soundStrategy = b.soundStrategy) == b -> LiveReconfigurePath.NONE
-        isMoonlight && pacingOnly -> LiveReconfigurePath.FAST_PATH_1_ATOMIC
-        isMoonlight -> LiveReconfigurePath.FAST_PATH_3_RECONNECT
-        fastPath3KnobsChanged -> LiveReconfigurePath.FAST_PATH_3_RECONNECT
-        fastPath1 -> LiveReconfigurePath.FAST_PATH_1_ATOMIC
-        else -> LiveReconfigurePath.FAST_PATH_2_IN_PLACE
-    }
-}
 
 /** Converts a concrete [StreamQuickSettings] diff against [parent] into a sparse [StreamSettingsOverride]. */
 fun sparseOverrideFrom(

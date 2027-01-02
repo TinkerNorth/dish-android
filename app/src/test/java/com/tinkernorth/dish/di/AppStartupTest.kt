@@ -305,10 +305,20 @@ class AppStartupTest {
         verify(exactly = 1) { usb.install() }
 
         val slotObs = mockk<PhysicalSlotBindingObserver>(relaxed = true)
+        val rumbleLifecycle = mockk<com.tinkernorth.dish.runtime.RumbleLifecycleController>(relaxed = true)
         val wakeState = mockk<WakeStateController>(relaxed = true)
-        InputLifecycleObserversInitializer(slotObs, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), wakeState, tv)
-            .install(ctx)
+        InputLifecycleObserversInitializer(
+            slotObs,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            rumbleLifecycle,
+            wakeState,
+            tv,
+        ).install(ctx)
         verify(exactly = 1) { streaming.addObserver(slotObs) }
+        verify(exactly = 1) { rumbleLifecycle.start() }
+        verify(exactly = 1) { streaming.addObserver(rumbleLifecycle) }
         verify(exactly = 1) { streaming.addObserver(wakeState) }
 
         val micEngine = mockk<MicEngine>(relaxed = true)
@@ -322,7 +332,7 @@ class AppStartupTest {
         val streamingCore = StreamingCoreInitializer(mockk(), mockk(), mockk(), mockk())
         val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)
         val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)
-        val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), phone)
+        val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)
         val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk(), phone)
         val audio = AudioEnginesInitializer(mockk(), mockk(), mockk(), phone)
         val bridges = NativeBridgesInitializer(mockk(), mockk(), mockk(), mockk(), mockk())

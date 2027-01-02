@@ -102,33 +102,6 @@ class ControllerMultiWriter(
     }
 }
 
-/** Convenience allocating form for tests and the arrival/teardown paths. */
-fun controllerMulti(
-    controllerNumber: Int,
-    activeMask: Int,
-    buttons: Int,
-    leftTrigger: Int,
-    rightTrigger: Int,
-    leftStickX: Int,
-    leftStickY: Int,
-    rightStickX: Int,
-    rightStickY: Int,
-): ByteArray {
-    val buf = ByteBuffer.allocate(CONTROLLER_MULTI_LEN)
-    ControllerMultiWriter(buf).encode(
-        controllerNumber,
-        activeMask,
-        buttons,
-        leftTrigger,
-        rightTrigger,
-        leftStickX,
-        leftStickY,
-        rightStickX,
-        rightStickY,
-    )
-    return buf.toByteArray()
-}
-
 /**
  * CONTROLLER_ARRIVAL: which pad turned up, what it should be emulated as,
  * and what it can do.
@@ -160,7 +133,7 @@ fun controllerArrival(
     buf.put(0) // reserved, and the struct's alignment padding
     // supportedButtons is little-endian in the arrival struct.
     buf.putInt(supportedButtons)
-    return buf.toByteArray()
+    return buf.array()
 }
 
 /**
@@ -190,23 +163,6 @@ internal fun writeControllerMotion(
     dst.flip()
 }
 
-/**
- * CONTROLLER_MOTION: one IMU sample. Wire units are the Moonlight
- * convention the host converts from: gyro in deg/s (Wolf deg2rad's them),
- * accel in m/s^2 (passed through to the virtual pad).
- */
-fun controllerMotion(
-    controllerNumber: Int,
-    motionType: Int,
-    x: Float,
-    y: Float,
-    z: Float,
-): ByteArray {
-    val buf = ByteBuffer.allocate(CONTROLLER_MOTION_LEN)
-    writeControllerMotion(buf, controllerNumber, motionType, x, y, z)
-    return buf.toByteArray()
-}
-
 /** CONTROLLER_BATTERY: state byte + percentage (0xFF = unknown). */
 fun controllerBattery(
     controllerNumber: Int,
@@ -222,7 +178,7 @@ fun controllerBattery(
     buf.put((batteryState and 0xFF).toByte())
     buf.put((percentage and 0xFF).toByte())
     buf.put(0) // reserved/alignment
-    return buf.toByteArray()
+    return buf.array()
 }
 
 /**
@@ -237,7 +193,7 @@ fun periodicPing(): ByteArray {
     buf.putShort((PERIODIC_PING_LEN - CONTROL_HEADER_LEN).toShort())
     buf.putInt(PERIODIC_PING_WORD)
     buf.putInt(0)
-    return buf.toByteArray()
+    return buf.array()
 }
 
 private const val PERIODIC_PING_WORD = 4
@@ -248,7 +204,7 @@ fun termination(): ByteArray {
     buf.putShort(CTRL_TERMINATION.toShort())
     buf.putShort((TERMINATION_LEN - CONTROL_HEADER_LEN).toShort())
     putIntBE(buf, TERMINATE_REASON_GRACEFUL)
-    return buf.toByteArray()
+    return buf.array()
 }
 
 internal const val CONTROL_HEADER_LEN = 4
@@ -269,13 +225,4 @@ internal fun putShortBE(
 ) {
     buf.put((value ushr 8).toByte())
     buf.put(value.toByte())
-}
-
-// Flip-then-copy for the allocating builders; ControllerMultiWriter.encode has
-// already flipped, so its remaining() is the message itself.
-internal fun ByteBuffer.toByteArray(): ByteArray {
-    if (position() != 0) flip()
-    val out = ByteArray(remaining())
-    get(out)
-    return out
 }

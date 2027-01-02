@@ -32,24 +32,6 @@ fun appAsset(
             ),
         )
 
-/** Apollo / Vibepollo one-time-passphrase pairing endpoint. */
-fun otpPairHttps(
-    address: String,
-    httpsPort: Int,
-    uniqueId: String,
-    otpPassphrase: String,
-    deviceName: String,
-): String =
-    "https://$address:$httpsPort/pair?" +
-        encodeMoonlightQuery(
-            mapOf(
-                "uniqueid" to uniqueId,
-                "phrase" to "otppair",
-                "otp" to otpPassphrase,
-                "devicename" to deviceName,
-            ),
-        )
-
 /** Computes the GameStream `surroundAudioInfo` bitfield (`(channelMask shl 16) or channelCount`). */
 fun surroundAudioInfoFor(channels: Int): Int =
     when (channels) {

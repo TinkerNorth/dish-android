@@ -29,11 +29,16 @@ import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 import javax.inject.Singleton
 
-// Maps the satellite session FSM to the UI LinkState. Pulled out of the composer so it is unit-testable
-// without standing up the whole graph, and so the dashboard and connections screen agree by construction.
+internal enum class SatelliteSection { PAIRED, FOUND }
+
+// Maps the satellite session FSM and pairing facts to the UI LinkState. Separates an explicit PC
+// refusal (NOT_PAIRED / BAD_PROOF / UNPAIRED -> LinkState.Stale) from simply holding no shared key
+// (e.g. a backup restore or unpaired host -> LinkState.Found when answering, LinkState.Saved when
+// offline, never Stale).
 internal fun satelliteLinkState(
     state: SatelliteSessionState?,
-    isStale: Boolean,
+    hasSharedKey: Boolean,
+    refusedByHost: Boolean,
     isDiscovered: Boolean,
 ): LinkState =
     when (state) {
@@ -42,19 +47,40 @@ internal fun satelliteLinkState(
         SatelliteSessionState.Faltering -> LinkState.Unstable
         SatelliteSessionState.Idle, null ->
             when {
-                isStale -> LinkState.Stale
-                isDiscovered -> LinkState.Ready
+                hasSharedKey && isDiscovered -> LinkState.Ready
+                hasSharedKey -> LinkState.Saved
+                refusedByHost -> LinkState.Stale
+                isDiscovered -> LinkState.Found
                 else -> LinkState.Saved
             }
     }
 
+internal fun satelliteHoldsPairing(
+    state: SatelliteSessionState?,
+    hasSharedKey: Boolean,
+    refusedByHost: Boolean,
+): Boolean = satelliteSectionFor(state, hasSharedKey, refusedByHost) == SatelliteSection.PAIRED
+
+internal fun satelliteSectionFor(
+    state: SatelliteSessionState?,
+    hasSharedKey: Boolean,
+    refusedByHost: Boolean,
+): SatelliteSection =
+    when {
+        state == SatelliteSessionState.Live || state == SatelliteSessionState.Faltering -> SatelliteSection.PAIRED
+        hasSharedKey || refusedByHost -> SatelliteSection.PAIRED
+        else -> SatelliteSection.FOUND
+    }
+
 // The satellite side folded into one value: live connections, what discovery currently sees,
-// what the store remembers, which remembered ids have gone stale, and which the person closed.
+// what the store remembers, which ids hold a key, which were refused by their host, and which the
+// person closed.
 private data class SatelliteWorld(
     val connections: Map<String, SatelliteConnection>,
     val discoveredIds: Set<String>,
     val remembered: List<RememberedSatellite>,
-    val staleIds: Set<String>,
+    val keyedIds: Set<String>,
+    val refusedIds: Set<String>,
     val closedIds: Set<String>,
 )
 
@@ -114,6 +140,15 @@ class ConnectionsComposer
             ) { _, discovered, remembered -> MoonlightWorld(connMap, discovered, remembered) }
         }
 
+        private val satellitePairingFacts: Flow<Pair<Set<String>, Set<String>>> =
+            combine(
+                store.satelliteSharedKeyIdsFlow,
+                satellite.staleSatelliteIds,
+                store.refusedSatelliteIdsFlow,
+            ) { keyed, runtimeRefused, persistedRefused ->
+                keyed to (runtimeRefused + persistedRefused)
+            }
+
         // The persisted "known" universe rides each world's combine so a remember/forget re-derives
         // the list instead of an out-of-band store read that could leave a ghost or a missing row.
         private val satelliteWorld: Flow<SatelliteWorld> =
@@ -121,10 +156,10 @@ class ConnectionsComposer
                 flatSatConnections,
                 satellite.discoveredServers,
                 store.rememberedSatellitesFlow,
-                satellite.staleSatelliteIds,
+                satellitePairingFacts,
                 satellite.closedByThePerson,
-            ) { connections, discovered, remembered, stale, closed ->
-                SatelliteWorld(connections, discoveredIdSet(discovered), remembered, stale, closed)
+            ) { connections, discovered, remembered, (keyed, refused), closed ->
+                SatelliteWorld(connections, discoveredIdSet(discovered), remembered, keyed, refused, closed)
             }
 
         private val bluetoothWorld: Flow<BluetoothWorld> =
@@ -154,14 +189,17 @@ class ConnectionsComposer
             val satIds = (rememberedById.keys + satellites.connections.keys).toSet()
             for (id in satIds) {
                 val conn = satellites.connections[id]
-                // Never promote an unpaired in-flight discovery/pairing session into Paired
-                // (SatelliteRow.Known) before a sharedKey is saved or the session goes Live.
-                val isPairedOrLive =
+                val hasSharedKey = id in satellites.keyedIds || !store.satelliteSharedKey(id).isNullOrEmpty()
+                val refusedByHost = id in satellites.refusedIds
+                // Never promote an unpaired in-flight discovery/pairing session into Connections
+                // before it is remembered, holds a shared key, was refused, or goes Live.
+                val isSurfaced =
                     id in rememberedById ||
-                        store.satelliteSharedKey(id) != null ||
+                        hasSharedKey ||
+                        refusedByHost ||
                         conn?.state?.value == SatelliteSessionState.Live ||
                         conn?.state?.value == SatelliteSessionState.Faltering
-                if (!isPairedOrLive) continue
+                if (!isSurfaced) continue
                 buildSatelliteSummary(
                     id = id,
                     conn = conn,
@@ -169,7 +207,8 @@ class ConnectionsComposer
                     boundSlotIds = boundSlotsByConnId[id].orEmpty(),
                     types = slots.types,
                     discoveredIds = satellites.discoveredIds,
-                    isStale = id in satellites.staleIds,
+                    hasSharedKey = hasSharedKey,
+                    refusedByHost = refusedByHost,
                     isClosedByThePerson = id in satellites.closedIds,
                 )?.let(result::add)
             }
@@ -212,11 +251,25 @@ class ConnectionsComposer
             boundSlotIds: List<String>,
             types: Map<Pair<String, String>, Int>,
             discoveredIds: Set<String>,
-            isStale: Boolean,
+            hasSharedKey: Boolean,
+            refusedByHost: Boolean,
             isClosedByThePerson: Boolean,
         ): ConnectionSummary? {
             val server = conn?.server?.value ?: remembered?.toDiscovered() ?: return null
-            val live = satelliteLinkState(conn?.state?.value, isStale = isStale, isDiscovered = id in discoveredIds)
+            val sessionState = conn?.state?.value
+            val live =
+                satelliteLinkState(
+                    state = sessionState,
+                    hasSharedKey = hasSharedKey,
+                    refusedByHost = refusedByHost,
+                    isDiscovered = id in discoveredIds,
+                )
+            val holdsPairing =
+                satelliteHoldsPairing(
+                    state = sessionState,
+                    hasSharedKey = hasSharedKey,
+                    refusedByHost = refusedByHost,
+                )
             val slots = conn?.slots?.value.orEmpty()
             return ConnectionSummary(
                 id = id,
@@ -228,6 +281,7 @@ class ConnectionsComposer
                 satelliteControllerTypes = buildSlotTypes(id, boundSlotIds, types),
                 closedByThePerson = isClosedByThePerson,
                 unregisteredSlotIds = boundSlotIds.filterTo(mutableSetOf()) { slots[it]?.registered != true },
+                holdsPairing = holdsPairing,
             )
         }
 

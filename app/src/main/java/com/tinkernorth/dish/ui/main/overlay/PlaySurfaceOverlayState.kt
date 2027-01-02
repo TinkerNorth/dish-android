@@ -14,24 +14,18 @@ import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.InputControlMode
 import com.tinkernorth.dish.core.model.PanelFacts
-import com.tinkernorth.dish.core.model.PlayControlMode
 import com.tinkernorth.dish.core.model.PlayControlPreferences
 import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
-import com.tinkernorth.dish.core.model.StreamAudioChannelsPreference
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
-import com.tinkernorth.dish.core.model.StreamSoundStrategyPreference
 import com.tinkernorth.dish.core.model.VideoStreamOverride
 import com.tinkernorth.dish.core.model.mergeStreamDomainOverrides
 import com.tinkernorth.dish.core.model.toVideoConfig
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.source.screen.formatPanelAutoSummary
 import com.tinkernorth.dish.ui.kit.DishList
-import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
-import com.tinkernorth.dish.ui.main.AudioLocalMuteChoice
-import com.tinkernorth.dish.ui.main.AudioStreamRouteChoice
 import com.tinkernorth.dish.ui.main.PlayAudioRouteCallbacks
 import com.tinkernorth.dish.ui.main.PlayAudioScopeCallbacks
 import com.tinkernorth.dish.ui.main.PlayAudioSettingCallbacks
@@ -40,8 +34,6 @@ import com.tinkernorth.dish.ui.main.PlayControlsChromeCallbacks
 import com.tinkernorth.dish.ui.main.PlayControlsChromeState
 import com.tinkernorth.dish.ui.main.PlayStickyModifiersUi
 import com.tinkernorth.dish.ui.main.PlaySurfaceViewModel
-import com.tinkernorth.dish.ui.screens.PlayDestinationSheetUi
-import com.tinkernorth.dish.ui.screens.StreamRosterUi
 import com.tinkernorth.dish.ui.screens.StreamSettingsEditorUi
 
 /**
@@ -82,34 +74,6 @@ internal data class PlaySessionMeta(
     val isMoonlight: Boolean = false,
     val pcName: String = "",
 )
-
-@Immutable
-internal data class AudioStreamControlsUi(
-    val isMoonlight: Boolean = false,
-    val hostSupportsSound: Boolean = true,
-    val routeChoice: AudioStreamRouteChoice = AudioStreamRouteChoice.THIS_DEVICE_ONLY,
-    val localMuteChoice: AudioLocalMuteChoice = AudioLocalMuteChoice.ACTIVE,
-    val audioChannels: StreamAudioChannelsPreference = StreamAudioChannelsPreference.AUTO,
-    val soundStrategy: StreamSoundStrategyPreference = StreamSoundStrategyPreference.AUTO,
-    val hasStagedReconnectChanges: Boolean = false,
-    val statusTone: DishTone = DishTone.MUTED,
-)
-
-@Immutable
-internal data class PlaySurfaceOverlayHostState(
-    val isTelevision: Boolean = false,
-    val activePanel: PlaySurfaceOverlayPanel = PlaySurfaceOverlayPanel.None,
-    val controlsChromeVisible: Boolean = false,
-    val controlsChrome: PlayControlsChromeState = PlayControlsChromeState(),
-    val videoEditorUi: StreamSettingsEditorUi? = null,
-    val destinationUi: PlayDestinationSheetUi? = null,
-    val rosterUi: StreamRosterUi? = null,
-    val prefs: PlayControlPreferences = PlayControlPreferences(),
-    val activeMode: PlayControlMode = PlayControlMode.NONE,
-) {
-    val hasHostContent: Boolean
-        get() = activePanel != PlaySurfaceOverlayPanel.None || (!isTelevision && controlsChromeVisible)
-}
 
 @Immutable
 internal data class CastTargetsPollState(

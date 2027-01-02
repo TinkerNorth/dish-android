@@ -21,7 +21,6 @@ const val CTRL_PERIODIC_PING = 0x0200
 const val CTRL_INPUT_DATA = 0x0206
 const val CTRL_REQUEST_RFI = 0x0301
 const val CTRL_REQUEST_IDR = 0x0302
-const val CTRL_FRAME_FEC_STATUS = 0x5502
 
 // Host -> client events carried inside the control stream.
 const val EVENT_RUMBLE_DATA = 0x010B

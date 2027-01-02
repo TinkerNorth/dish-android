@@ -13,7 +13,6 @@ import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostDisplayStrategy
-import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.HostSoundStrategy
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.PanelFacts
@@ -984,7 +983,7 @@ class ScreenControllerTest {
         }
 
     @Test
-    fun `HDR10 panel and Main10 decoder allow HDR10 decode and expose a 14-field telemetry snapshot`() =
+    fun `HDR10 panel and Main10 decoder allow HDR10 decode`() =
         run {
             every { device.panel() } returns PanelFacts(2560, 1440, 120, hdr10 = true, maxLuminanceNits = 1000)
             decoders = listOf(DecoderFacts("c2.qti.hevc", VideoCodec.HEVC, true, 3840, 2160, 120, hdr10 = true))
@@ -1020,25 +1019,7 @@ class ScreenControllerTest {
                     lossPerMillion = 0,
                 )
             viewer.status = ViewerStatus(phase = ViewerPhase.STREAMING, hdr10Active = true, numbers = liveNumbers)
-            val pipeline =
-                HostScreenPipeline(
-                    displayStrategyActive = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
-                    soundStrategyActive = HostSoundStrategy.VIRTUAL_SINK,
-                )
-            val snapshot = controller.telemetrySnapshot(PC, pipeline)
-            assertEquals(620L, snapshot?.captureUs)
-            assertEquals(1_150L, snapshot?.encodeUs)
-            assertEquals(180L, snapshot?.hostQueueUs)
-            assertEquals(480L, snapshot?.networkRttUs)
-            assertEquals(1_820L, snapshot?.clientDecodeUs)
-            assertEquals(2_400L, snapshot?.clientPipelineUs)
-            assertEquals(120, snapshot?.fps)
-            assertEquals(40_000_000L, snapshot?.bitrateBps)
-            assertEquals(0L, snapshot?.lossPerMillion)
-            assertEquals("hevc", snapshot?.codec)
-            assertEquals("hdr10", snapshot?.hdr)
-            assertEquals("virtual_driver_encode", snapshot?.displayMode)
-            assertEquals("virtual_driver_encode", snapshot?.strategyActive)
-            assertEquals("virtual_sink", snapshot?.soundStrategyActive)
+            assertEquals(liveNumbers, controller.viewerStatus(PC)?.numbers)
+            assertEquals(true, controller.viewerStatus(PC)?.hdr10Active)
         }
 }

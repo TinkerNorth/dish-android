@@ -38,8 +38,8 @@ data class TipJarState(
     val notice: TipJarNotice? = null,
 )
 
-// Nothing here talks to Play until the donate screen calls [open] or a cached supporter is
-// re-verified once per launch; the stream path never pays for it.
+// Nothing here talks to Play until the donate screen calls [open]; app start and the stream path
+// never pay for it.
 @Singleton
 class TipJarSource
     @Inject
@@ -49,7 +49,6 @@ class TipJarSource
         private val memory: SupporterPlanMemory,
     ) : AbstractStateSource<TipJarState>(TipJarState()) {
         private var opening: Job? = null
-        private var verifying: Job? = null
 
         init {
             gateway.purchaseEvents.onEach(::onPurchaseEvent).launchIn(scope)
@@ -89,21 +88,6 @@ class TipJarSource
                 }
         }
 
-        fun verifySupporter() {
-            if (verifying != null || opening != null) return
-            verifying =
-                scope.launch {
-                    val owned =
-                        runCatching { if (gateway.connect()) gateway.ownedPurchases() else null }
-                            .getOrElse { failure ->
-                                if (failure is CancellationException) throw failure
-                                Log.w(TAG, "supporter check failed: ${failure.message}", failure)
-                                null
-                            } ?: return@launch
-                    memory.supporterActive = owned.any { kindOf(it) == TierKind.MONTHLY && !it.pending }
-                }
-        }
-
         fun purchase(
             activity: Activity,
             tier: Tier,
@@ -125,7 +109,6 @@ class TipJarSource
             owned.filterNot(OwnedPurchase::pending).forEach { settle(it) }
             val supporter = owned.firstOrNull { kindOf(it) == TierKind.MONTHLY && !it.pending }
             settleExpectation(supporter, awaiting = owned.any { kindOf(it) == TierKind.MONTHLY && it.pending })
-            memory.supporterActive = supporter != null
             setState {
                 it.copy(supporter = supporter?.copy(acknowledged = true), supporterPlanId = supporter?.let { s -> memory.planFor(s.token) })
             }
@@ -162,7 +145,6 @@ class TipJarSource
                     if (kindOf(event.purchase) == TierKind.MONTHLY) {
                         memory.expected()?.let { memory.remember(event.purchase.token, it.basePlanId) }
                         memory.forgetExpected()
-                        memory.supporterActive = true
                         val purchase = event.purchase.copy(acknowledged = true)
                         setState {
                             it.copy(

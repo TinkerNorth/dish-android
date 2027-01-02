@@ -146,6 +146,14 @@ class BackupRulesTest {
         assertFalse(universalTvManifest.contains("tools:replace=\"android:allowBackup\""))
     }
 
+    @Test
+    fun `PRIVACY_md names every SharedPreferences file and persistent disk cache`() {
+        val privacyText = File(discoverRepoLayout().repoDir, "PRIVACY.md").readText()
+        val missingPrefs = (TRAVELS + STAYS).sorted().filterNot { "$it.xml" in privacyText }
+        assertEquals("SharedPreferences files missing from PRIVACY.md", emptyList<String>(), missingPrefs)
+        assertTrue("PRIVACY.md should document cache/app_art/", "cache/app_art/" in privacyText)
+    }
+
     private companion object {
         const val CONNECTION_STORE_FILE = "connection_store"
 

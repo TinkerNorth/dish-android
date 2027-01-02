@@ -211,21 +211,3 @@ internal fun filterByCapability(
         val cap = caps[slotId] ?: return@filterKeys false
         cap.inputOk(Feature.MOTION) && cap.userWants(Feature.MOTION)
     }
-
-// Identity axis remap: controller IMU body frame already matches wire convention.
-internal fun convertControllerSample(
-    gyroX: Float,
-    gyroY: Float,
-    gyroZ: Float,
-    accelX: Short,
-    accelY: Short,
-    accelZ: Short,
-): MotionRateLimiter.MotionSample =
-    MotionRateLimiter.MotionSample(
-        gyroX = gyroRadToWire(gyroX),
-        gyroY = gyroRadToWire(gyroY),
-        gyroZ = gyroRadToWire(gyroZ),
-        accelX = accelX,
-        accelY = accelY,
-        accelZ = accelZ,
-    )

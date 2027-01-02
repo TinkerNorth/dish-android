@@ -56,6 +56,10 @@ class SatelliteCapabilitiesRepository
             lastFetched.putIfAbsent(newId, prior)
         }
 
+        fun clearConnection(satelliteId: String) {
+            lastFetched.remove(satelliteId)
+        }
+
         suspend fun refresh(
             server: DiscoveredServer,
             satelliteId: String,

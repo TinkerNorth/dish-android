@@ -3,8 +3,6 @@
 
 package com.tinkernorth.dish.ui.kit
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -29,10 +27,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -200,29 +196,6 @@ private fun TvLaneAppTile(
         )
         if (tile.running) TvLaneRunningDot(modifier = Modifier.align(Alignment.TopEnd))
     }
-}
-
-@Composable
-internal fun androidx.compose.foundation.layout.BoxScope.DishPlayTileArtBackdrop(
-    art: DishArtBitmap,
-    scrimColor: Color,
-) {
-    Image(
-        bitmap = art.bitmap,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.matchParentSize(),
-    )
-    Box(
-        modifier =
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(scrimColor.copy(alpha = 0.25f), scrimColor),
-                    ),
-                ),
-    )
 }
 
 @Composable

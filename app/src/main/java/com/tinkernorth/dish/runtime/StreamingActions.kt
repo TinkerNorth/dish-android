@@ -24,6 +24,42 @@ internal val STREAMING_BUTTON_ACTIONS =
         StreamingService.ACTION_DISMISS_PAUSED_SOUND,
     )
 
+/** What one start command asks of the service; every unknown action is a re-assert. */
+internal enum class StreamingCommand {
+    STOP_ALL,
+    TOGGLE_MIC,
+    NOTE_DISMISSAL,
+    TOGGLE_SOUND_PLAY_PAUSE,
+    STOP_SOUND,
+    DISMISS_PAUSED_SOUND,
+    REASSERT,
+}
+
+internal fun streamingCommandFor(action: String?): StreamingCommand =
+    when (action) {
+        StreamingService.ACTION_STOP_ALL -> StreamingCommand.STOP_ALL
+        StreamingService.ACTION_TOGGLE_MIC -> StreamingCommand.TOGGLE_MIC
+        StreamingService.ACTION_NOTICE_DISMISSED -> StreamingCommand.NOTE_DISMISSAL
+        StreamingService.ACTION_TOGGLE_SOUND_PLAY_PAUSE -> StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE
+        StreamingService.ACTION_STOP_SOUND -> StreamingCommand.STOP_SOUND
+        StreamingService.ACTION_DISMISS_PAUSED_SOUND -> StreamingCommand.DISMISS_PAUSED_SOUND
+        else -> StreamingCommand.REASSERT
+    }
+
+internal enum class ServiceAnswer { PROMOTE, HAND_TO_THE_BUTTONS }
+
+internal fun serviceAnswerFor(command: StreamingCommand): ServiceAnswer =
+    when (command) {
+        StreamingCommand.REASSERT -> ServiceAnswer.PROMOTE
+        StreamingCommand.STOP_ALL,
+        StreamingCommand.TOGGLE_MIC,
+        StreamingCommand.NOTE_DISMISSAL,
+        StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE,
+        StreamingCommand.STOP_SOUND,
+        StreamingCommand.DISMISS_PAUSED_SOUND,
+        -> ServiceAnswer.HAND_TO_THE_BUTTONS
+    }
+
 // A button's intent: a foreground-priority broadcast to Dish's own package, which reaches only a
 // process that is up, never starts the service, and does not queue behind background broadcasts.
 internal fun streamingButtonIntent(

@@ -7,6 +7,7 @@ import com.tinkernorth.dish.composer.ServiceEvent
 import com.tinkernorth.dish.composer.ServicePhase
 import com.tinkernorth.dish.composer.postsIn
 import com.tinkernorth.dish.composer.servicePhaseAfter
+import com.tinkernorth.dish.hotpath.input.RumbleRouter
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -15,6 +16,7 @@ import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -83,6 +85,7 @@ class StreamingStopTest {
         val usbManager = mockk<UsbGamepadManager>(relaxed = true)
         val screenController = mockk<ScreenController>(relaxed = true)
         val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
+        val rumble = mockk<RumbleRouter>(relaxed = true)
 
         val stop =
             StreamingStop(
@@ -94,9 +97,18 @@ class StreamingStopTest {
                 usbGamepadManager = usbManager,
                 screenController = screenController,
                 soundAlone = soundAlone,
+                rumble = rumble,
             )
         stop.stopEverything()
 
+        verifyOrder {
+            soundAlone.clearOnStopAll()
+            screenController.stopAllImmediately()
+            moonlight.disconnectAll()
+            btRegistry.disconnectAll()
+            rumble.cancelAll()
+            usbManager.releaseAllDirect()
+        }
         verify(exactly = 1) { moonlight.disconnectAll() }
         verify(exactly = 1) { screenController.stopAllImmediately() }
         verify(exactly = 1) { soundAlone.clearOnStopAll() }

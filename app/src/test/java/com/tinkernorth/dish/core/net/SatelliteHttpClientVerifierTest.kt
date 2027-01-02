@@ -2,12 +2,13 @@
 
 package com.tinkernorth.dish.core.net
 
-import com.tinkernorth.dish.core.net.Unpinned
-import com.tinkernorth.dish.core.net.sha256FingerprintHex
+import com.tinkernorth.dish.core.model.NoOpCoreLogSink
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import io.mockk.every
 import io.mockk.mockk
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -86,9 +87,110 @@ class SatelliteHttpClientVerifierTest {
     fun `readBoundedBytes returns exact bytes up to maxBytes and null on overflow`() {
         val exact = ByteArray(16) { it.toByte() }
         val ok = readBoundedBytes(exact.inputStream(), maxBytes = 16)
-        org.junit.Assert.assertArrayEquals(exact, ok)
+        assertArrayEquals(exact, ok)
 
         val tooLarge = ByteArray(17) { it.toByte() }
         assertNull(readBoundedBytes(tooLarge.inputStream(), maxBytes = 16))
+    }
+
+    @Test
+    fun `truncated Content-Length text and binary Satellite responses are rejected as unreachable`() {
+        val truncatedTextConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 200
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 100L
+                every { inputStream } returns "{\"ok\":true".toByteArray(Charsets.UTF_8).inputStream()
+            }
+        val textClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { truncatedTextConn },
+            )
+        val textReply = textClient.getServerCapabilities(lanHost, 9877)
+        assertEquals(0, textReply.status)
+
+        val truncatedBinConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 200
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 64L
+                every { contentType } returns "image/png"
+                every { inputStream } returns ByteArray(16) { 1 }.inputStream()
+            }
+        val binClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { truncatedBinConn },
+            )
+        val binReply =
+            binClient.screenBytes(
+                ip = lanHost,
+                port = 9877,
+                route = ScreenRoute.AppArt("app1", ScreenRoute.ART_VARIANT_COVER),
+                deviceId = "dev-1",
+                hmacProof = "proof",
+                acceptLanguage = "en",
+            )
+        assertEquals(0, binReply.status)
+        assertEquals(0, binReply.bytes.size)
+    }
+
+    @Test
+    fun `304 Not Modified and 204 No Content with non-zero Content-Length are not rejected as truncated`() {
+        val notModifiedConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 304
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 4096L
+                every { getHeaderField("ETag") } returns "\"etag-v1\""
+                every { inputStream } returns ByteArray(0).inputStream()
+                every { errorStream } returns null
+            }
+        val textClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { notModifiedConn },
+            )
+        val notModifiedReply = textClient.getCatalog(lanHost, 9877, acceptLanguage = "en", etag = "\"etag-v1\"")
+        assertEquals(304, notModifiedReply.status)
+        assertEquals("\"etag-v1\"", notModifiedReply.etag)
+        assertEquals("", notModifiedReply.body)
+
+        val noContentConn =
+            mockk<HttpsURLConnection>(relaxed = true) {
+                every { responseCode } returns 204
+                every { contentEncoding } returns null
+                every { contentLengthLong } returns 128L
+                every { inputStream } returns ByteArray(0).inputStream()
+                every { errorStream } returns null
+            }
+        val noContentClient =
+            SatelliteHttpClient(
+                pins = pinRepo(),
+                log = NoOpCoreLogSink(),
+                watch = {},
+                dial = { noContentConn },
+            )
+        val noContentText = noContentClient.getServerCapabilities(lanHost, 9877)
+        assertEquals(204, noContentText.status)
+
+        val noContentBin =
+            noContentClient.screenBytes(
+                ip = lanHost,
+                port = 9877,
+                route = ScreenRoute.AppArt("app1", ScreenRoute.ART_VARIANT_COVER),
+                deviceId = "dev-1",
+                hmacProof = "proof",
+                acceptLanguage = "en",
+            )
+        assertEquals(204, noContentBin.status)
+        assertEquals(0, noContentBin.bytes.size)
     }
 }

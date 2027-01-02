@@ -84,18 +84,18 @@ class StreamSettingsCascadeAndWireTest {
 
     @Test
     fun `live reconfigure classifies Fast Path 1, 2, and 3 accurately for Satellite and Moonlight`() {
-        val base = StreamQuickSettings()
+        val base = VideoStreamConfig()
         assertEquals(
             LiveReconfigurePath.FAST_PATH_1_ATOMIC,
-            classifyLiveReconfigurePath(base, base.copy(bitrateMbps = 80), isMoonlight = false),
+            classifyVideoReconfigurePath(base, base.copy(bitrateMbps = 80), isMoonlight = false),
         )
         assertEquals(
             LiveReconfigurePath.FAST_PATH_1_ATOMIC,
-            classifyLiveReconfigurePath(base, base.copy(pacing = StreamFramePacing.SMOOTH), isMoonlight = true),
+            classifyVideoReconfigurePath(base, base.copy(pacing = StreamFramePacing.SMOOTH), isMoonlight = true),
         )
         assertEquals(
             LiveReconfigurePath.FAST_PATH_2_IN_PLACE,
-            classifyLiveReconfigurePath(
+            classifyVideoReconfigurePath(
                 base,
                 base.copy(resolution = StreamResolutionPreset.UHD_4K, hdr = StreamHdrPreference.ON),
                 isMoonlight = false,
@@ -103,11 +103,11 @@ class StreamSettingsCascadeAndWireTest {
         )
         assertEquals(
             LiveReconfigurePath.FAST_PATH_3_RECONNECT,
-            classifyLiveReconfigurePath(base, base.copy(codec = StreamCodecPreference.AV1), isMoonlight = false),
+            classifyVideoReconfigurePath(base, base.copy(codec = StreamCodecPreference.AV1), isMoonlight = false),
         )
         assertEquals(
             LiveReconfigurePath.FAST_PATH_3_RECONNECT,
-            classifyLiveReconfigurePath(base, base.copy(bitrateMbps = 100), isMoonlight = true),
+            classifyVideoReconfigurePath(base, base.copy(bitrateMbps = 100), isMoonlight = true),
         )
     }
 

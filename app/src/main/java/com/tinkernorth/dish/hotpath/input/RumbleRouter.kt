@@ -56,6 +56,40 @@ internal class DirectHapticExecutor : Executor {
     override fun execute(command: Runnable) = command.run()
 }
 
+internal interface DirectUsbRumbleSink {
+    fun sendUsbRumble(
+        deviceId: Int,
+        strong: Int,
+        weak: Int,
+        durationMs: Int,
+    )
+
+    fun sendUsbTriggerRumble(
+        deviceId: Int,
+        leftMagnitude: Int,
+        rightMagnitude: Int,
+        durationMs: Int,
+    )
+}
+
+private class NativeDirectUsbRumbleSink(
+    private val native: PhysicalInputNative,
+) : DirectUsbRumbleSink {
+    override fun sendUsbRumble(
+        deviceId: Int,
+        strong: Int,
+        weak: Int,
+        durationMs: Int,
+    ) = native.sendUsbRumble(deviceId, strong, weak, durationMs)
+
+    override fun sendUsbTriggerRumble(
+        deviceId: Int,
+        leftMagnitude: Int,
+        rightMagnitude: Int,
+        durationMs: Int,
+    ) = native.sendUsbTriggerRumble(deviceId, leftMagnitude, rightMagnitude, durationMs)
+}
+
 // Lock-free 64-bit packed haptic command: non-zero whenever pending.
 // Bit 63: dirty sentinel (always 1) | Bit 62: cancel | Bits 32..47: durationMs |
 // Bits 16..31: strong | Bits 0..15: weak.
@@ -84,15 +118,35 @@ private fun packHapticCommand(
 class RumbleRouter
     internal constructor(
         context: Context,
-        private val satellite: SatelliteConnectionManager,
-        private val native: PhysicalInputNative,
+        private val usbSink: DirectUsbRumbleSink,
         private val rumbleEnabled: RumbleEnabledStore,
         private val feedbackActivity: FeedbackActivityStore,
         private val sdkInt: Int,
         private val globalFeatures: GlobalFeatureSettingsStore? = null,
         private val hapticExecutor: Executor = DirectHapticExecutor(),
-        private val routes: FeedbackRouteCache = FeedbackRouteCache(satellite),
+        private val routes: FeedbackRouteCache,
     ) {
+        internal constructor(
+            context: Context,
+            satellite: SatelliteConnectionManager,
+            native: PhysicalInputNative,
+            rumbleEnabled: RumbleEnabledStore,
+            feedbackActivity: FeedbackActivityStore,
+            sdkInt: Int,
+            globalFeatures: GlobalFeatureSettingsStore? = null,
+            hapticExecutor: Executor = DirectHapticExecutor(),
+            routes: FeedbackRouteCache = FeedbackRouteCache(satellite),
+        ) : this(
+            context = context,
+            usbSink = NativeDirectUsbRumbleSink(native),
+            rumbleEnabled = rumbleEnabled,
+            feedbackActivity = feedbackActivity,
+            sdkInt = sdkInt,
+            globalFeatures = globalFeatures,
+            hapticExecutor = hapticExecutor,
+            routes = routes,
+        )
+
         @Inject
         constructor(
             @ApplicationContext context: Context,
@@ -103,13 +157,13 @@ class RumbleRouter
             globalFeatures: GlobalFeatureSettingsStore,
         ) : this(
             context = context,
-            satellite = satellite,
-            native = native,
+            usbSink = NativeDirectUsbRumbleSink(native),
             rumbleEnabled = rumbleEnabled,
             feedbackActivity = feedbackActivity,
             sdkInt = Build.VERSION.SDK_INT,
             globalFeatures = globalFeatures,
             hapticExecutor = Executors.newSingleThreadExecutor(HapticWorkerThreadFactory()),
+            routes = FeedbackRouteCache(satellite),
         )
 
         // Lock-free coalescing mailbox for Phone + Framework Binder vibrators; DirectUsb bypasses
@@ -120,22 +174,13 @@ class RumbleRouter
                 for (i in 0 until MAX_FRAMEWORK_SLOTS) set(i, UNASSIGNED_DEVICE_ID)
             }
         private val frameworkPending = AtomicLongArray(MAX_FRAMEWORK_SLOTS)
+        private val directUsbDeviceIds =
+            AtomicIntegerArray(MAX_FRAMEWORK_SLOTS).apply {
+                for (i in 0 until MAX_FRAMEWORK_SLOTS) set(i, UNASSIGNED_DEVICE_ID)
+            }
         private val drainScheduled = AtomicBoolean(false)
         private val drainHapticsRunnable = Runnable(::drainHaptics)
-
-        private val phoneVibratorManager: VibratorManager? =
-            if (atLeast(Build.VERSION_CODES.S)) {
-                context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager?
-            } else {
-                null
-            }
-
-        private val phoneVibrator: Vibrator? =
-            if (atLeast(Build.VERSION_CODES.S)) {
-                null
-            } else {
-                context.getSystemService(Vibrator::class.java)
-            }
+        private val actuator = HapticActuator(context, sdkInt)
 
         // Diagnostics-only: drive the slot's actuator directly, bypassing the session resolve
         // (there may be no session) and the per-slot delivery toggle (the user just pressed
@@ -161,8 +206,52 @@ class RumbleRouter
             holdMs: Int,
         ) {
             val isStop = leftMagnitude == TRIGGERS_OFF && rightMagnitude == TRIGGERS_OFF
+            if (!isStop) findOrClaimSlot(directUsbDeviceIds, deviceId)
             val safeDuration = if (isStop) 0 else rumbleSafeDurationMs(holdMs)
-            native.sendUsbTriggerRumble(deviceId, leftMagnitude, rightMagnitude, safeDuration)
+            usbSink.sendUsbTriggerRumble(deviceId, leftMagnitude, rightMagnitude, safeDuration)
+        }
+
+        /** Stops all motors (main and triggers) on [slotId] without allocating. */
+        fun cancelSlot(slotId: String) {
+            if (slotId == VIRTUAL_SLOT_ID) {
+                enqueueHaptic(isPhone = true, deviceId = 0, cancel = true, strong = 0, weak = 0, durationMs = 0L)
+                return
+            }
+            val deviceId = parseSlotDeviceId(slotId)
+            if (deviceId == UNASSIGNED_DEVICE_ID) return
+            if (deviceId < 0) {
+                usbSink.sendUsbRumble(deviceId, 0, 0, 0)
+                usbSink.sendUsbTriggerRumble(deviceId, 0, 0, 0)
+            } else {
+                enqueueHaptic(isPhone = false, deviceId = deviceId, cancel = true, strong = 0, weak = 0, durationMs = 0L)
+            }
+        }
+
+        /** Stops the phone vibrator and every tracked framework and Direct USB pad motor without allocating. */
+        fun cancelAll() {
+            enqueueHaptic(isPhone = true, deviceId = 0, cancel = true, strong = 0, weak = 0, durationMs = 0L)
+            for (i in 0 until MAX_FRAMEWORK_SLOTS) {
+                val fwId = frameworkDeviceIds.get(i)
+                if (fwId != UNASSIGNED_DEVICE_ID) {
+                    enqueueHaptic(isPhone = false, deviceId = fwId, cancel = true, strong = 0, weak = 0, durationMs = 0L)
+                }
+                val usbId = directUsbDeviceIds.get(i)
+                if (usbId != UNASSIGNED_DEVICE_ID) {
+                    usbSink.sendUsbRumble(usbId, 0, 0, 0)
+                    usbSink.sendUsbTriggerRumble(usbId, 0, 0, 0)
+                }
+            }
+        }
+
+        /** Releases a detached Direct USB synthetic id so repeated replugs never exhaust tracked slots. */
+        fun forgetDirectUsb(deviceId: Int) {
+            if (deviceId >= 0 || deviceId == UNASSIGNED_DEVICE_ID) return
+            for (i in 0 until MAX_FRAMEWORK_SLOTS) {
+                if (directUsbDeviceIds.get(i) == deviceId) {
+                    directUsbDeviceIds.compareAndSet(i, deviceId, UNASSIGNED_DEVICE_ID)
+                    return
+                }
+            }
         }
 
         fun dispatch(
@@ -242,8 +331,10 @@ class RumbleRouter
                         weak = weakMagnitude,
                         durationMs = durationMs.toLong(),
                     )
-                is RumbleTarget.DirectUsb ->
-                    native.sendUsbRumble(target.deviceId, strongMagnitude, weakMagnitude, durationMs)
+                is RumbleTarget.DirectUsb -> {
+                    findOrClaimSlot(directUsbDeviceIds, target.deviceId)
+                    usbSink.sendUsbRumble(target.deviceId, strongMagnitude, weakMagnitude, durationMs)
+                }
                 is RumbleTarget.None -> Unit
             }
         }
@@ -261,7 +352,7 @@ class RumbleRouter
                         weak = 0,
                         durationMs = 0L,
                     )
-                is RumbleTarget.DirectUsb -> native.sendUsbRumble(target.deviceId, 0, 0, 0)
+                is RumbleTarget.DirectUsb -> usbSink.sendUsbRumble(target.deviceId, 0, 0, 0)
                 is RumbleTarget.None -> Unit
             }
         }
@@ -278,7 +369,7 @@ class RumbleRouter
             if (isPhone) {
                 phonePending.set(packed)
             } else {
-                val slot = findOrClaimFrameworkSlot(deviceId)
+                val slot = findOrClaimSlot(frameworkDeviceIds, deviceId)
                 if (slot < 0) return
                 frameworkPending.set(slot, packed)
             }
@@ -287,16 +378,19 @@ class RumbleRouter
             }
         }
 
-        private fun findOrClaimFrameworkSlot(deviceId: Int): Int {
+        private fun findOrClaimSlot(
+            slots: AtomicIntegerArray,
+            deviceId: Int,
+        ): Int {
             for (i in 0 until MAX_FRAMEWORK_SLOTS) {
-                val current = frameworkDeviceIds.get(i)
+                val current = slots.get(i)
                 if (current == deviceId) return i
                 if (current == UNASSIGNED_DEVICE_ID &&
-                    frameworkDeviceIds.compareAndSet(i, UNASSIGNED_DEVICE_ID, deviceId)
+                    slots.compareAndSet(i, UNASSIGNED_DEVICE_ID, deviceId)
                 ) {
                     return i
                 }
-                if (frameworkDeviceIds.get(i) == deviceId) return i
+                if (slots.get(i) == deviceId) return i
             }
             return -1
         }
@@ -337,12 +431,12 @@ class RumbleRouter
 
         private fun applyPhoneHaptic(cmd: Long) {
             if ((cmd and HAPTIC_FLAG_CANCEL) != 0L) {
-                cancelPhone()
+                actuator.cancelPhone()
             } else {
                 val strong = ((cmd ushr HAPTIC_STRONG_SHIFT) and HAPTIC_U16_MASK).toInt()
                 val weak = (cmd and HAPTIC_U16_MASK).toInt()
                 val durationMs = (cmd ushr HAPTIC_DURATION_SHIFT) and HAPTIC_U16_MASK
-                actuatePhone(strong, weak, durationMs)
+                actuator.actuatePhone(strong, weak, durationMs)
             }
         }
 
@@ -351,127 +445,146 @@ class RumbleRouter
             cmd: Long,
         ) {
             if ((cmd and HAPTIC_FLAG_CANCEL) != 0L) {
-                cancelFramework(deviceId)
+                actuator.cancelFramework(deviceId)
             } else {
                 val strong = ((cmd ushr HAPTIC_STRONG_SHIFT) and HAPTIC_U16_MASK).toInt()
                 val weak = (cmd and HAPTIC_U16_MASK).toInt()
                 val durationMs = (cmd ushr HAPTIC_DURATION_SHIFT) and HAPTIC_U16_MASK
-                actuateFramework(deviceId, strong, weak, durationMs)
+                actuator.actuateFramework(deviceId, strong, weak, durationMs)
             }
         }
-
-        private fun actuatePhone(
-            strongMagnitude: Int,
-            weakMagnitude: Int,
-            durationMs: Long,
-        ) {
-            if (atLeast(Build.VERSION_CODES.S)) {
-                phoneVibratorManager?.let { vibrateManager(it, strongMagnitude, weakMagnitude, durationMs) }
-            } else {
-                phoneVibrator?.let { vibrateSingle(it, strongMagnitude, weakMagnitude, durationMs) }
-            }
-        }
-
-        private fun actuateFramework(
-            deviceId: Int,
-            strongMagnitude: Int,
-            weakMagnitude: Int,
-            durationMs: Long,
-        ) {
-            val dev = InputDevice.getDevice(deviceId) ?: return
-            if (atLeast(Build.VERSION_CODES.S)) {
-                vibrateManager(dev.vibratorManager, strongMagnitude, weakMagnitude, durationMs)
-            } else {
-                dev.legacyVibrator()?.let { vibrateSingle(it, strongMagnitude, weakMagnitude, durationMs) }
-            }
-        }
-
-        private fun cancelPhone() {
-            if (atLeast(Build.VERSION_CODES.S)) {
-                phoneVibratorManager?.cancel()
-            } else {
-                phoneVibrator?.cancel()
-            }
-        }
-
-        private fun cancelFramework(deviceId: Int) {
-            val dev = InputDevice.getDevice(deviceId) ?: return
-            if (atLeast(Build.VERSION_CODES.S)) {
-                dev.vibratorManager.cancel()
-            } else {
-                dev.legacyVibrator()?.cancel()
-            }
-        }
-
-        @RequiresApi(Build.VERSION_CODES.S)
-        private fun vibrateManager(
-            mgr: VibratorManager,
-            strongMagnitude: Int,
-            weakMagnitude: Int,
-            durationMs: Long,
-        ) {
-            val ids = mgr.vibratorIds
-            if (ids.isEmpty()) return
-            val strongAmp = rumbleMagnitudeTo255(strongMagnitude)
-            val weakAmp = rumbleMagnitudeTo255(weakMagnitude)
-            val combinedBuilder = CombinedVibration.startParallel()
-            var added = false
-            if (ids.size >= 2) {
-                if (strongAmp > 0) {
-                    combinedBuilder.addVibrator(ids[0], VibrationEffect.createOneShot(durationMs, strongAmp))
-                    added = true
-                }
-                if (weakAmp > 0) {
-                    combinedBuilder.addVibrator(ids[1], VibrationEffect.createOneShot(durationMs, weakAmp))
-                    added = true
-                }
-            } else {
-                val amp = maxOf(strongAmp, weakAmp)
-                if (amp > 0) {
-                    combinedBuilder.addVibrator(ids[0], VibrationEffect.createOneShot(durationMs, amp))
-                    added = true
-                }
-            }
-            if (!added) return
-            try {
-                mgr.vibrate(combinedBuilder.combine())
-            } catch (_: IllegalStateException) {
-            }
-        }
-
-        private fun vibrateSingle(
-            vibrator: Vibrator,
-            strongMagnitude: Int,
-            weakMagnitude: Int,
-            durationMs: Long,
-        ) {
-            if (!vibrator.hasVibrator()) return
-            val amp = rumbleMagnitudeTo255(maxOf(strongMagnitude, weakMagnitude))
-            if (amp == 0) return
-            if (atLeast(Build.VERSION_CODES.O)) {
-                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amp))
-            } else {
-                vibrateLegacy(vibrator, durationMs)
-            }
-        }
-
-        // Marker: Vibrator.vibrate(long) is deprecated from 26, where VibrationEffect (the branch
-        // above) replaces it. On 24 and 25 every vibrate overload is this deprecated family and
-        // no AndroidX compat wraps it. The right fix is a minSdk of 26, which would drop the
-        // Android 7 devices; until then the deprecated call lives here and nowhere else.
-        @Suppress("DEPRECATION")
-        private fun vibrateLegacy(
-            vibrator: Vibrator,
-            durationMs: Long,
-        ) {
-            vibrator.vibrate(durationMs)
-        }
-
-        // Every vibrator API branch reads the release through here: lint takes it as the gate,
-        // and a test can build the router for any release.
-        @ChecksSdkIntAtLeast(parameter = 0)
-        private fun atLeast(api: Int): Boolean = sdkInt >= api
     }
+
+private class HapticActuator(
+    context: Context,
+    private val sdkInt: Int,
+) {
+    private val phoneVibratorManager: VibratorManager? =
+        if (atLeast(Build.VERSION_CODES.S)) {
+            context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager?
+        } else {
+            null
+        }
+
+    private val phoneVibrator: Vibrator? =
+        if (atLeast(Build.VERSION_CODES.S)) {
+            null
+        } else {
+            context.getSystemService(Vibrator::class.java)
+        }
+
+    fun actuatePhone(
+        strongMagnitude: Int,
+        weakMagnitude: Int,
+        durationMs: Long,
+    ) {
+        if (atLeast(Build.VERSION_CODES.S)) {
+            phoneVibratorManager?.let { vibrateManager(it, strongMagnitude, weakMagnitude, durationMs) }
+        } else {
+            phoneVibrator?.let { vibrateSingle(it, strongMagnitude, weakMagnitude, durationMs) }
+        }
+    }
+
+    fun actuateFramework(
+        deviceId: Int,
+        strongMagnitude: Int,
+        weakMagnitude: Int,
+        durationMs: Long,
+    ) {
+        val dev = InputDevice.getDevice(deviceId) ?: return
+        if (atLeast(Build.VERSION_CODES.S)) {
+            vibrateManager(dev.vibratorManager, strongMagnitude, weakMagnitude, durationMs)
+        } else {
+            dev.legacyVibrator()?.let { vibrateSingle(it, strongMagnitude, weakMagnitude, durationMs) }
+        }
+    }
+
+    fun cancelPhone() {
+        if (atLeast(Build.VERSION_CODES.S)) {
+            phoneVibratorManager?.cancel()
+        } else {
+            phoneVibrator?.cancel()
+        }
+    }
+
+    fun cancelFramework(deviceId: Int) {
+        val dev = InputDevice.getDevice(deviceId) ?: return
+        if (atLeast(Build.VERSION_CODES.S)) {
+            dev.vibratorManager.cancel()
+        } else {
+            dev.legacyVibrator()?.cancel()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun vibrateManager(
+        mgr: VibratorManager,
+        strongMagnitude: Int,
+        weakMagnitude: Int,
+        durationMs: Long,
+    ) {
+        val ids = mgr.vibratorIds
+        if (ids.isEmpty()) return
+        val strongAmp = rumbleMagnitudeTo255(strongMagnitude)
+        val weakAmp = rumbleMagnitudeTo255(weakMagnitude)
+        val combinedBuilder = CombinedVibration.startParallel()
+        var added = false
+        if (ids.size >= 2) {
+            if (strongAmp > 0) {
+                combinedBuilder.addVibrator(ids[0], VibrationEffect.createOneShot(durationMs, strongAmp))
+                added = true
+            }
+            if (weakAmp > 0) {
+                combinedBuilder.addVibrator(ids[1], VibrationEffect.createOneShot(durationMs, weakAmp))
+                added = true
+            }
+        } else {
+            val amp = maxOf(strongAmp, weakAmp)
+            if (amp > 0) {
+                combinedBuilder.addVibrator(ids[0], VibrationEffect.createOneShot(durationMs, amp))
+                added = true
+            }
+        }
+        if (!added) return
+        try {
+            mgr.vibrate(combinedBuilder.combine())
+        } catch (_: IllegalStateException) {
+        }
+    }
+
+    private fun vibrateSingle(
+        vibrator: Vibrator,
+        strongMagnitude: Int,
+        weakMagnitude: Int,
+        durationMs: Long,
+    ) {
+        if (!vibrator.hasVibrator()) return
+        val amp = rumbleMagnitudeTo255(maxOf(strongMagnitude, weakMagnitude))
+        if (amp == 0) return
+        if (atLeast(Build.VERSION_CODES.O)) {
+            vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amp))
+        } else {
+            vibrateLegacy(vibrator, durationMs)
+        }
+    }
+
+    // Marker: Vibrator.vibrate(long) is deprecated from 26, where VibrationEffect (the branch
+    // above) replaces it. On 24 and 25 every vibrate overload is this deprecated family and
+    // no AndroidX compat wraps it. The right fix is a minSdk of 26, which would drop the
+    // Android 7 devices; until then the deprecated call lives here and nowhere else.
+    @Suppress("DEPRECATION")
+    private fun vibrateLegacy(
+        vibrator: Vibrator,
+        durationMs: Long,
+    ) {
+        vibrator.vibrate(durationMs)
+    }
+
+    // Every vibrator API branch reads the release through here: lint takes it as the gate,
+    // and a test can build the router for any release.
+    @ChecksSdkIntAtLeast(parameter = 0)
+    private fun atLeast(api: Int): Boolean = sdkInt >= api
+}
 
 // Flat, immutable view of one connection, captured once per change of the sessions (FeedbackRoutes)
 // so resolveRumble stays pure.
@@ -494,16 +607,6 @@ fun connectionForHandle(
     return matches.firstOrNull { it.connected } ?: matches.firstOrNull()
 }
 
-fun resolveRumble(
-    connections: List<RumbleConnectionSnapshot>,
-    sessionHandle: Int,
-    controllerIndex: Int,
-): RumbleTarget {
-    val conn = connectionForHandle(connections, sessionHandle) ?: return RumbleTarget.None
-    val slotId = resolveSlotId(conn.slots, controllerIndex) ?: return RumbleTarget.None
-    return classifyTarget(slotId)
-}
-
 // Zero duration or zero strong+weak means stop/cancel, never a positive vibration.
 internal fun isRumbleStop(
     strongMagnitude: Int,
@@ -522,25 +625,6 @@ internal fun classifyTarget(slotId: String): RumbleTarget {
     return if (id < 0) RumbleTarget.DirectUsb(id) else RumbleTarget.Framework(id)
 }
 
-// Two-actuator targets separate strong to index 0 / weak to index 1; a single actuator folds to
-// max(strong, weak) so a weak-only effect is still felt. Zero amplitudes are dropped so an empty
-// vibration combination is never submitted.
-internal fun combinedRumblePlan(
-    vibratorCount: Int,
-    strongAmp: Int,
-    weakAmp: Int,
-): List<Pair<Int, Int>> {
-    if (vibratorCount <= 0) return emptyList()
-    if (vibratorCount >= 2) {
-        return buildList {
-            if (strongAmp > 0) add(0 to strongAmp)
-            if (weakAmp > 0) add(1 to weakAmp)
-        }
-    }
-    val amp = maxOf(strongAmp, weakAmp)
-    return if (amp > 0) listOf(0 to amp) else emptyList()
-}
-
 // Returns 0 only for exact zero; tiny magnitudes clamp to 1 so on/off response matches a physical pad.
 internal fun rumbleMagnitudeTo255(magnitude: Int): Int {
     val clamped = magnitude.coerceIn(0, WIRE_MAGNITUDE_MAX)
@@ -554,6 +638,24 @@ internal fun rumbleSafeDurationMs(durationMs: Int): Int {
     if (durationMs == 0) return 0
     return durationMs.coerceIn(1, RUMBLE_MAX_MS)
 }
+
+private fun parseSlotDeviceId(slotId: String): Int {
+    val len = slotId.length
+    if (len == 0) return UNASSIGNED_DEVICE_ID
+    val negative = slotId[0] == '-'
+    val start = if (negative) 1 else 0
+    if (start >= len || len - start > MAX_INT_DIGITS) return UNASSIGNED_DEVICE_ID
+    var acc = 0L
+    for (i in start until len) {
+        val digit = slotId[i] - '0'
+        if (digit !in 0..9) return UNASSIGNED_DEVICE_ID
+        acc = acc * 10L + digit
+    }
+    val signed = if (negative) -acc else acc
+    return if (signed in (Int.MIN_VALUE + 1L)..Int.MAX_VALUE.toLong()) signed.toInt() else UNASSIGNED_DEVICE_ID
+}
+
+private const val MAX_INT_DIGITS = 10
 
 // The wire carries a 16-bit magnitude; a vibrator takes an 8-bit amplitude, rounded half up.
 private const val WIRE_MAGNITUDE_MAX = 65535

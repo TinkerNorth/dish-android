@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.screen
 import com.tinkernorth.dish.core.model.DecoderFacts
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.PanelFacts
+import com.tinkernorth.dish.core.model.PanelHdrFormat
 import com.tinkernorth.dish.core.model.VideoBounds
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerDisplayDto
@@ -220,9 +221,12 @@ class ViewerDeviceTest {
 
     @Test
     fun `HDR10 display and codec profile probing handles API gates, HEVC Main10 and AV1 10-bit`() {
-        assertFalse(panelSupportsHdr10(sdkInt = 23, supportedHdrTypes = intArrayOf(HDR_TYPE_HDR10)))
-        assertFalse(panelSupportsHdr10(sdkInt = 34, supportedHdrTypes = intArrayOf(3))) // HLG only
-        assertTrue(panelSupportsHdr10(sdkInt = 24, supportedHdrTypes = intArrayOf(1, HDR_TYPE_HDR10)))
+        assertTrue(panelHdrFormatsOf(sdkInt = 23, supportedHdrTypes = intArrayOf(HDR_TYPE_HDR10)).isEmpty())
+        assertFalse(PanelHdrFormat.HDR10 in panelHdrFormatsOf(sdkInt = 34, supportedHdrTypes = intArrayOf(HDR_TYPE_HLG)))
+        assertTrue(
+            PanelHdrFormat.HDR10 in
+                panelHdrFormatsOf(sdkInt = 24, supportedHdrTypes = intArrayOf(HDR_TYPE_DOLBY_VISION, HDR_TYPE_HDR10)),
+        )
 
         assertEquals(0, maxLuminanceNitsOf(hdr10Supported = false, desiredMaxLuminance = 1000f))
         assertEquals(0, maxLuminanceNitsOf(hdr10Supported = true, desiredMaxLuminance = -1f))

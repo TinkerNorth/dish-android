@@ -11,7 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.activeLocalEndingFor
 import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.CastTarget
@@ -143,30 +145,15 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
     showBack: Boolean,
     onIntent: (ShellIntent) -> Unit,
 ) {
-    val context = LocalContext.current
-    val isTv = sources.hostServices.isTelevision
-    val activePairing by sources.sessionVms.pairing.activePairing
-        .collectAsStateWithLifecycle()
     val detailInput = rememberPcScreenAndSoundInput(sources, connUi, animatedConnectionId, scrollToScreenAndSoundToken)
-    val qualitySummary = rememberPcQualitySummary(context, animatedConnectionId)
-    val macAvailable =
-        remember(animatedConnectionId, sources.viewModels.connections) {
-            animatedConnectionId != null && sources.viewModels.connections.rememberedMacFor(animatedConnectionId) != null
-        }
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput, activePairing, qualitySummary, macAvailable) {
-            assembleSelectedPcDetailUi(
-                context = context,
-                connUi = connUi,
-                connectionId = animatedConnectionId,
-                canPinShortcut = canPinShortcut,
-                isTv = isTv,
-                detailInput = detailInput,
-                activePairing = activePairing,
-                qualitySummary = qualitySummary,
-                macAvailable = macAvailable,
-            )
-        }
+        rememberSelectedPcDetailUi(
+            sources = sources,
+            connUi = connUi,
+            animatedConnectionId = animatedConnectionId,
+            canPinShortcut = canPinShortcut,
+            detailInput = detailInput,
+        )
     if (selectedPcDetail == null) {
         EmptyDetailPane(backEnabled = showBack, onBack = { onIntent(ShellIntent.SelectConnection(null)) })
     } else {
@@ -192,6 +179,58 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
                 )
             },
         )
+    }
+}
+
+@Composable
+private fun rememberSelectedPcDetailUi(
+    sources: MainShellComposeSources,
+    connUi: ConnectionsUiState,
+    animatedConnectionId: String?,
+    canPinShortcut: Boolean,
+    detailInput: PcScreenAndSoundInput?,
+): PcDetailUi? {
+    val context = LocalContext.current
+    val isTv = sources.hostServices.isTelevision
+    val activePairing by sources.sessionVms.pairing.activePairing
+        .collectAsStateWithLifecycle()
+    val wakingIds =
+        sources.sessionVms.playSheets
+            ?.wakingConnectionIds
+            ?.collectAsStateWithLifecycle()
+            ?.value
+            .orEmpty()
+    val isWaking = animatedConnectionId != null && animatedConnectionId in wakingIds
+    val wakingLabel = stringResource(id = R.string.dish_waking_pc)
+    val qualitySummary = rememberPcQualitySummary(context, animatedConnectionId)
+    val macAvailable =
+        remember(animatedConnectionId, sources.viewModels.connections) {
+            animatedConnectionId != null && sources.viewModels.connections.rememberedMacFor(animatedConnectionId) != null
+        }
+    return remember(
+        context,
+        connUi,
+        animatedConnectionId,
+        canPinShortcut,
+        isTv,
+        detailInput,
+        activePairing,
+        qualitySummary,
+        macAvailable,
+        isWaking,
+        wakingLabel,
+    ) {
+        assembleSelectedPcDetailUi(
+            context = context,
+            connUi = connUi,
+            connectionId = animatedConnectionId,
+            canPinShortcut = canPinShortcut,
+            isTv = isTv,
+            detailInput = detailInput,
+            activePairing = activePairing,
+            qualitySummary = qualitySummary,
+            macAvailable = macAvailable,
+        )?.withWakeState(wakingLabel, isWaking)
     }
 }
 

@@ -19,10 +19,6 @@ internal fun ViewGroup.bodyRow(text: String): View =
 internal fun ViewGroup.emptyRow(text: String): TextView =
     DiagnosticsEmptyRowBinding.inflate(LayoutInflater.from(context), this, false).root.apply { this.text = text }
 
-internal fun ViewGroup.addTaggedBodyRow(text: String) {
-    addView(bodyRow(text).apply { tag = TAG_BODY })
-}
-
 internal fun ViewGroup.renderLines(
     lines: List<String>,
     emptyText: String? = null,

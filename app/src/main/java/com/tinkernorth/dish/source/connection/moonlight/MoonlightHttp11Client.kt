@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
+import com.tinkernorth.dish.core.net.openDirectLanSocket
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -141,7 +142,7 @@ internal class MoonlightHttp11Client(
         readTimeoutMs: Int,
         line: CallLine,
     ): MoonlightHttpGateway.Reply =
-        Socket().use { raw ->
+        openDirectLanSocket().use { raw ->
             line.attach(raw)
             raw.connect(InetSocketAddress(host, port), connectTimeoutMs)
             raw.soTimeout = readTimeoutMs
@@ -163,7 +164,7 @@ internal class MoonlightHttp11Client(
         line: CallLine,
         maxBodyBytes: Int,
     ): MoonlightHttpGateway.BinaryReply =
-        Socket().use { raw ->
+        openDirectLanSocket().use { raw ->
             line.attach(raw)
             raw.connect(InetSocketAddress(host, port), connectTimeoutMs)
             raw.soTimeout = readTimeoutMs
@@ -226,8 +227,8 @@ internal class MoonlightHttp11Client(
         return MoonlightHttpGateway.BinaryReply(
             status = status,
             bytes = bytes,
-            etag = headers[ETAG_HEADER],
-            contentType = headers[CONTENT_TYPE_HEADER],
+            etag = headers[ETAG_HEADER]?.lastOrNull(),
+            contentType = headers[CONTENT_TYPE_HEADER]?.lastOrNull(),
         )
     }
 
@@ -270,47 +271,76 @@ internal class MoonlightHttp11Client(
             ?.takeIf { it in MIN_STATUS..MAX_STATUS }
     }
 
-    private fun parseHeaders(lines: List<String>): Map<String, String> =
-        lines
-            .drop(1)
-            .mapNotNull { line ->
-                val colon = line.indexOf(':')
-                if (colon <= 0) {
-                    null
-                } else {
-                    line.substring(0, colon).trim().lowercase(Locale.ROOT) to line.substring(colon + 1).trim()
-                }
-            }.toMap()
+    private fun parseHeaders(lines: List<String>): Map<String, List<String>> {
+        val out = LinkedHashMap<String, MutableList<String>>()
+        for (line in lines.drop(1)) {
+            val colon = line.indexOf(':')
+            if (colon <= 0) continue
+            val key = line.substring(0, colon).trim().lowercase(Locale.ROOT)
+            val value = line.substring(colon + 1).trim()
+            out.getOrPut(key) { mutableListOf() }.add(value)
+        }
+        return out
+    }
 
     /**
-     * Body framing, in the precedence RFC 9112 gives it: chunked wins over
-     * Content-Length, and with neither the body runs to the close we asked for.
-     * Returns null when the response exceeds [maxBytes] (or declares an invalid
-     * or oversized Content-Length) rather than silently truncating or eagerly
-     * allocating an unbounded buffer.
+     * Body framing, in the precedence RFC 9112 gives it: Transfer-Encoding wins over
+     * Content-Length (and must be exclusively `chunked` — compound or unknown transfer codings
+     * are rejected), duplicate conflicting or non-digit Content-Length values are rejected, and
+     * with neither the body runs to the close we asked for.
      */
     private fun readBodyBytes(
         input: InputStream,
-        headers: Map<String, String>,
+        headers: Map<String, List<String>>,
         maxBytes: Int,
     ): ByteArray? {
-        val chunked = headers[TRANSFER_ENCODING]?.contains(CHUNKED, ignoreCase = true) == true
-        val rawLength = headers[CONTENT_LENGTH]
+        val rawTransferEncodings = headers[TRANSFER_ENCODING].orEmpty()
+        val rawContentLengths = headers[CONTENT_LENGTH].orEmpty()
         return when {
-            chunked -> readChunked(input, maxBytes)
-            rawLength != null -> readContentLengthBody(input, rawLength, maxBytes)
+            rawTransferEncodings.isNotEmpty() -> readTransferEncodedBody(input, rawTransferEncodings, maxBytes)
+            rawContentLengths.isNotEmpty() -> readContentLengthBody(input, rawContentLengths, maxBytes)
             else -> readToEnd(input, maxBytes)
         }
     }
 
-    private fun readContentLengthBody(
+    private fun readTransferEncodedBody(
         input: InputStream,
-        rawLength: String,
+        rawValues: List<String>,
         maxBytes: Int,
     ): ByteArray? {
-        val declared = rawLength.trim().toLongOrNull() ?: return null
-        if (declared < 0L || declared > maxBytes.toLong()) return null
-        return readBoundedExactly(input, declared.toInt())
+        val codings =
+            rawValues
+                .flatMap { it.split(',') }
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotEmpty() }
+        if (codings != listOf(CHUNKED)) return null
+        return readChunked(input, maxBytes)
+    }
+
+    private fun readContentLengthBody(
+        input: InputStream,
+        rawLengths: List<String>,
+        maxBytes: Int,
+    ): ByteArray? {
+        val parsed = parseStrictContentLength(rawLengths, maxBytes) ?: return null
+        return readBoundedExactly(input, parsed)
+    }
+
+    private fun parseStrictContentLength(
+        rawLengths: List<String>,
+        maxBytes: Int,
+    ): Int? {
+        val tokens =
+            rawLengths
+                .flatMap { it.split(',') }
+                .map(String::trim)
+        if (tokens.isEmpty() || tokens.any { it.isEmpty() || !it.all { c -> c in '0'..'9' } }) return null
+        val values = tokens.mapNotNull(String::toLongOrNull)
+        if (values.size != tokens.size) return null
+        val unique = values.distinct()
+        if (unique.size != 1) return null
+        val declared = unique.single()
+        return declared.takeIf { it in 0L..maxBytes.toLong() }?.toInt()
     }
 
     /** Sunshine sends Content-Length today; this keeps a chunked host working. */

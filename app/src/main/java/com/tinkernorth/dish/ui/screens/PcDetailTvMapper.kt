@@ -43,6 +43,7 @@ private fun collectSatellitePcCards(
     paired: MutableList<DishPcCardUi>,
     found: MutableList<DishPcCardUi>,
 ) {
+    val rememberedUnpaired = mutableListOf<DishPcCardUi>()
     for (row in rows) {
         when (row) {
             is SatelliteRow.Known -> {
@@ -54,7 +55,11 @@ private fun collectSatellitePcCards(
                         includeLiveTelemetry = includeLiveTelemetry,
                         isTelevision = isTelevision,
                     )
-                if (row.summary.live == LinkState.Found) found.add(card) else paired.add(card)
+                if (row.summary.holdsPairing && row.summary.live != LinkState.Found) {
+                    paired.add(card)
+                } else {
+                    rememberedUnpaired.add(card)
+                }
             }
             is SatelliteRow.Discovered ->
                 found.add(
@@ -68,6 +73,7 @@ private fun collectSatellitePcCards(
             is SatelliteRow.Empty -> Unit
         }
     }
+    found.addAll(rememberedUnpaired)
 }
 
 private fun collectMoonlightPcCards(
@@ -157,37 +163,6 @@ internal fun pcDetailUiForPlatform(
     }
 }
 
-internal fun satelliteDetailUiForTv(
-    context: Context,
-    row: SatelliteRow.Known,
-    fingerprint: String?,
-    padNames: Map<String, String> = emptyMap(),
-): PcDetailUi =
-    satelliteDetailUiForPlatform(
-        context = context,
-        row = row,
-        padNames = padNames,
-        fingerprint = fingerprint,
-        canPinShortcut = false,
-        policy = DishPlatformPolicy.Television,
-    )
-
-internal fun satelliteDetailUiForPhone(
-    context: Context,
-    row: SatelliteRow.Known,
-    padNames: Map<String, String>,
-    fingerprint: String?,
-    canPinShortcut: Boolean,
-): PcDetailUi =
-    satelliteDetailUiForPlatform(
-        context = context,
-        row = row,
-        padNames = padNames,
-        fingerprint = fingerprint,
-        canPinShortcut = canPinShortcut,
-        policy = DishPlatformPolicy.Phone,
-    )
-
 internal fun satelliteDetailUiForPlatform(
     context: Context,
     row: SatelliteRow.Known,
@@ -200,16 +175,12 @@ internal fun satelliteDetailUiForPlatform(
     val display = mapSatelliteKnownCard(row)
     val online = row.summary.live == LinkState.Connected
     val liveTelemetry = online || row.summary.live == LinkState.Unstable
-    val known = row.summary.live != LinkState.Found
+    val known = row.isPairedDetail()
     val registered = row.summary.registeredSlotIds
     val hasFreeSlot = row.maxSlots <= 0 || registered.size + row.otherSlots < row.maxSlots
     val controllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots)
     val mouseAction = display.action?.takeIf { it.kind == PcActionKind.OPEN_MOUSE }
-    val canMouse =
-        !policy.isTelevision &&
-            online &&
-            row.mouseControlSupported &&
-            (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
+    val canMouse = canOpenMouseControl(online, row, policy)
     val disabledReason =
         if (policy.isTelevision) null else mouseAction?.takeIf { !it.enabled }?.disabledReasonRes?.let(context::getString)
     val annotatedControllers = annotateWaitingControllers(context, controllers, registered)
@@ -235,12 +206,24 @@ internal fun satelliteDetailUiForPlatform(
         primaryAction = card.primaryAction,
         canDisconnect = canDisconnect,
         canForget = true,
-        canPinShortcut = policy.showsPinShortcut && canPinShortcut,
+        canPinShortcut = known && policy.showsPinShortcut && canPinShortcut,
         canBindController = known && hasFreeSlot,
         canEditAddress = known,
         showLiveTelemetry = liveTelemetry,
     )
 }
+
+private fun canOpenMouseControl(
+    online: Boolean,
+    row: SatelliteRow.Known,
+    policy: DishPlatformPolicy,
+): Boolean =
+    !policy.isTelevision &&
+        online &&
+        row.mouseControlSupported &&
+        (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
+
+private fun SatelliteRow.Known.isPairedDetail(): Boolean = summary.holdsPairing && summary.live != LinkState.Found
 
 private fun annotateWaitingControllers(
     context: Context,

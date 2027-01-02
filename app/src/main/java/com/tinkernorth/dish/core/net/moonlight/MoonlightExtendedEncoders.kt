@@ -17,7 +17,6 @@ const val TOUCH_EVENT_LEN = 40
 const val PEN_EVENT_LEN = 40
 const val RFI_REQUEST_LEN = 20
 const val IDR_REQUEST_LEN = 8
-const val FEC_STATUS_LEN = 24
 
 private const val KEY_DATA_SIZE = 10
 private const val MOUSE_ABS_DATA_SIZE = 14
@@ -44,17 +43,6 @@ internal fun writeKeyEvent(
     dst.flip()
 }
 
-fun keyEvent(
-    down: Boolean,
-    virtualKeyCode: Int,
-    modifiers: Int,
-    flags: Int = 0,
-): ByteArray {
-    val buf = ByteBuffer.allocate(KEY_EVENT_LEN)
-    writeKeyEvent(buf, down, virtualKeyCode, modifiers, flags)
-    return buf.toByteArray()
-}
-
 internal fun writeMouseMoveAbs(
     dst: ByteBuffer,
     x: Int,
@@ -76,17 +64,6 @@ internal fun writeMouseMoveAbs(
     dst.flip()
 }
 
-fun mouseMoveAbs(
-    x: Int,
-    y: Int,
-    referenceWidth: Int,
-    referenceHeight: Int,
-): ByteArray {
-    val buf = ByteBuffer.allocate(MOUSE_MOVE_ABS_LEN)
-    writeMouseMoveAbs(buf, x, y, referenceWidth, referenceHeight)
-    return buf.toByteArray()
-}
-
 internal fun writeMouseHScroll(
     dst: ByteBuffer,
     amount: Int,
@@ -99,12 +76,6 @@ internal fun writeMouseHScroll(
     dst.putInt(INPUT_MOUSE_HSCROLL)
     putShortBE(dst, amount)
     dst.flip()
-}
-
-fun mouseHScroll(amount: Int): ByteArray {
-    val buf = ByteBuffer.allocate(MOUSE_HSCROLL_LEN)
-    writeMouseHScroll(buf, amount)
-    return buf.toByteArray()
 }
 
 /** Splits arbitrary UTF-8 strings into <= 32-byte Moonlight INPUT_UTF8_TEXT packets. */

@@ -86,4 +86,8 @@ class SatelliteCatalogRepository
             val prior = cache.remove(oldId) ?: return
             cache.putIfAbsent(newId, prior)
         }
+
+        fun clearConnection(satelliteId: String) {
+            cache.remove(satelliteId)
+        }
     }

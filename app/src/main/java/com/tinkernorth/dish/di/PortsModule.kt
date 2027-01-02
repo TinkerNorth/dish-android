@@ -8,6 +8,8 @@ import android.util.Log
 import com.tinkernorth.dish.composer.BindingOrchestratorPort
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionDetailCopy
+import com.tinkernorth.dish.composer.HostStateCleanup
+import com.tinkernorth.dish.composer.HostStateCleanupPort
 import com.tinkernorth.dish.composer.ScreenControlPort
 import com.tinkernorth.dish.composer.StreamingRunPort
 import com.tinkernorth.dish.core.jni.DefaultPlaySurfaceNativeGateway
@@ -76,6 +78,10 @@ object PortsModule {
     @Provides
     @Singleton
     fun provideWakeOnLanPort(coordinator: WakeOnLanCoordinator): WakeOnLanPort = coordinator
+
+    @Provides
+    @Singleton
+    fun provideHostStateCleanupPort(cleanup: HostStateCleanup): HostStateCleanupPort = cleanup
 
     @Provides
     @Singleton

@@ -4,14 +4,9 @@
 package com.tinkernorth.dish.source.screen
 
 import com.tinkernorth.dish.core.model.EndReason
-import com.tinkernorth.dish.core.model.HostDisplayStrategy
-import com.tinkernorth.dish.core.model.HostScreenPipeline
-import com.tinkernorth.dish.core.model.HostSoundStrategy
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenStream
-import com.tinkernorth.dish.core.model.ScreenTelemetrySnapshot
 import com.tinkernorth.dish.core.model.StreamHdrProfile
-import com.tinkernorth.dish.core.model.StreamTelemetry
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerNumbers
@@ -148,78 +143,6 @@ class NativeScreenViewersTest {
         )
         val soundAlone = stream.copy(video = null, cipher = MediaCipher.CHACHA20_POLY1305)
         assertArrayEquals(intArrayOf(4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0), openingNumbersOf(soundAlone, 0, allowHdr10 = true))
-    }
-
-    @Test
-    fun `telemetry snapshot combines live wire timings with cached stream and pipeline metadata`() {
-        val status = viewerStatusOf(reading, "c2.qti.hevc.decoder")
-        val video =
-            StreamVideo(
-                codec = VideoCodec.HEVC,
-                width = 2560,
-                height = 1440,
-                fps = 120,
-                hdr = StreamHdrProfile.HDR10,
-                displayMode = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
-                virtualRefreshHz = 240,
-            )
-        val telemetry =
-            StreamTelemetry(
-                strategyActive = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
-                encoderName = "RTX 4090 (NVENC)",
-            )
-        val stream =
-            ScreenStream(
-                id = 9,
-                port = 9880,
-                saltHex = "",
-                viewerTag = "",
-                cipher = MediaCipher.AES_256_GCM,
-                video = video,
-                hasSound = true,
-                reportEveryFrames = 1,
-                maxFrameBytes = 4_000_000,
-                soundStrategy = HostSoundStrategy.VIRTUAL_SINK,
-                telemetry = telemetry,
-            )
-        val snapshot = screenTelemetrySnapshotOf(status, stream, HostScreenPipeline())
-        assertEquals(
-            ScreenTelemetrySnapshot(
-                captureUs = 620,
-                encodeUs = 1_150,
-                hostQueueUs = 180,
-                networkRttUs = 2_100,
-                clientDecodeUs = 1_820,
-                clientPipelineUs = 2_400,
-                fps = 59,
-                bitrateBps = 18_000_000,
-                lossPerMillion = 0,
-                codec = "hevc",
-                hdr = "hdr10",
-                displayMode = "virtual_driver_encode",
-                strategyActive = "virtual_driver_encode",
-                soundStrategyActive = "virtual_sink",
-                clientPresentUs = 140,
-                jitterUs = 310,
-                framesLost = 7,
-                framesRepaired = 40,
-                virtualRefreshHz = 240,
-                encoderName = "RTX 4090 (NVENC)",
-                softwareEncoder = false,
-            ),
-            snapshot,
-        )
-    }
-
-    @Test
-    fun `telemetry snapshot leaves unmeasured legacy timings at zero and loss null`() {
-        val legacyStatus = ViewerStatus(phase = ViewerPhase.STREAMING, numbers = ViewerNumbers())
-        val legacySnapshot = screenTelemetrySnapshotOf(legacyStatus, null, null)
-        assertEquals(0L, legacySnapshot.captureUs)
-        assertEquals(0L, legacySnapshot.encodeUs)
-        assertEquals(0L, legacySnapshot.hostQueueUs)
-        assertNull(legacySnapshot.lossPerMillion)
-        assertEquals("", legacySnapshot.hdr)
     }
 
     private fun constants(prefix: String): List<String> =

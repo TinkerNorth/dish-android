@@ -4,8 +4,8 @@ package com.tinkernorth.dish.source.store
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.repository.SafeJsonPref
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -28,58 +28,59 @@ data class StickTestRecord(
 )
 
 @Singleton
-class StickTestHistoryStore
+class StickTestHistoryStore private constructor(
+    private val storage: SafeJsonPref<Map<String, StickTestRecord>>,
+) : AbstractStateSource<Map<String, StickTestRecord>>(storage.read()) {
     @Inject
     constructor(
         @ApplicationContext context: Context,
-        private val json: Json,
-    ) : AbstractStateSource<Map<String, StickTestRecord>>(readInitialStickHistory(context, json)) {
-        private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        json: Json,
+    ) : this(createStickHistoryStorage(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), json))
 
-        fun recordFor(key: String): StickTestRecord? = state.value[key]
+    fun recordFor(key: String): StickTestRecord? = state.value[key]
 
-        fun noteDrift(
-            key: String,
-            left: Float,
-            right: Float,
-            suggestedDeadzone: Float,
-            nowMs: Long = System.currentTimeMillis(),
-        ) {
-            update(key) { it.copy(driftAtMs = nowMs, driftLeft = left, driftRight = right, suggestedDeadzone = suggestedDeadzone) }
-        }
+    fun noteDrift(
+        key: String,
+        left: Float,
+        right: Float,
+        suggestedDeadzone: Float,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        update(key) { it.copy(driftAtMs = nowMs, driftLeft = left, driftRight = right, suggestedDeadzone = suggestedDeadzone) }
+    }
 
-        fun noteRange(
-            key: String,
-            reachLeft: Float,
-            reachRight: Float,
-            circularityLeft: Float?,
-            circularityRight: Float?,
-            nowMs: Long = System.currentTimeMillis(),
-        ) {
-            update(key) {
-                it.copy(
-                    rangeAtMs = nowMs,
-                    reachLeft = reachLeft,
-                    reachRight = reachRight,
-                    circularityLeft = circularityLeft,
-                    circularityRight = circularityRight,
-                )
-            }
-        }
-
-        private fun update(
-            key: String,
-            transform: (StickTestRecord) -> StickTestRecord,
-        ) {
-            setState { it + (key to transform(it[key] ?: StickTestRecord())) }
-            prefs.edit { putString(KEY, json.encodeToString(STICK_HISTORY_SERIALIZER, state.value)) }
-        }
-
-        companion object {
-            const val PREFS_NAME = "stick_test_history"
-            const val KEY = "records"
+    fun noteRange(
+        key: String,
+        reachLeft: Float,
+        reachRight: Float,
+        circularityLeft: Float?,
+        circularityRight: Float?,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        update(key) {
+            it.copy(
+                rangeAtMs = nowMs,
+                reachLeft = reachLeft,
+                reachRight = reachRight,
+                circularityLeft = circularityLeft,
+                circularityRight = circularityRight,
+            )
         }
     }
+
+    private fun update(
+        key: String,
+        transform: (StickTestRecord) -> StickTestRecord,
+    ) {
+        val next = state.value + (key to transform(state.value[key] ?: StickTestRecord()))
+        if (storage.write(next)) setState(next)
+    }
+
+    companion object {
+        const val PREFS_NAME = "stick_test_history"
+        const val KEY = "records"
+    }
+}
 
 fun stickHistoryKeyFor(
     vendorId: Int,
@@ -89,14 +90,16 @@ fun stickHistoryKeyFor(
 
 private val STICK_HISTORY_SERIALIZER = MapSerializer(String.serializer(), StickTestRecord.serializer())
 
-// A blob this build cannot read is an empty history, not a crash at injection time.
-private fun readInitialStickHistory(
-    context: Context,
+private fun createStickHistoryStorage(
+    prefs: SharedPreferences,
     json: Json,
-): Map<String, StickTestRecord> {
-    val raw =
-        context
-            .getSharedPreferences(StickTestHistoryStore.PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(StickTestHistoryStore.KEY, null) ?: return emptyMap()
-    return runCatching { json.decodeFromString(STICK_HISTORY_SERIALIZER, raw) }.getOrDefault(emptyMap())
-}
+): SafeJsonPref<Map<String, StickTestRecord>> =
+    SafeJsonPref(
+        prefsProvider = { prefs },
+        key = StickTestHistoryStore.KEY,
+        json = json,
+        serializer = STICK_HISTORY_SERIALIZER,
+        empty = emptyMap(),
+        logTag = "StickTestHistoryStore",
+        decodeFailureMessage = "Failed to decode stick test history; treating as empty.",
+    )

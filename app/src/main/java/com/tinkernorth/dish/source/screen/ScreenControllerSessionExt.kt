@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.source.screen
 
 import com.tinkernorth.dish.core.model.CastTargets
-import com.tinkernorth.dish.core.model.DisplaysCatalog
 import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenResult
 import com.tinkernorth.dish.core.model.StreamAudioRouteV8
@@ -24,8 +23,6 @@ suspend fun ScreenController.setStreamAudioRoute(
     id: String,
     route: StreamAudioRouteV8,
 ): ScreenResult = registry.onSession(id) { it.setStreamAudioRoute(route) }
-
-suspend fun ScreenController.refreshDisplays(id: String): ScreenAnswer<DisplaysCatalog> = fetchDisplays(id)
 
 suspend fun ScreenController.refresh(id: String): ScreenResult = registry.onSession(id, PcScreenSession::read)
 

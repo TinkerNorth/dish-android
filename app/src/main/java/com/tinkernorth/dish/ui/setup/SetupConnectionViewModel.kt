@@ -77,6 +77,7 @@ class SetupConnectionViewModel
             val link: LinkState,
             val server: DiscoveredServer,
             val compat: DishProtocolCompat = DishProtocolCompat.UNKNOWN,
+            val holdsPairing: Boolean = true,
         )
 
         // A Moonlight host is picked, never connected: pairing is remembered trust and the
@@ -340,7 +341,7 @@ class SetupConnectionViewModel
             // A remembered host reappearing on Wi-Fi reconnects itself once; the
             // manager skips the pair handshake when it already holds the key.
             hosts.forEach { host ->
-                if (host.link == LinkState.Saved && host.id !in autoReconnected) {
+                if (host.holdsPairing && host.link == LinkState.Saved && host.id !in autoReconnected) {
                     autoReconnected += host.id
                     satellite.connect(host.server, ConnectIntent.AUTO_RECONNECT)
                 }
@@ -378,21 +379,25 @@ class SetupConnectionViewModel
             // The coordinator's summary carries the reactive LinkState; prefer it,
             // and fall back to a computed state for a freshly discovered host the
             // coordinator hasn't surfaced yet.
-            val liveById = summaries.filter { it.kind == ConnectionKind.SATELLITE }.associate { it.id to it.live }
-            val ids = discoveredById.keys + liveById.keys + conns.keys
+            val summaryById = summaries.filter { it.kind == ConnectionKind.SATELLITE }.associateBy { it.id }
+            val ids = discoveredById.keys + summaryById.keys + conns.keys
             return ids.mapNotNull { id ->
                 val server = conns[id]?.server?.value ?: discoveredById[id] ?: return@mapNotNull null
+                val summary = summaryById[id]
+                val refused = id in stale
                 Host(
                     id = id,
                     name = server.name,
                     link =
-                        liveById[id] ?: satelliteLinkState(
+                        summary?.live ?: satelliteLinkState(
                             state = conns[id]?.state?.value,
-                            isStale = id in stale,
+                            hasSharedKey = false,
+                            refusedByHost = refused,
                             isDiscovered = id in discoveredById,
                         ),
                     server = server,
                     compat = features[id]?.compat ?: DishProtocolCompat.UNKNOWN,
+                    holdsPairing = summary?.holdsPairing ?: refused,
                 )
             }
         }

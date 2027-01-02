@@ -5,10 +5,8 @@ package com.tinkernorth.dish.ui.tv
 
 import android.view.InputDevice
 import android.view.KeyEvent
-import android.view.MotionEvent
 import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlaySpec
-import com.tinkernorth.dish.composer.PlayPillMenuSpec
 
 /**
  * Pure key classification on a TV's play surface (D-97 amending D-92/D-96):
@@ -18,7 +16,7 @@ import com.tinkernorth.dish.composer.PlayPillMenuSpec
  *   non-gamepad D-pad keys) summon the Command Overlay safely focused on `Leave stream`.
  * - `KEYCODE_MEDIA_STOP` leaves the stream immediately.
  * - Controller chords (`LB+RB+Select+Start`, `Hold Select+Start 600 ms`, `Hold Start 800 ms`) are
- *   tracked separately by [PlayChordTracker] without leaking to the PC.
+ *   tracked in native `SlotTable` without leaking to the PC.
  */
 enum class TvPlayKeyAction {
     LEAVE,
@@ -34,13 +32,6 @@ enum class TvMenuKeyAction {
     ACTIVATE,
     MOVE_FOCUS,
     PASS_THROUGH,
-}
-
-/** Legacy row enum retained for focus reconciliation unit coverage. */
-enum class TvPlayMenuRow {
-    SOUND_HERE,
-    PICTURE_FIGURES,
-    CLOSE_APP,
 }
 
 fun classifyTvPlayKey(
@@ -130,24 +121,6 @@ private fun isTvSystemPassThroughKey(keyCode: Int): Boolean =
         else -> false
     }
 
-/** True when a pointing remote or mouse hovers or moves over the TV play surface. */
-fun isTvPointerHoverEvent(
-    source: Int,
-    action: Int,
-): Boolean {
-    val isPointer = (source and InputDevice.SOURCE_CLASS_POINTER) == InputDevice.SOURCE_CLASS_POINTER
-    if (!isPointer) return false
-    return action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_ENTER
-}
-
-/** Computes visible TV Play pill menu rows in exact D-92 / `model/play.py#pill_menu` order. */
-fun tvPlayMenuRowsFor(spec: PlayPillMenuSpec): List<TvPlayMenuRow> =
-    buildList {
-        if (spec.showSoundHere) add(TvPlayMenuRow.SOUND_HERE)
-        if (spec.pictureFigures != null) add(TvPlayMenuRow.PICTURE_FIGURES)
-        if (spec.closeableApp != null) add(TvPlayMenuRow.CLOSE_APP)
-    }
-
 /** Computes the D-96/D-97 TV Command Overlay horizontal action bar and initial focus (`Leave stream`). */
 fun tvOverlayActionsFor(spec: PlayOverlaySpec): List<PlayOverlayAction> = spec.actions.filter { it != PlayOverlayAction.CONTROLS }
 
@@ -166,28 +139,4 @@ fun nextTvOverlayAction(
             else -> idx
         }
     return actions[nextIdx]
-}
-
-/** Keeps focus on the same row or its nearest surviving neighbor when the legacy TV pill menu rows change. */
-fun reconcileTvMenuFocus(
-    previous: List<TvPlayMenuRow>,
-    updated: List<TvPlayMenuRow>,
-    focused: TvPlayMenuRow?,
-): TvPlayMenuRow? {
-    if (updated.isEmpty()) return null
-    if (focused != null && focused in updated) return focused
-    val prevIdx = if (focused != null) previous.indexOf(focused) else 0
-    val targetIdx = prevIdx.coerceIn(0, updated.lastIndex)
-    return updated[targetIdx]
-}
-
-/** Retained for legacy tests; D-97 forwards TV-attached gamepads directly instead of showing a refusal notice. */
-class TvGamepadNoticeGate {
-    private var shown = false
-
-    fun consumeFirstNotice(): Boolean {
-        if (shown) return false
-        shown = true
-        return true
-    }
 }

@@ -15,12 +15,12 @@ import com.tinkernorth.dish.core.net.moonlight.options
 import com.tinkernorth.dish.core.net.moonlight.parseResponseHead
 import com.tinkernorth.dish.core.net.moonlight.play
 import com.tinkernorth.dish.core.net.moonlight.setup
+import com.tinkernorth.dish.core.net.openDirectLanSocket
 import com.tinkernorth.dish.core.net.urlHost
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
-import java.net.Socket
 
 /**
  * Runs the plaintext RTSP handshake (OPTIONS -> DESCRIBE -> SETUP x3 -> ANNOUNCE
@@ -162,7 +162,7 @@ class MoonlightRtspClient(
     private fun send(request: Request): Response? {
         stage = "${request.command} (CSeq ${request.cseq})"
         return try {
-            Socket().use { socket ->
+            openDirectLanSocket().use { socket ->
                 socket.connect(InetSocketAddress(address, rtspPort), CONNECT_TIMEOUT_MS)
                 socket.soTimeout = READ_TIMEOUT_MS
                 Log.d(TAG, "-> $stage")

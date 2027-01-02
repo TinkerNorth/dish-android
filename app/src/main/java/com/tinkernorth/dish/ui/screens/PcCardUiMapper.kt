@@ -32,13 +32,6 @@ import com.tinkernorth.dish.ui.main.CardButtonEmphasis
 import com.tinkernorth.dish.ui.main.resolveCardText
 import java.util.Locale
 
-internal fun satelliteKnownCardUi(
-    context: Context,
-    row: SatelliteRow.Known,
-    selected: Boolean = false,
-    includeLiveTelemetry: Boolean = true,
-): DishPcCardUi = satelliteKnownCardUiForPlatform(context, row, selected, includeLiveTelemetry, isTelevision = false)
-
 internal fun satelliteKnownCardUiForPlatform(
     context: Context,
     row: SatelliteRow.Known,

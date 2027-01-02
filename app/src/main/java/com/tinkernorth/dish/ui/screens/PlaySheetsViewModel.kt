@@ -176,11 +176,15 @@ class PlaySheetsViewModel
             mode: CastOverlayMode,
         ) = launchCoordinator.setCastTvOverlay(connectionId, mode)
 
+        val wakingConnectionIds: StateFlow<Set<String>> get() = launchCoordinator.wakingConnectionIds
+
         fun wakePc(
             connectionId: String,
             macAddress: String,
             hostIp: String?,
         ) = launchCoordinator.wakePc(connectionId, macAddress, hostIp)
+
+        fun cancelWakePc(connectionId: String) = launchCoordinator.cancelWakePc(connectionId)
 
         fun onJoinActiveStream(
             connectionId: String,

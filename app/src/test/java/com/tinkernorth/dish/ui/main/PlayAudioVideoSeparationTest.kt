@@ -26,7 +26,6 @@ import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.VideoStreamConfig
 import com.tinkernorth.dish.core.model.VideoStreamOverride
 import com.tinkernorth.dish.core.model.classifyAudioReconfigurePath
-import com.tinkernorth.dish.core.model.classifyLiveReconfigurePath
 import com.tinkernorth.dish.core.model.classifyVideoReconfigurePath
 import com.tinkernorth.dish.core.model.mergeStreamDomainOverrides
 import com.tinkernorth.dish.source.screen.ProbedAudioOutput
@@ -84,19 +83,6 @@ class PlayAudioVideoSeparationTest {
         assertEquals(
             LiveReconfigurePath.FAST_PATH_3_RECONNECT,
             classifyAudioReconfigurePath(before, after, isMoonlight = true, liveAudioSwitchSupported = false),
-        )
-        assertEquals(
-            LiveReconfigurePath.FAST_PATH_2_IN_PLACE,
-            classifyLiveReconfigurePath(
-                before =
-                    com.tinkernorth.dish.core.model
-                        .StreamQuickSettings(audioChannels = StreamAudioChannelsPreference.SURROUND_71),
-                after =
-                    com.tinkernorth.dish.core.model
-                        .StreamQuickSettings(audioChannels = StreamAudioChannelsPreference.STEREO),
-                isMoonlight = false,
-                liveAudioSwitchSupported = true,
-            ),
         )
     }
 

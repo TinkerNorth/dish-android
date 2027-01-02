@@ -77,4 +77,14 @@ class SatelliteHostFacts
             catalog.migrateConnection(oldId, newId)
             capabilities.migrateConnection(oldId, newId)
         }
+
+        fun clearConnection(connectionId: String) {
+            features.clearConnection(connectionId)
+            runtime.clearConnection(connectionId)
+            motionBackend.clearConnection(connectionId)
+            catalog.clearConnection(connectionId)
+            capabilities.clearConnection(connectionId)
+            screen.grants.clearConnection(connectionId)
+            rememberedMacs?.clearHost(connectionId)
+        }
     }

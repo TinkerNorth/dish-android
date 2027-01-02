@@ -14,7 +14,6 @@ import com.tinkernorth.dish.core.net.moonlight.androidKeyCodeToHidUsage
 import com.tinkernorth.dish.core.net.moonlight.announceSdp
 import com.tinkernorth.dish.core.net.moonlight.decodeMoonlightEvent
 import com.tinkernorth.dish.core.net.moonlight.detectMoonlightVendor
-import com.tinkernorth.dish.core.net.moonlight.frameFecStatus
 import com.tinkernorth.dish.core.net.moonlight.hidUsageToWin32Vk
 import com.tinkernorth.dish.core.net.moonlight.keyEvent
 import com.tinkernorth.dish.core.net.moonlight.mouseHScroll
@@ -162,7 +161,6 @@ class UniversalHostDiscoveryAndProberTest {
         assertEquals(40, penEvent(1, 1, 0, 0.25f, 0.75f, 0.5f).size)
         assertEquals(20, requestRfi(10L, 12L).size)
         assertEquals(8, requestIdrFrame().size)
-        assertEquals(24, frameFecStatus(1, 5, 4, 1, 1, 100).size)
     }
 
     @Test

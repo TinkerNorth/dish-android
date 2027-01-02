@@ -4,6 +4,10 @@
 package com.tinkernorth.dish.fakes
 
 import com.tinkernorth.dish.core.net.WakeOnLanPort
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class WakeRequest(
     val connectionId: String,
@@ -13,6 +17,9 @@ data class WakeRequest(
 
 /** Deterministic named fake for [WakeOnLanPort]. */
 class FakeWakeOnLanPort : WakeOnLanPort {
+    private val _wakingConnectionIds = MutableStateFlow<Set<String>>(emptySet())
+    override val wakingConnectionIds: StateFlow<Set<String>> = _wakingConnectionIds.asStateFlow()
+
     val requests = mutableListOf<WakeRequest>()
     val cancelledIds = mutableListOf<String>()
 
@@ -24,9 +31,11 @@ class FakeWakeOnLanPort : WakeOnLanPort {
         isReachable: (String) -> Boolean,
     ) {
         requests.add(WakeRequest(connectionId, macAddress, hostIp))
+        _wakingConnectionIds.update { it + connectionId }
     }
 
     override fun cancel(connectionId: String) {
         cancelledIds.add(connectionId)
+        _wakingConnectionIds.update { it - connectionId }
     }
 }

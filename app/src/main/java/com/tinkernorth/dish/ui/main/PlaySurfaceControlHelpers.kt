@@ -119,16 +119,14 @@ internal class PlaySurfaceDockAndImeHelper(
         } else {
             val proxy = rt.binding.playImeProxy
             proxy.requestFocus()
-            val shown = deps.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(proxy, 0) ?: false
-            if (shown) Unit
+            deps.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(proxy, 0)
         }
     }
 
     fun hideSoftKeyboard(rt: PlaySurfaceRuntime) {
         rt.inputBridge.releaseAllStickyModifiers()
         val imm = deps.context.getSystemService(InputMethodManager::class.java)
-        val hidden = imm?.hideSoftInputFromWindow(rt.binding.playImeProxy.windowToken, 0) ?: false
-        if (hidden) Unit
+        imm?.hideSoftInputFromWindow(rt.binding.playImeProxy.windowToken, 0)
         reconcilePointerCapture()
     }
 
@@ -142,17 +140,15 @@ internal class PlaySurfaceDockAndImeHelper(
 
     fun scrollMouseDock(delta120: Int) {
         val buttons = if (deps.viewModel.controlsChrome.value.dragLocked) ROUTER_MOUSE_BTN_LEFT else 0
-        val sent =
-            runtimeProvider()?.inputBridge?.router?.sendPointerRel(
-                dx = 0,
-                dy = 0,
-                buttons = buttons,
-                wheelV = delta120,
-                wheelH = 0,
-                rawGame = false,
-                eventTimeUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US,
-            ) == true
-        if (sent) Unit
+        runtimeProvider()?.inputBridge?.router?.sendPointerRel(
+            dx = 0,
+            dy = 0,
+            buttons = buttons,
+            wheelV = delta120,
+            wheelH = 0,
+            rawGame = false,
+            eventTimeUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US,
+        )
     }
 
     private fun releaseDockPulse() {

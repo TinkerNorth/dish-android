@@ -43,16 +43,3 @@ internal fun writeControllerTouch(
     dst.putFloat(pressure)
     dst.flip()
 }
-
-fun controllerTouch(
-    controllerNumber: Int,
-    eventType: Int,
-    pointerId: Int,
-    x: Float,
-    y: Float,
-    pressure: Float,
-): ByteArray {
-    val buf = ByteBuffer.allocate(CONTROLLER_TOUCH_LEN)
-    writeControllerTouch(buf, controllerNumber, eventType, pointerId, x, y, pressure)
-    return buf.toByteArray()
-}

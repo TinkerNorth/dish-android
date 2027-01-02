@@ -129,8 +129,11 @@ class DefaultPlaySurfaceNativeGateway
             desktopMode: Boolean,
             overlayOpen: Boolean,
         ) {
-            val result = runCatching { PhysicalSlotNative.setPlayInterceptFlags(active, desktopMode, overlayOpen) }
-            if (result.isFailure) Unit
+            try {
+                PhysicalSlotNative.setPlayInterceptFlags(active, desktopMode, overlayOpen)
+            } catch (_: UnsatisfiedLinkError) {
+                // Native library is absent in host JVM unit tests.
+            }
         }
 
         override fun getPackedSessionMode(handle: Int): Long =

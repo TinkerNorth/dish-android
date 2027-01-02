@@ -3,10 +3,8 @@
 
 package com.tinkernorth.dish.source.screen
 
-import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.RememberedScreenApps
 import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.core.model.ScreenTelemetrySnapshot
 import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.ViewerStatus
 import com.tinkernorth.dish.core.model.toRememberedScreenApp
@@ -25,16 +23,6 @@ fun ScreenController.readCursor(
     id: String,
     rgbaScratch: ByteArray? = null,
 ): HardwareCursorState? = registry.sessionOf(id)?.readCursor(rgbaScratch)
-
-fun ScreenController.telemetrySnapshot(
-    id: String,
-    pipeline: HostScreenPipeline? = null,
-): ScreenTelemetrySnapshot? {
-    val status = viewerStatus(id)
-    val stream = screens.screenOf(id)?.state?.stream
-    if (status == null && stream == null) return null
-    return screenTelemetrySnapshotOf(status, stream, pipeline)
-}
 
 fun ScreenController.setLocalPicturePacing(
     id: String,

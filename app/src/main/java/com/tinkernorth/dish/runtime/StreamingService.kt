@@ -80,6 +80,8 @@ class StreamingService : Service() {
 
     @Inject lateinit var handle: StreamingServiceHandle
 
+    @Inject lateinit var rumbleLifecycle: RumbleLifecycleController
+
     @Inject @MainDispatcher
     lateinit var main: CoroutineDispatcher
 
@@ -159,10 +161,16 @@ class StreamingService : Service() {
         ).copy(soundAlone = soundAlone.state.value)
 
     override fun onDestroy() {
+        rumbleLifecycle.onStreamingStopped()
         handle.detach(this)
         watching.cancel()
         liveness.markGone()
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        rumbleLifecycle.onStreamingStopped()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -429,28 +437,6 @@ private data class PostedControllerKey(
     val access: NotificationAccess,
 )
 
-/** What one start command asks of the service; every unknown action is a re-assert. */
-internal enum class StreamingCommand {
-    STOP_ALL,
-    TOGGLE_MIC,
-    NOTE_DISMISSAL,
-    TOGGLE_SOUND_PLAY_PAUSE,
-    STOP_SOUND,
-    DISMISS_PAUSED_SOUND,
-    REASSERT,
-}
-
-internal fun streamingCommandFor(action: String?): StreamingCommand =
-    when (action) {
-        StreamingService.ACTION_STOP_ALL -> StreamingCommand.STOP_ALL
-        StreamingService.ACTION_TOGGLE_MIC -> StreamingCommand.TOGGLE_MIC
-        StreamingService.ACTION_NOTICE_DISMISSED -> StreamingCommand.NOTE_DISMISSAL
-        StreamingService.ACTION_TOGGLE_SOUND_PLAY_PAUSE -> StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE
-        StreamingService.ACTION_STOP_SOUND -> StreamingCommand.STOP_SOUND
-        StreamingService.ACTION_DISMISS_PAUSED_SOUND -> StreamingCommand.DISMISS_PAUSED_SOUND
-        else -> StreamingCommand.REASSERT
-    }
-
 internal fun effectiveForegroundModeFor(snapshot: StreamingSnapshot): ForegroundMode {
     val desired = desiredForegroundModeFor(snapshot)
     return when {
@@ -464,20 +450,6 @@ internal fun tryDeclareFirstGranted(
     modes: List<ForegroundMode>,
     attempt: (ForegroundMode) -> Boolean,
 ): Boolean = modes.any(attempt)
-
-internal enum class ServiceAnswer { PROMOTE, HAND_TO_THE_BUTTONS }
-
-internal fun serviceAnswerFor(command: StreamingCommand): ServiceAnswer =
-    when (command) {
-        StreamingCommand.REASSERT -> ServiceAnswer.PROMOTE
-        StreamingCommand.STOP_ALL,
-        StreamingCommand.TOGGLE_MIC,
-        StreamingCommand.NOTE_DISMISSAL,
-        StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE,
-        StreamingCommand.STOP_SOUND,
-        StreamingCommand.DISMISS_PAUSED_SOUND,
-        -> ServiceAnswer.HAND_TO_THE_BUTTONS
-    }
 
 internal data class MicNotificationUi(
     @param:StringRes val stateRes: Int,

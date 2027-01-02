@@ -33,7 +33,7 @@ import com.tinkernorth.dish.ui.theme.DishType
 
 /**
  * Route-first Binding card (D-89) built directly on Foundation [DishCard], [DishText],
- * [DishWrapRow], [DishTonalIconButton], and Canvas-native marks. Supports lazy on-demand context
+ * [DishWrapRow] and Canvas-native marks. Supports lazy on-demand context
  * menus (`onResolveMenuItems` invoked strictly on long-press / right-click) and `O(visible)` leaf
  * telemetry slots ([batteryBadge], [telemetryFooter]).
  */

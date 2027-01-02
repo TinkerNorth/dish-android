@@ -16,11 +16,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,8 +31,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.ui.kit.DishEyebrow
@@ -43,83 +39,6 @@ import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
-
-enum class AppLibraryFilter {
-    RECENT,
-    LAUNCHERS,
-    GAMES,
-}
-
-@Immutable
-data class AppLibraryTileUi(
-    val id: String,
-    val name: String,
-    val kind: ScreenAppKind,
-    val running: Boolean,
-    val category: String?,
-    val hasArt: Boolean,
-)
-
-fun filterAppLibraryTiles(
-    apps: List<ScreenApp>,
-    filter: AppLibraryFilter,
-): List<AppLibraryTileUi> {
-    val filtered =
-        when (filter) {
-            AppLibraryFilter.RECENT -> apps
-            AppLibraryFilter.LAUNCHERS -> apps.filter(::isPinnedLauncherApp)
-            AppLibraryFilter.GAMES -> apps.filterNot(::isPinnedLauncherApp)
-        }
-    return filtered.map { app ->
-        AppLibraryTileUi(
-            id = app.id,
-            name = app.name,
-            kind = app.kind,
-            running = app.running,
-            category = app.category,
-            hasArt = app.hasArt,
-        )
-    }
-}
-
-fun appLibraryColumnsFor(
-    isTelevision: Boolean,
-    isTablet: Boolean,
-): Int =
-    when {
-        isTelevision -> 5
-        isTablet -> 4
-        else -> 2
-    }
-
-/** Legacy entry point delegating to [RichAppLibraryScreen] with sensible defaults. */
-@Composable
-fun AppLibraryScreen(
-    hostId: String,
-    pcName: String,
-    apps: DishList<ScreenApp>,
-    columns: Int,
-    onLaunchApp: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val items = remember(apps, hostId) { DishList(buildAppLibraryItems(apps, emptyMap(), hostId = hostId)) }
-    RichAppLibraryScreen(
-        hostId = hostId,
-        pcName = pcName,
-        items = items,
-        isRefreshing = false,
-        onRefresh = {},
-        onBack = {},
-        onLaunchApp = onLaunchApp,
-        onCloseApp = { _, _ -> },
-        resolveGameEditorUi = { StreamSettingsEditorUi(effective = StreamQuickSettings()) },
-        onGameOverrideChange = { _, _ -> },
-        onGameEffectiveChange = { _, _ -> },
-        onResetGameOverride = {},
-        fixedColumns = columns.takeIf { it > 0 },
-        modifier = modifier,
-    )
-}
 
 /**
  * Rich Offline Game Library (`D-104`) + Pre-Launch Per-Game Settings (`D-103`):

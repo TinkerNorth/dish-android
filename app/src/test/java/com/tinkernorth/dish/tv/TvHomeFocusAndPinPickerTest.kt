@@ -16,11 +16,9 @@ import com.tinkernorth.dish.ui.tv.TvLaneActionKind
 import com.tinkernorth.dish.ui.tv.TvLaneFocusSpec
 import com.tinkernorth.dish.ui.tv.TvLaneTileSpec
 import com.tinkernorth.dish.ui.tv.reconcileTvHomeFocus
-import com.tinkernorth.dish.ui.tv.reconcileTvMenuFocus
 import com.tinkernorth.dish.ui.tv.tvHomeStart
 import com.tinkernorth.dish.ui.tv.tvLaneOrder
 import com.tinkernorth.dish.ui.tv.tvLaneStart
-import com.tinkernorth.dish.ui.tv.tvScrolledOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -177,22 +175,6 @@ class TvHomeFocusAndPinPickerTest {
                 userPressedKey = true,
             ),
         )
-    }
-
-    @Test
-    fun `reconcileTvMenuFocus keeps existing row or moves to next remaining or previous when last`() {
-        val before = listOf("Sound here", "Picture", "Close app")
-        assertEquals("Picture", reconcileTvMenuFocus(before, listOf("Picture", "Close app"), "Picture"))
-        assertEquals("Picture", reconcileTvMenuFocus(before, listOf("Picture", "Close app"), "Sound here"))
-        assertEquals("Picture", reconcileTvMenuFocus(before, listOf("Sound here", "Picture"), "Close app"))
-        assertNull(reconcileTvMenuFocus(before, emptyList(), "Picture"))
-    }
-
-    @Test
-    fun `tvScrolledOffset keeps lane whole with minimal scroll and top-aligns tall lanes`() {
-        assertEquals(0, tvScrolledOffset(top = 48, bottom = 346, room = 486))
-        assertEquals(172, tvScrolledOffset(top = 360, bottom = 658, room = 486))
-        assertEquals(100, tvScrolledOffset(top = 100, bottom = 700, room = 486))
     }
 
     @Test

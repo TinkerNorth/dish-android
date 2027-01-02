@@ -27,7 +27,7 @@ import javax.inject.Singleton
 /**
  * Discovers Punktfunk streaming hosts over mDNS (`_punktfunk._udp.`) alongside Satellite and
  * Sunshine/Apollo/Wolf (D-98). Hosts connect via Punktfunk's `--gamestream` surface today while
- * preserving native Punktfunk vendor identity behind [com.tinkernorth.dish.core.net.HostProtocolAdapter].
+ * preserving native Punktfunk vendor identity.
  */
 @Singleton
 class MdnsPunktfunkDiscovery

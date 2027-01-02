@@ -3,22 +3,27 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.net.WOL_POLL_BUDGET_MS
+import com.tinkernorth.dish.core.net.WOL_RECONNECT_POLL_MS
 import com.tinkernorth.dish.core.net.WakeOnLanPort
 import com.tinkernorth.dish.core.net.sendWakeOnLan
 import com.tinkernorth.dish.di.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Layer-2 Wake-on-LAN coordinator dispatching magic packets on an injected `@IoDispatcher`
- * and polling reconnect until the PC becomes reachable or the budget expires.
+ * and polling reconnect until the PC becomes reachable, cancelled, or the shared 90 s budget expires.
  */
 @Singleton
 class WakeOnLanCoordinator internal constructor(
@@ -32,7 +37,10 @@ class WakeOnLanCoordinator internal constructor(
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
     ) : this(scope, ioDispatcher, ::sendWakeOnLan)
 
-    private val wakeJobs = ConcurrentHashMap<String, Job>()
+    private val lock = Any()
+    private val wakeJobs = LinkedHashMap<String, Job>()
+    private val _wakingConnectionIds = MutableStateFlow<Set<String>>(emptySet())
+    override val wakingConnectionIds: StateFlow<Set<String>> = _wakingConnectionIds.asStateFlow()
 
     override fun wakePc(
         connectionId: String,
@@ -41,9 +49,8 @@ class WakeOnLanCoordinator internal constructor(
         reconnect: (String) -> Unit,
         isReachable: (String) -> Boolean,
     ) {
-        wakeJobs.remove(connectionId)?.cancel()
-        wakeJobs[connectionId] =
-            scope.launch {
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
                 val sent = withContext(ioDispatcher) { sendPacket(macAddress, hostIp) }
                 if (!sent) return@launch
                 var elapsedMs = 0L
@@ -54,14 +61,33 @@ class WakeOnLanCoordinator internal constructor(
                     if (isReachable(connectionId)) break
                 }
             }
+        val prior =
+            synchronized(lock) {
+                val previous = wakeJobs.put(connectionId, job)
+                _wakingConnectionIds.value = wakeJobs.keys.toSet()
+                previous
+            }
+        prior?.cancel()
+        job.invokeOnCompletion {
+            synchronized(lock) {
+                if (wakeJobs[connectionId] === job) {
+                    wakeJobs.remove(connectionId)
+                    _wakingConnectionIds.value = wakeJobs.keys.toSet()
+                }
+            }
+        }
+        job.start()
     }
 
     override fun cancel(connectionId: String) {
-        wakeJobs.remove(connectionId)?.cancel()
-    }
-
-    private companion object {
-        const val WOL_POLL_BUDGET_MS = 15_000L
-        const val WOL_RECONNECT_POLL_MS = 5_000L
+        val prior =
+            synchronized(lock) {
+                val removed = wakeJobs.remove(connectionId)
+                if (removed != null) {
+                    _wakingConnectionIds.value = wakeJobs.keys.toSet()
+                }
+                removed
+            }
+        prior?.cancel()
     }
 }

@@ -27,13 +27,17 @@ class TrackpadPickStore
             pick: TrackpadPick,
         ) {
             repo.put(TrackpadPickPreference(slotId = slotId, pick = pick.wire))
-            setState { it + (slotId to pick) }
+            if (!repo.isUnreadable) {
+                setState { it + (slotId to pick) }
+            }
         }
 
         fun pickFor(slotId: String): TrackpadPick? = state.value[slotId]
 
         fun forget(slotId: String) {
             repo.remove(slotId)
-            setState { it - slotId }
+            if (!repo.isUnreadable) {
+                setState { it - slotId }
+            }
         }
     }

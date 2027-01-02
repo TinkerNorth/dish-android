@@ -4,8 +4,6 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
-import android.util.Log
-import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.interfaces.KeyedRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,10 +38,23 @@ class RememberedScreenGrantRepository
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
 
+        private val storage =
+            SafeJsonPref(
+                prefsProvider = { prefs },
+                key = KEY_GRANTS,
+                json = json,
+                serializer = ListSerializer(RememberedScreenGrant.serializer()),
+                empty = emptyList(),
+                logTag = TAG,
+                decodeFailureMessage =
+                    "Failed to decode the remembered screen grants; treating them as empty. " +
+                        "User-facing impact: a PC's screen is offered again only once that PC has answered.",
+            )
+
         // SharedPreferences is atomic per key; read-modify-write of the list is not.
         private val writeLock = Any()
 
-        private val _entries = MutableStateFlow(readAllFromPrefs())
+        private val _entries = MutableStateFlow(storage.read().associateBy { it.id })
 
         val entries: StateFlow<Map<String, RememberedScreenGrant>> = _entries.asStateFlow()
 
@@ -60,7 +71,12 @@ class RememberedScreenGrantRepository
 
         override fun remove(key: String) = change { it - key }
 
-        override fun clear() = change { emptyMap() }
+        override fun clear() {
+            synchronized(writeLock) {
+                storage.clear()
+                _entries.value = emptyMap()
+            }
+        }
 
         /** What [fromId] answered is what [toId] did: one PC, known by a new id. */
         fun move(
@@ -77,24 +93,8 @@ class RememberedScreenGrantRepository
                 val before = _entries.value
                 val after = step(before)
                 if (after == before) return
-                val raw = json.encodeToString(ListSerializer(RememberedScreenGrant.serializer()), after.values.toList())
-                prefs.edit { putString(KEY_GRANTS, raw) }
-                _entries.value = after
+                if (storage.write(after.values.toList())) _entries.value = after
             }
-        }
-
-        private fun readAllFromPrefs(): Map<String, RememberedScreenGrant> {
-            val raw = prefs.getString(KEY_GRANTS, null) ?: return emptyMap()
-            return runCatching { json.decodeFromString(ListSerializer(RememberedScreenGrant.serializer()), raw) }
-                .getOrElse { err ->
-                    Log.w(
-                        TAG,
-                        "Failed to decode the remembered screen grants; treating them as empty. " +
-                            "User-facing impact: a PC's screen is offered again only once that PC has answered. " +
-                            "Cause: ${err.javaClass.simpleName}",
-                    )
-                    emptyList()
-                }.associateBy { it.id }
         }
 
         private companion object {

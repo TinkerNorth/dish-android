@@ -3,10 +3,8 @@
 
 package com.tinkernorth.dish.source.store
 
-import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
 import com.tinkernorth.dish.di.UserPrefs
 import com.tinkernorth.dish.source.billing.ExpectedPlan
 import com.tinkernorth.dish.source.billing.SupporterPlanMemory
@@ -15,12 +13,8 @@ import javax.inject.Singleton
 
 private const val KEY_TOKEN = "supporter_plan_token"
 private const val KEY_PLAN = "supporter_plan_id"
-private const val KEY_ACTIVE = "supporter_active"
 private const val KEY_EXPECTED_PLAN = "supporter_plan_expected"
 private const val KEY_EXPECTED_FROM = "supporter_plan_expected_from"
-
-internal fun storedSupporterActive(context: Context): Boolean =
-    context.getSharedPreferences(USER_PREFERENCES_NAME, Context.MODE_PRIVATE).getBoolean(KEY_ACTIVE, false)
 
 @Singleton
 class SupporterPlanStore
@@ -28,12 +22,6 @@ class SupporterPlanStore
     constructor(
         @UserPrefs private val prefs: SharedPreferences,
     ) : SupporterPlanMemory {
-        internal constructor(context: Context) : this(context.getSharedPreferences(USER_PREFERENCES_NAME, Context.MODE_PRIVATE))
-
-        override var supporterActive: Boolean
-            get() = prefs.getBoolean(KEY_ACTIVE, false)
-            set(value) = prefs.edit { putBoolean(KEY_ACTIVE, value) }
-
         override fun planFor(purchaseToken: String): String? =
             prefs.getString(KEY_PLAN, null)?.takeIf { prefs.getString(KEY_TOKEN, null) == purchaseToken }
 

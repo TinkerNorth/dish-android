@@ -274,9 +274,11 @@ class SoundAloneAndFocusTest {
         val usb = mockk<UsbGamepadManager>(relaxed = true)
         val screenController = mockk<ScreenController>(relaxed = true)
         val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
+        val rumble = mockk<com.tinkernorth.dish.hotpath.input.RumbleRouter>(relaxed = true)
 
-        StreamingStop(streaming, service, satellite, moonlight, btRegistry, usb, screenController, soundAlone).stopEverything()
+        StreamingStop(streaming, service, satellite, moonlight, btRegistry, usb, screenController, soundAlone, rumble).stopEverything()
 
+        verify(exactly = 1) { rumble.cancelAll() }
         verify(exactly = 1) { soundAlone.clearOnStopAll() }
         verify(exactly = 1) { screenController.stopAllImmediately() }
         verify(exactly = 1) { moonlight.disconnectAll() }

@@ -203,33 +203,6 @@ data class StreamTelemetry(
     val softwareEncoder: Boolean = false,
 )
 
-// Canonical 14-field per-stage telemetry contract (D-95, contracts/screen-telemetry.json) plus
-// lock-free local client presentation & jitter counters. Unmeasured timing values are 0 and
-// unmeasured lossPerMillion is null.
-data class ScreenTelemetrySnapshot(
-    val captureUs: Long = 0,
-    val encodeUs: Long = 0,
-    val hostQueueUs: Long = 0,
-    val networkRttUs: Long = 0,
-    val clientDecodeUs: Long = 0,
-    val clientPipelineUs: Long = 0,
-    val fps: Int = 0,
-    val bitrateBps: Long = 0,
-    val lossPerMillion: Long? = null,
-    val codec: String = "",
-    val hdr: String = "",
-    val displayMode: String = "",
-    val strategyActive: String = "",
-    val soundStrategyActive: String = "",
-    val clientPresentUs: Long = 0,
-    val jitterUs: Long = 0,
-    val framesLost: Long = 0,
-    val framesRepaired: Long = 0,
-    val virtualRefreshHz: Int = 0,
-    val encoderName: String? = null,
-    val softwareEncoder: Boolean = false,
-)
-
 // The stream this device was offered. A stream's id, keys and picture never change; it may gain or
 // lose its sound while it lives.
 data class ScreenStream(
@@ -315,16 +288,6 @@ data class ScreenState(
 
 data class ScreenLibrary(
     val apps: List<ScreenApp> = emptyList(),
-)
-
-data class HostProbeIdentity(
-    val name: String,
-    val machineId: String,
-    val protocolVersion: Int,
-    val udpPort: Int,
-    val httpPort: Int,
-    val macAddress: String? = null,
-    val macAddresses: List<String> = emptyList(),
 )
 
 data class CastTarget(

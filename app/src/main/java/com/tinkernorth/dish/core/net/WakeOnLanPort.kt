@@ -3,8 +3,12 @@
 
 package com.tinkernorth.dish.core.net
 
+import kotlinx.coroutines.flow.StateFlow
+
 /** Narrow seam for Wake-on-LAN packet dispatch and reconnect polling so Layer-3 coordinators stay pure. */
 interface WakeOnLanPort {
+    val wakingConnectionIds: StateFlow<Set<String>>
+
     fun wakePc(
         connectionId: String,
         macAddress: String,
