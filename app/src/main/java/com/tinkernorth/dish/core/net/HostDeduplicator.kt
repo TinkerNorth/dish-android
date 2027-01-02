@@ -175,16 +175,29 @@ private fun parseBracketedAuthority(trimmed: String): AuthorityParseResult {
     val closeIdx = trimmed.indexOf(']')
     val host = if (closeIdx > 1) trimmed.substring(1, closeIdx).trim() else ""
     val tail = if (closeIdx > 1) trimmed.substring(closeIdx + 1).trim() else ""
+    val pct = host.indexOf('%')
+    val zoneOk =
+        pct < 0 ||
+            host.substring(pct + 1).let { z ->
+                z.isNotEmpty() && z.all { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-' }
+            }
     return when {
-        closeIdx <= 1 || !isIpv6Literal(host) -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
+        closeIdx <= 1 || !isIpv6Literal(host) || !zoneOk -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
         tail.isEmpty() -> AuthorityParseResult.Accepted(ParsedHostInput(host, explicitPort = null, isIpv6 = true))
         !tail.startsWith(':') -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
         else -> {
-            val port = parseValidTcpPort(tail.substring(1))
+            val portText = tail.substring(1).trim()
+            val port = portText.toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT }
             if (port == null) {
                 AuthorityParseResult.Rejected(AuthorityParseError.PORT_INVALID)
             } else {
-                validateWithUri("[$host]:$port", host, port, isIpv6 = true)
+                val bareIpv6 = host.substringBefore('%')
+                val validated = validateWithUri("[$bareIpv6]:$port", bareIpv6, port, isIpv6 = true)
+                if (validated is AuthorityParseResult.Accepted) {
+                    AuthorityParseResult.Accepted(ParsedHostInput(host, explicitPort = port, isIpv6 = true))
+                } else {
+                    validated
+                }
             }
         }
     }
@@ -192,7 +205,8 @@ private fun parseBracketedAuthority(trimmed: String): AuthorityParseResult {
 
 private fun parseHostColonPortAuthority(trimmed: String): AuthorityParseResult {
     val host = trimmed.substringBefore(':').trim()
-    val port = parseValidTcpPort(trimmed.substringAfter(':'))
+    val portText = trimmed.substringAfter(':').trim()
+    val port = portText.toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT }
     return when {
         host.isEmpty() -> AuthorityParseResult.Rejected(AuthorityParseError.HOST_MISSING)
         port == null -> AuthorityParseResult.Rejected(AuthorityParseError.PORT_INVALID)
@@ -206,6 +220,9 @@ private fun validateWithUri(
     port: Int?,
     isIpv6: Boolean,
 ): AuthorityParseResult {
+    if (!isIpv6 && isDisallowedNonCanonicalHost(host)) {
+        return AuthorityParseResult.Rejected(AuthorityParseError.HOST_INVALID)
+    }
     val uri = runCatching { URI("http://$authority") }.getOrNull()
     val expectedHost = if (isIpv6) "[$host]" else host
     val cleanComponents =
@@ -220,7 +237,24 @@ private fun validateWithUri(
     }
 }
 
-private fun parseValidTcpPort(raw: String): Int? = raw.trim().toIntOrNull()?.takeIf { it in 1..MAX_TCP_PORT }
+private fun isDisallowedNonCanonicalHost(host: String): Boolean {
+    if (host.endsWith('.')) return true
+    if (isIpv4Literal(host)) return false
+    val labels = host.split('.')
+    val allNumericOrHex =
+        labels.all { label ->
+            label.isNotEmpty() &&
+                (
+                    label.all(Char::isDigit) ||
+                        (
+                            (label.startsWith("0x", ignoreCase = true)) &&
+                                label.length > 2 &&
+                                label.substring(2).all { it.isHexDigit() }
+                        )
+                )
+        }
+    return allNumericOrHex
+}
 
 fun parseHostPortInput(raw: String): ParsedHostInput? {
     val cleaned =

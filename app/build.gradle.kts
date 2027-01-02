@@ -12,6 +12,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
@@ -25,6 +26,8 @@ import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.tasks.Jar
 import org.gradle.process.CommandLineArgumentProvider
 import org.gradle.process.ExecOperations
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,6 +41,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.androidx.baselineprofile)
+    jacoco
 }
 
 // Firebase plugins only apply when google-services.json is present so local builds without Firebase still work.
@@ -261,6 +265,11 @@ android {
         debug {
             // The debug build keeps the latency bench available for quick iteration.
             buildConfigField("boolean", "HOTPATH_BENCH", "true")
+            // Collect JVM unit-test coverage via AGP's built-in JaCoCo integration (zero
+            // Gradle 9 deprecation warnings, unlike kotlinx-kover 0.9.11 which calls deprecated
+            // Configuration.setVisible; zero APK instrumentation since enableAndroidTestCoverage
+            // stays false).
+            enableUnitTestCoverage = true
         }
         release {
             isMinifyEnabled = true
@@ -368,6 +377,10 @@ android {
             )
     }
 
+    testCoverage {
+        jacocoVersion = "0.8.16"
+    }
+
     testOptions {
         unitTests {
             isReturnDefaultValues = true
@@ -465,8 +478,21 @@ val hermeticGuardAsmClasspath =
         }
     }
 
+val pitestCli = configurations.dependencyScope("pitestCli")
+val pitestCliClasspath =
+    configurations.resolvable("pitestCliClasspath") {
+        extendsFrom(pitestCli.get())
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+        }
+    }
+
 dependencies {
     add(hermeticGuardAsm.name, libs.asm)
+    add(pitestCli.name, libs.pitest.command.line)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.profileinstaller)
@@ -526,6 +552,217 @@ dependencies {
 ktlint {
     android.set(true)
     verbose.set(true)
+}
+
+jacoco {
+    toolVersion = "0.8.16"
+}
+
+val jacocoClassExcludes =
+    listOf(
+        "**/BuildConfig.class",
+        "**/BuildConfig$*.class",
+        "**/R.class",
+        "**/R$*.class",
+        "**/*_Factory*.class",
+        "**/*_HiltModules*.class",
+        "**/Hilt_*.class",
+        "**/*_MembersInjector*.class",
+        "dagger/hilt/**",
+        "hilt_aggregated_deps/**",
+        "**/*ComposableSingletons*.class",
+        "**/*\$\$inlined\$*.class",
+        "com/tinkernorth/dish/bench/**",
+        "com/tinkernorth/dish/di/**",
+        "com/tinkernorth/dish/databinding/**",
+    )
+
+tasks.register<JacocoReport>("jacocoGithubDebugXmlReport") {
+    group = "verification"
+    description = "Generates filtered JaCoCo XML coverage report from testGithubDebugUnitTest (zero double test run)."
+    dependsOn("testGithubDebugUnitTest")
+
+    reports {
+        xml.required.set(true)
+        xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/githubDebug/report.xml"))
+        html.required.set(false)
+        csv.required.set(false)
+    }
+
+    val excludes = jacocoClassExcludes
+    val kotlinDir = tasks.named<KotlinCompile>("compileGithubDebugKotlin").flatMap { it.destinationDirectory }
+    val javaDir = tasks.named<JavaCompile>("compileGithubDebugJavaWithJavac").flatMap { it.destinationDirectory }
+
+    classDirectories.from(
+        objects.fileTree().from(kotlinDir).matching { exclude(excludes) },
+        objects.fileTree().from(javaDir).matching { exclude(excludes) },
+    )
+    sourceDirectories.from(
+        layout.projectDirectory.dir("src/main/java"),
+        layout.projectDirectory.dir("src/github/java"),
+        layout.projectDirectory.dir("src/donate/java"),
+    )
+    executionData.from(
+        layout.buildDirectory.file("outputs/unit_test_code_coverage/githubDebugUnitTest/testGithubDebugUnitTest.exec"),
+    )
+}
+
+class PitestCliArgumentProvider(
+    @get:OutputDirectory
+    val reportDir: DirectoryProperty,
+    @get:InputFiles
+    @get:Classpath
+    val testClasspath: ConfigurableFileCollection,
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val mutableCodeDirs: ConfigurableFileCollection,
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val sourceDirs: ConfigurableFileCollection,
+    @get:Input
+    val targetClasses: Property<String>,
+    @get:Input
+    val excludedClasses: Property<String>,
+    @get:Input
+    val targetTests: Property<String>,
+    @get:Input
+    val excludedTestClasses: Property<String>,
+    @get:Input
+    val threads: Property<String>,
+    @get:Input
+    val mutationThreshold: Property<String>,
+    @get:Input
+    val failWhenNoMutations: Property<String>,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> {
+        val outDir = reportDir.get().asFile
+        outDir.mkdirs()
+        val cpFile = File(outDir, "pitest-classpath.txt")
+        val mutableExisting = mutableCodeDirs.files.filter(File::exists)
+        val orderedEntries = LinkedHashSet<File>()
+        orderedEntries.addAll(mutableExisting)
+        orderedEntries.addAll(testClasspath.files.filter(File::exists))
+        cpFile.writeText(
+            orderedEntries.joinToString(separator = "\n", postfix = "\n") { it.absolutePath },
+        )
+        return listOf(
+            "--reportDir",
+            outDir.absolutePath,
+            "--classPathFile",
+            cpFile.absolutePath,
+            "--includeLaunchClasspath",
+            "true",
+            "--targetClasses",
+            targetClasses.get(),
+            "--excludedClasses",
+            excludedClasses.get(),
+            "--targetTests",
+            targetTests.get(),
+            "--excludedTestClasses",
+            excludedTestClasses.get(),
+            "--sourceDirs",
+            sourceDirs.files.filter(File::exists).joinToString(",") { it.absolutePath },
+            "--mutableCodePaths",
+            mutableCodeDirs.files.filter(File::exists).joinToString(",") { it.absolutePath },
+            "--threads",
+            threads.get(),
+            "--avoidCallsTo",
+            "kotlin.jvm.internal.Intrinsics,android.util.Log",
+            "--outputFormats",
+            "XML,HTML",
+            "--timestampedReports",
+            "false",
+            "--useClasspathJar",
+            "true",
+            "--jvmArgs",
+            "-Xshare:off,-XX:+ExitOnOutOfMemoryError",
+            "--mutationThreshold",
+            mutationThreshold.get(),
+            "--failWhenNoMutations",
+            failWhenNoMutations.get(),
+        )
+    }
+}
+
+val pitestDefaultTargetClasses =
+    "com.tinkernorth.dish.core.*,com.tinkernorth.dish.composer.*,com.tinkernorth.dish.hotpath.*"
+val pitestExcludedClasses =
+    listOf(
+        "com.tinkernorth.dish.core.jni.*",
+        "com.tinkernorth.dish.hotpath.audio.SpeakerAudioBridge*",
+        "com.tinkernorth.dish.hotpath.input.BluetoothGamepadBridge*",
+        "com.tinkernorth.dish.hotpath.input.FeedbackBridge*",
+        "com.tinkernorth.dish.hotpath.input.MicMuteBridge*",
+        "com.tinkernorth.dish.hotpath.input.MoonlightGamepadBridge*",
+        "com.tinkernorth.dish.hotpath.input.RumbleBridge*",
+        "com.tinkernorth.dish.hotpath.input.SteamBleBridge*",
+        "com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost*",
+        "com.tinkernorth.dish.hotpath.overlay.PadTouchpadCapture*",
+    ).joinToString(",")
+val pitestExcludedTestClasses =
+    listOf(
+        "com.tinkernorth.dish.architecture.*",
+        "com.tinkernorth.dish.docs.*",
+        "com.tinkernorth.dish.res.*",
+        "*ThreadAllocation*",
+        "*AllocationTest",
+        "*HermeticNetworkGuardTest",
+        "*GeneratedTablesSyncTest",
+    ).joinToString(",")
+
+tasks.register<JavaExec>("pitestMutationTest") {
+    group = "verification"
+    description = "Runs PITest mutation testing via JavaExec CLI over core/, composer/, and hotpath/ (Gradle 9 + CC safe)."
+    dependsOn(
+        "compileGithubDebugKotlin",
+        "compileGithubDebugJavaWithJavac",
+        "compileGithubDebugUnitTestKotlin",
+        "compileGithubDebugUnitTestJavaWithJavac",
+    )
+    mainClass.set("org.pitest.mutationtest.commandline.MutationCoverageReport")
+    workingDir = projectDir
+
+    val unitTest = tasks.named<Test>("testGithubDebugUnitTest").get()
+    classpath(pitestCliClasspath)
+
+    val kotlinOut = tasks.named<KotlinCompile>("compileGithubDebugKotlin").flatMap { it.destinationDirectory }
+    val javaOut = tasks.named<JavaCompile>("compileGithubDebugJavaWithJavac").flatMap { it.destinationDirectory }
+
+    argumentProviders.add(
+        PitestCliArgumentProvider(
+            reportDir = objects.directoryProperty().convention(layout.buildDirectory.dir("reports/pitest")),
+            testClasspath = objects.fileCollection().from(unitTest.classpath),
+            mutableCodeDirs = objects.fileCollection().from(kotlinOut, javaOut),
+            sourceDirs =
+                objects.fileCollection().from(
+                    layout.projectDirectory.dir("src/main/java"),
+                    layout.projectDirectory.dir("src/github/java"),
+                    layout.projectDirectory.dir("src/donate/java"),
+                ),
+            targetClasses =
+                objects.property(String::class.java).convention(
+                    providers.gradleProperty("dish.pitestTargetClasses").orElse(pitestDefaultTargetClasses),
+                ),
+            excludedClasses = objects.property(String::class.java).convention(pitestExcludedClasses),
+            targetTests =
+                objects.property(String::class.java).convention(
+                    providers.gradleProperty("dish.pitestTargetTests").orElse("com.tinkernorth.dish.*"),
+                ),
+            excludedTestClasses = objects.property(String::class.java).convention(pitestExcludedTestClasses),
+            threads =
+                objects.property(String::class.java).convention(
+                    providers.gradleProperty("dish.pitestThreads").orElse("4"),
+                ),
+            mutationThreshold =
+                objects.property(String::class.java).convention(
+                    providers.gradleProperty("dish.pitestThreshold").orElse("80"),
+                ),
+            failWhenNoMutations =
+                objects.property(String::class.java).convention(
+                    providers.gradleProperty("dish.pitestFailWhenNoMutations").orElse("true"),
+                ),
+        ),
+    )
 }
 
 // Host-built native unit tests bypass AGP NDK because AGP only cross-compiles for Android targets.
@@ -789,6 +1026,13 @@ class HermeticTestJvmArgs(
 
 tasks.withType<Test>().configureEach {
     dependsOn(generateControllerTablesForTests, hermeticGuardAgentJar, hermeticGuardBootJar)
+    // Pin a static JaCoCo sessionId so JaCoCo's -javaagent premain never calls
+    // InetAddress.getLocalHost() before HermeticInetAddressResolverProvider installs, and never
+    // instruments the hermetic guard classes themselves.
+    extensions.findByType<JacocoTaskExtension>()?.apply {
+        sessionId = "dish-unit-test"
+        excludes = listOf("com.tinkernorth.dish.testing.hermetic.*")
+    }
     val testSandboxDir = layout.buildDirectory.dir("test-sandbox/$name")
     doFirst {
         val base = testSandboxDir.get().asFile
@@ -814,6 +1058,7 @@ tasks.withType<Test>().configureEach {
                 "docs/contract.md",
                 "README.md",
                 "CHANGELOG.md",
+                "scripts/test-enumeration.json",
             ),
             rootProject.fileTree("scripts") { include("*.sh", "*.py") },
             rootProject.fileTree("baselineprofile/src/main") { include("**/*.kt") },
@@ -866,6 +1111,9 @@ tasks.withType<Test>().configureEach {
 tasks.register<Test>("checkArchitecture") {
     group = "verification"
     description = "Run architecture, code-shape, suppression, singleton, boundary, UI, SPDX, and doc invariant tests."
+    extensions.configure<JacocoTaskExtension> {
+        isEnabled = false
+    }
     // tasks.register defers realization until checkArchitecture is requested; copying FileCollections
     // via TaskProvider.map would attach testGithubDebugUnitTest as a task dependency and run the full suite.
     val unitTest = tasks.named<Test>("testGithubDebugUnitTest").get()

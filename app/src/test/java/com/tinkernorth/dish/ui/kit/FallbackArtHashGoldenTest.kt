@@ -4,7 +4,10 @@
 package com.tinkernorth.dish.ui.kit
 
 import com.tinkernorth.dish.ui.theme.DishFallbackPalette
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
@@ -84,20 +87,42 @@ class FallbackArtHashGoldenTest {
             "über" to "ÜB",
         )
 
+    @Serializable
+    private data class MonogramContract(
+        val decision: String,
+        val vectors: List<MonogramVector>,
+    )
+
+    @Serializable
+    private data class MonogramVector(
+        val id: Int,
+        val title: String,
+        val monogram: String,
+    )
+
+    private val contractJson = Json { ignoreUnknownKeys = true }
+
     // Turkish upper-cases an i to an İ, and a PC's game keeps its monogram whatever the phone speaks.
     @Test
     fun `fallbackMonogramFor matches all 34 canonical cross-fleet golden vectors in every phone language`() {
-        assertEquals(34, monograms.size)
+        val resourceStream = checkNotNull(javaClass.classLoader?.getResourceAsStream("contracts/fallback-art-monogram.json"))
+        val rawJson = resourceStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val contract = contractJson.decodeFromString(MonogramContract.serializer(), rawJson)
+        assertEquals("D-115", contract.decision)
+        assertEquals(34, contract.vectors.size)
+        assertEquals(monograms, contract.vectors.map { it.title to it.monogram })
+
         val phoneLanguage = Locale.getDefault()
         try {
             for (language in listOf(phoneLanguage, Locale.forLanguageTag("tr-TR"))) {
                 Locale.setDefault(language)
-                val wrong = monograms.filterNot { (title, expected) -> fallbackMonogramFor(title) == expected }
-                assertEquals("in $language", emptyList<String>(), wrong.map { (title, expected) -> "$title: $expected" })
+                val wrong = contract.vectors.filterNot { vec -> fallbackMonogramFor(vec.title) == vec.monogram }
+                assertEquals("in $language", emptyList<String>(), wrong.map { vec -> "#${vec.id} ${vec.title}: ${vec.monogram}" })
             }
         } finally {
             Locale.setDefault(phoneLanguage)
         }
+        assertNotNull(contract)
     }
 
     @Test

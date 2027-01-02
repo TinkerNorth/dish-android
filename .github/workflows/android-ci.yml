@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      full_mutation_sweep:
+        description: "Run full Tier 0+1 PITest mutation sweep across core/, composer/, and hotpath/"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -52,6 +59,12 @@ jobs:
 
       - name: Release script tests
         run: python -m unittest discover -s scripts -p '*_test.py' -t scripts
+
+      - name: Coverage, test-map, and mutation script tests
+        run: python -I -m unittest discover -s scripts -p 'test_*.py' -t scripts
+
+      - name: Test map (docs/TEST_MAP.md) is current
+        run: python -I scripts/generate_test_map.py --check
 
       - name: The media lane's vectors are what the reference writes
         run: python tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors
@@ -113,6 +126,7 @@ jobs:
           name: lint-results-${{ matrix.flavor }}
           path: app/build/reports/lint-results-*.html
           retention-days: 7
+          overwrite: true
 
   unit-tests:
     name: JVM unit tests (${{ matrix.flavor }})
@@ -123,19 +137,29 @@ jobs:
       matrix:
         include:
           - flavor: github
-            task: testGithubDebugUnitTest
+            task: jacocoGithubDebugXmlReport
             compose_metrics: true
+            coverage_gate: true
           - flavor: play
             task: testPlayDebugUnitTest
             compose_metrics: false
+            coverage_gate: false
           - flavor: amazon
             task: testAmazonDebugUnitTest
             compose_metrics: false
+            coverage_gate: false
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        if: matrix.coverage_gate
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
 
       - name: Set up Gradle and NDK
         uses: ./.github/actions/setup-android-sdk
@@ -145,6 +169,22 @@ jobs:
 
       - name: Run unit tests (${{ matrix.flavor }})
         run: ./gradlew ":app:${{ matrix.task }}" -Pdish.testMaxParallelForks=2
+
+      - name: Enforce Kotlin coverage ratchet and PR diff gate (github)
+        if: matrix.coverage_gate
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          extra_args=()
+          if [ -n "${PR_BASE_SHA:-}" ]; then
+            extra_args+=(--diff-base "$PR_BASE_SHA")
+          fi
+          python3 -I scripts/check_coverage.py \
+            --jacoco app/build/reports/jacoco/githubDebug/report.xml \
+            --ratchet scripts/coverage-ratchet.json \
+            --summary-md "$GITHUB_STEP_SUMMARY" \
+            --out-json app/build/reports/jacoco/githubDebug/coverage-summary.json \
+            ${extra_args[@]+"${extra_args[@]}"}
 
       - name: Verify Compose compiler stability & skippability metrics
         if: matrix.compose_metrics
@@ -157,6 +197,145 @@ jobs:
           name: test-results-${{ matrix.flavor }}
           path: app/build/reports/tests/
           retention-days: 7
+          overwrite: true
+
+      - name: Upload Kotlin coverage report (github)
+        if: always() && matrix.coverage_gate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-kotlin
+          path: |
+            app/build/reports/jacoco/githubDebug/report.xml
+            app/build/reports/jacoco/githubDebug/coverage-summary.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  native-coverage:
+    name: C++ coverage + MC/DC gate (Clang 18 llvm-cov)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up native caches (ccache, Ninja, FetchContent)
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "false"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: native-coverage
+
+      - name: Install Clang 18 and LLVM coverage tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm libclang-rt-18-dev
+
+      - name: Run C++ host tests with llvm-cov + MC/DC ratchet
+        env:
+          DISH_COVERAGE_DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+        run: scripts/native-tests.sh host-coverage
+
+      - name: Upload native coverage summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-native
+          path: build/native-cov/coverage-summary.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  mutation-test:
+    name: Kotlin mutation gate (PITest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Resolve PITest targets
+        id: targets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FULL_SWEEP: ${{ inputs.full_mutation_sweep || false }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FULL_SWEEP" = "true" ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "classes=com.tinkernorth.dish.core.*,com.tinkernorth.dish.composer.*,com.tinkernorth.dish.hotpath.*" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_ref=""
+          if [ -n "${PR_BASE_SHA:-}" ]; then
+            base_ref="$PR_BASE_SHA"
+          elif [ -n "${PUSH_BEFORE_SHA:-}" ] && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            base_ref="$PUSH_BEFORE_SHA"
+          fi
+          if [ -z "$base_ref" ]; then
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+            echo "classes=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          classes="$(python3 -I scripts/pitest_changed_targets.py --diff-base "$base_ref")"
+          if [ -z "$classes" ]; then
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+            echo "classes=" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=diff" >> "$GITHUB_OUTPUT"
+            echo "classes=${classes}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Gradle and NDK
+        if: steps.targets.outputs.mode != 'skip'
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "true"
+          with-ndk: "true"
+
+      - name: Run PITest mutation gate (>= 80%)
+        if: steps.targets.outputs.mode != 'skip'
+        env:
+          PITEST_CLASSES: ${{ steps.targets.outputs.classes }}
+        run: >-
+          ./gradlew :app:pitestMutationTest
+          "-Pdish.pitestTargetClasses=${PITEST_CLASSES}"
+          -Pdish.pitestThreads=4
+          -Pdish.pitestThreshold=80
+
+      - name: Skip notice when no core/composer/hotpath classes changed
+        if: steps.targets.outputs.mode == 'skip'
+        run: echo "::notice::PITest mutation gate skipped: 0 eligible core/, composer/, or hotpath/ Kotlin files changed."
+
+      - name: Upload PITest mutation report
+        if: always() && steps.targets.outputs.mode != 'skip'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pitest-report
+          path: app/build/reports/pitest/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
 
   build-debug-apks:
     name: Build debug APKs, androidTest APKs, baseline profile, clang-tidy
@@ -226,6 +405,7 @@ jobs:
           path: app/build/outputs/apk/*/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
 
       - name: Upload emulator test APKs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -241,6 +421,7 @@ jobs:
             app/build/outputs/androidTestUtil/*.apk
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
   build-release:
     name: Build unsigned release variants, JNI keep checks, stage hardening bundle
@@ -288,11 +469,12 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
   # Branch-protection required check gate aggregating every parallel build, test, lint, and format leg.
   build:
     name: Build, test, lint, format
-    needs: [fast-checks, lint, unit-tests, build-debug-apks, build-release]
+    needs: [fast-checks, lint, unit-tests, native-coverage, mutation-test, build-debug-apks, build-release]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -302,6 +484,8 @@ jobs:
           FAST_CHECKS: ${{ needs.fast-checks.result }}
           LINT: ${{ needs.lint.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
+          NATIVE_COVERAGE: ${{ needs.native-coverage.result }}
+          MUTATION_TEST: ${{ needs.mutation-test.result }}
           BUILD_DEBUG: ${{ needs.build-debug-apks.result }}
           BUILD_RELEASE: ${{ needs.build-release.result }}
         run: |
@@ -311,6 +495,8 @@ jobs:
             "fast-checks:$FAST_CHECKS" \
             "lint:$LINT" \
             "unit-tests:$UNIT_TESTS" \
+            "native-coverage:$NATIVE_COVERAGE" \
+            "mutation-test:$MUTATION_TEST" \
             "build-debug-apks:$BUILD_DEBUG" \
             "build-release:$BUILD_RELEASE"; do
             name="${entry%%:*}"
@@ -475,6 +661,7 @@ jobs:
           name: instrumented-test-results-shard-${{ matrix.shard }}
           path: app/build/outputs/androidTest-results/
           retention-days: 7
+          overwrite: true
 
   # Android TV 10-foot UI, D-pad focus, pairing continuity, and Play overlay E2E tests run on a
   # real Android TV system image (API 36 is the x86_64 Android TV image with KVM acceleration).
@@ -541,6 +728,7 @@ jobs:
           name: instrumented-test-results-tv
           path: app/build/outputs/androidTest-results/
           retention-days: 7
+          overwrite: true
 
   # Branch-protection required check gate aggregating all 4 API 35 phone shards and the Android TV lane.
   instrumented:
@@ -712,6 +900,7 @@ jobs:
           name: fuzz-findings
           path: build/native-fuzz/found/
           retention-days: 7
+          overwrite: true
 
   # Android 7 and 8 have neither the asynchronous decoder nor the sound path the later versions show a
   # PC's screen through, so the viewer runs on the oldest version the app installs on as well. The
@@ -774,6 +963,7 @@ jobs:
           name: instrumented-oldest-android-results
           path: app/build/outputs/androidTest-results/
           retention-days: 7
+          overwrite: true
 
   # The amazon APK has no 32-bit x86 library, so this x86 image (ABIs x86, armeabi-v7a, armeabi)
   # installs it as armeabi-v7a and runs libsatellite.so through its ARM translation, as on a 32-bit
@@ -841,6 +1031,7 @@ jobs:
           name: instrumented-arm-translation-results-shard-${{ matrix.shard }}
           path: app/build/outputs/androidTest-results/
           retention-days: 7
+          overwrite: true
 
   instrumented-arm-translation:
     name: Integration tests (API 28, armeabi-v7a through ARM translation)

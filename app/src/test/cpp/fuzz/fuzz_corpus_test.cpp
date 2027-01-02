@@ -56,9 +56,7 @@ std::vector<std::vector<uint8_t>> loadCorpus(const std::string& subdir) {
     std::vector<fs::path> files;
     if (fs::is_directory(dir)) {
         for (const auto& entry : fs::directory_iterator(dir)) {
-            if (entry.is_regular_file()) {
-                files.push_back(entry.path());
-            }
+            if (entry.is_regular_file()) { files.push_back(entry.path()); }
         }
     }
     std::sort(files.begin(), files.end());
@@ -98,36 +96,34 @@ std::vector<uint8_t> mutate(const std::vector<uint8_t>& seed, XorShift64& rng,
     const size_t ops = 1 + rng.nextRange(4);
     for (size_t op = 0; op < ops; ++op) {
         switch (rng.nextRange(5)) {
-            case 0: // flip bit
-                if (!out.empty()) {
-                    const size_t idx = rng.nextRange(out.size());
-                    out[idx] ^= static_cast<uint8_t>(1U << rng.nextRange(8));
-                }
-                break;
-            case 1: // overwrite byte with boundary value
-                if (!out.empty()) {
-                    static constexpr uint8_t kInteresting[] = {0x00, 0x01, 0x7F, 0x80, 0xFE, 0xFF};
-                    out[rng.nextRange(out.size())] = kInteresting[rng.nextRange(6)];
-                }
-                break;
-            case 2: // truncate
-                if (!out.empty()) {
-                    out.resize(rng.nextRange(out.size()));
-                }
-                break;
-            case 3: // append random bytes
-                if (out.size() < maxLen) {
-                    const size_t extra = 1 + rng.nextRange(std::min<size_t>(16, maxLen - out.size()));
-                    for (size_t i = 0; i < extra; ++i) out.push_back(rng.nextByte());
-                }
-                break;
-            default: // overwrite byte with random value
-                if (!out.empty()) {
-                    out[rng.nextRange(out.size())] = rng.nextByte();
-                } else {
-                    out.push_back(rng.nextByte());
-                }
-                break;
+        case 0: // flip bit
+            if (!out.empty()) {
+                const size_t idx = rng.nextRange(out.size());
+                out[idx] ^= static_cast<uint8_t>(1U << rng.nextRange(8));
+            }
+            break;
+        case 1: // overwrite byte with boundary value
+            if (!out.empty()) {
+                static constexpr uint8_t kInteresting[] = {0x00, 0x01, 0x7F, 0x80, 0xFE, 0xFF};
+                out[rng.nextRange(out.size())] = kInteresting[rng.nextRange(6)];
+            }
+            break;
+        case 2: // truncate
+            if (!out.empty()) { out.resize(rng.nextRange(out.size())); }
+            break;
+        case 3: // append random bytes
+            if (out.size() < maxLen) {
+                const size_t extra = 1 + rng.nextRange(std::min<size_t>(16, maxLen - out.size()));
+                for (size_t i = 0; i < extra; ++i) out.push_back(rng.nextByte());
+            }
+            break;
+        default: // overwrite byte with random value
+            if (!out.empty()) {
+                out[rng.nextRange(out.size())] = rng.nextByte();
+            } else {
+                out.push_back(rng.nextByte());
+            }
+            break;
         }
     }
     return out;
@@ -137,9 +133,7 @@ std::vector<uint8_t> mutate(const std::vector<uint8_t>& seed, XorShift64& rng,
 
 TEST(FuzzCorpus, HidDescriptorSeedsAndMutations) {
     const auto seeds = loadCorpus("hid");
-    for (const auto& seed : seeds) {
-        dish_fuzz::fuzzHidDescriptor(seed.data(), seed.size());
-    }
+    for (const auto& seed : seeds) { dish_fuzz::fuzzHidDescriptor(seed.data(), seed.size()); }
     XorShift64 rng{0xD154'0001ULL};
     for (int i = 0; i < 2500; ++i) {
         const auto& base = seeds[rng.nextRange(seeds.size())];
@@ -150,9 +144,7 @@ TEST(FuzzCorpus, HidDescriptorSeedsAndMutations) {
 
 TEST(FuzzCorpus, UsbParserSeedsAndMutations) {
     const auto seeds = loadCorpus("usb");
-    for (const auto& seed : seeds) {
-        dish_fuzz::fuzzUsbParsers(seed.data(), seed.size());
-    }
+    for (const auto& seed : seeds) { dish_fuzz::fuzzUsbParsers(seed.data(), seed.size()); }
     XorShift64 rng{0xD154'0002ULL};
     for (int i = 0; i < 3000; ++i) {
         const auto& base = seeds[rng.nextRange(seeds.size())];
@@ -163,9 +155,7 @@ TEST(FuzzCorpus, UsbParserSeedsAndMutations) {
 
 TEST(FuzzCorpus, ReceiveDatagramSeedsAndMutations) {
     const auto seeds = loadCorpus("wire");
-    for (const auto& seed : seeds) {
-        dish_fuzz::fuzzReceiveDatagram(seed.data(), seed.size());
-    }
+    for (const auto& seed : seeds) { dish_fuzz::fuzzReceiveDatagram(seed.data(), seed.size()); }
     XorShift64 rng{0xD154'0003ULL};
     for (int i = 0; i < 600; ++i) {
         const auto& base = seeds[rng.nextRange(seeds.size())];
@@ -176,13 +166,22 @@ TEST(FuzzCorpus, ReceiveDatagramSeedsAndMutations) {
 
 TEST(FuzzCorpus, MediaLaneSeedsAndMutations) {
     const auto seeds = loadCorpus("media");
-    for (const auto& seed : seeds) {
-        dish_fuzz::fuzzMediaLane(seed.data(), seed.size());
-    }
+    for (const auto& seed : seeds) { dish_fuzz::fuzzMediaLane(seed.data(), seed.size()); }
     XorShift64 rng{0xD154'0004ULL};
     for (int i = 0; i < 3000; ++i) {
         const auto& base = seeds[rng.nextRange(seeds.size())];
         const auto mutated = mutate(base, rng, 4096);
         dish_fuzz::fuzzMediaLane(mutated.data(), mutated.size());
+    }
+}
+
+TEST(FuzzCorpus, MoonlightMediaSeedsAndMutations) {
+    const auto seeds = loadCorpus("moonlight");
+    for (const auto& seed : seeds) { dish_fuzz::fuzzMoonlightMedia(seed.data(), seed.size()); }
+    XorShift64 rng{0xD154'0005ULL};
+    for (int i = 0; i < 3000; ++i) {
+        const auto& base = seeds[rng.nextRange(seeds.size())];
+        const auto mutated = mutate(base, rng, 2048);
+        dish_fuzz::fuzzMoonlightMedia(mutated.data(), mutated.size());
     }
 }

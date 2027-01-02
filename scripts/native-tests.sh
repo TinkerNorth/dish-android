@@ -8,6 +8,10 @@
 #                                      smokes wrote
 #   scripts/native-tests.sh host-asan  the host tests built with AddressSanitizer + UBSan
 #   scripts/native-tests.sh host-tsan  the host tests built with ThreadSanitizer
+#   scripts/native-tests.sh host-coverage
+#                                      the host tests built with Clang 18 llvm-cov + -fcoverage-mcdc
+#                                      on Tier 0 pure C++ units, merged and checked against
+#                                      scripts/coverage-ratchet-native.json
 #   scripts/native-tests.sh armv7      the tests as 32-bit ARM binaries under qemu-arm; needs
 #                                      g++-arm-linux-gnueabihf and qemu-user
 #   scripts/native-tests.sh fuzz       every libFuzzer target, mutating from its seeds for
@@ -87,6 +91,57 @@ case "${1:-}" in
     TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1" \
       ctest --test-dir build/native-test-tsan --output-on-failure --no-tests=error --parallel "$JOBS"
     ;;
+  host-coverage)
+    cmake_common_args build/native-cov
+    CC=clang CXX=clang++ cmake -S app/src/test/cpp -B build/native-cov \
+      ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"} \
+      -DCMAKE_BUILD_TYPE=Debug \
+      -DDISH_COVERAGE=ON \
+      -DDISH_BENCH=OFF
+    cmake --build build/native-cov --parallel "$JOBS"
+    rm -rf build/native-cov/profraw
+    mkdir -p build/native-cov/profraw
+    LLVM_PROFILE_FILE="$PWD/build/native-cov/profraw/and-%p-%m.profraw" \
+      ctest --test-dir build/native-cov --output-on-failure --no-tests=error --parallel "$JOBS"
+    llvm-profdata merge -sparse build/native-cov/profraw/*.profraw -o build/native-cov/default.profdata
+    cov_objs=()
+    first_bin=""
+    for bin in build/native-cov/*_test; do
+      if [ -f "$bin" ] && [ -x "$bin" ]; then
+        if [ -z "$first_bin" ]; then
+          first_bin="$bin"
+        else
+          cov_objs+=(-object "$bin")
+        fi
+      fi
+    done
+    if [ -z "$first_bin" ]; then
+      echo "host-coverage: no *_test executables found in build/native-cov" >&2
+      exit 1
+    fi
+    llvm-cov export --format=text --skip-expansions \
+      --instr-profile=build/native-cov/default.profdata \
+      --ignore-filename-regex='(^|/)(_deps|src/test|build/native-cov)/' \
+      "$first_bin" ${cov_objs[@]+"${cov_objs[@]}"} \
+      > build/native-cov/coverage.json
+    if [ -f scripts/coverage-ratchet-native.json ]; then
+      extra_cov_args=()
+      if [ -n "${DISH_COVERAGE_DIFF_BASE:-}" ]; then
+        extra_cov_args+=(--diff-base "$DISH_COVERAGE_DIFF_BASE")
+      fi
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        extra_cov_args+=(--summary-md "$GITHUB_STEP_SUMMARY")
+      fi
+      if [ "${DISH_COVERAGE_BOOTSTRAP:-0}" = "1" ]; then
+        extra_cov_args+=(--bootstrap)
+      fi
+      python3 -I scripts/check_coverage.py \
+        --llvm-cov build/native-cov/coverage.json \
+        --ratchet scripts/coverage-ratchet-native.json \
+        --out-json build/native-cov/coverage-summary.json \
+        ${extra_cov_args[@]+"${extra_cov_args[@]}"}
+    fi
+    ;;
   armv7)
     # NEON is part of Android's armeabi-v7a baseline, but this compiler defaults to VFPv3-D16
     # alone, which opus's NEON sources cannot build against.
@@ -114,11 +169,12 @@ case "${1:-}" in
       -DDISH_FUZZ=ON \
       -DDISH_BENCH=OFF
     cmake --build build/native-fuzz --parallel "$JOBS" --target fuzz_seeds \
-      fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane
+      fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane \
+      fuzz_moonlight_media
     mkdir -p build/native-fuzz/found build/native-fuzz/logs
     pids=()
     names=()
-    for pair in hid_descriptor:hid usb_parsers:usb receive_datagram:wire media_lane:media; do
+    for pair in hid_descriptor:hid usb_parsers:usb receive_datagram:wire media_lane:media moonlight_media:moonlight; do
       name="${pair%%:*}"
       seeds="build/native-fuzz/seeds/${pair##*:}"
       grown="build/native-fuzz/grown/${pair##*:}"
@@ -143,7 +199,7 @@ case "${1:-}" in
     exit "$fuzz_fail"
     ;;
   *)
-    echo "usage: native-tests.sh host|host-asan|host-tsan|armv7|fuzz" >&2
+    echo "usage: native-tests.sh host|host-asan|host-tsan|host-coverage|armv7|fuzz" >&2
     exit 2
     ;;
 esac

@@ -1,0 +1,253 @@
+{
+ "decision": "D-115",
+ "amends": [
+  "D-104",
+  "D-108"
+ ],
+ "summary": "Deterministic fallback-art monogram rule and 34 golden vectors shared across all five Dish clients.",
+ "rule_steps": [
+  {
+   "step": 1,
+   "rule": "Trim leading and trailing Unicode whitespace. If nothing is left, the monogram is '?'."
+  },
+  {
+   "step": 2,
+   "rule": "If the text starts with 'the', 'an' or 'a' (ASCII letters, any case), followed by at least one whitespace character and at least one non-whitespace character after that, drop the article and the whitespace after it. An article that is the whole title stays."
+  },
+  {
+   "step": 3,
+   "rule": "Upper-case what remains with full Unicode case mapping that does not depend on the device or user locale (root locale)."
+  },
+  {
+   "step": 4,
+   "rule": "Split on Unicode whitespace into words (no other character separates words: not '-', ':', '/', '_')."
+  },
+  {
+   "step": 5,
+   "rule": "Two or more words: the first grapheme cluster of the first word followed by the first grapheme cluster of the second word. One word: its first two grapheme clusters (or its only one)."
+  }
+ ],
+ "invariants": [
+  "The result never holds more than two grapheme clusters.",
+  "The result never splits a surrogate pair or separates a base letter from its combining marks.",
+  "The result is identical on every device or user locale (including Turkish locale)."
+ ],
+ "platform_facilities": {
+  "android": "Kotlin and ICU BreakIterator.getCharacterInstance(Locale.ROOT), Kotlin Char.isWhitespace() (or ICU UCharacter.isUWhiteSpace), and uppercase(Locale.ROOT)",
+  "apple": "Swift Character (extended grapheme clusters), Character.isWhitespace, and unlocalized uppercased()",
+  "qt_windows_linux": "Qt Core QString::toUpper(), QChar::isSpace(), and QTextBoundaryFinder(QTextBoundaryFinder::Grapheme); must live in a layer that may use Qt Core"
+ },
+ "sync_targets": {
+  "TinkerNorth/dish-android": "app/src/test/resources/contracts/fallback-art-monogram.json",
+  "TinkerNorth/dish-ios": "Tests/DishCoreTests/Fixtures/fallback-art-monogram.json",
+  "TinkerNorth/dish-mac": "Tests/DishCoreTests/Fixtures/fallback-art-monogram.json",
+  "TinkerNorth/dish-windows": "tests/fixtures/fallback-art-monogram.json",
+  "TinkerNorth/dish-linux": "tests/fixtures/fallback-art-monogram.json"
+ },
+ "vectors": [
+  {
+   "id": 1,
+   "title": "The Witcher 3",
+   "monogram": "W3",
+   "pins": "article dropped, two words"
+  },
+  {
+   "id": 2,
+   "title": "Half-Life 2",
+   "monogram": "H2",
+   "pins": "a hyphen does not split a word"
+  },
+  {
+   "id": 3,
+   "title": "A Plague Tale",
+   "monogram": "PT",
+   "pins": "article A"
+  },
+  {
+   "id": 4,
+   "title": "Cyberpunk",
+   "monogram": "CY",
+   "pins": "one word gives two letters"
+  },
+  {
+   "id": 5,
+   "title": "Hades",
+   "monogram": "HA",
+   "pins": ""
+  },
+  {
+   "id": 6,
+   "title": "Portal",
+   "monogram": "PO",
+   "pins": ""
+  },
+  {
+   "id": 7,
+   "title": "The Matrix",
+   "monogram": "MA",
+   "pins": "article, then one word"
+  },
+  {
+   "id": 8,
+   "title": "X",
+   "monogram": "X",
+   "pins": "one letter"
+  },
+  {
+   "id": 9,
+   "title": "Cyberpunk 2077",
+   "monogram": "C2",
+   "pins": "a digit starts a word"
+  },
+  {
+   "id": 10,
+   "title": "The",
+   "monogram": "TH",
+   "pins": "an article that is the whole title stays"
+  },
+  {
+   "id": 11,
+   "title": "An Untitled Game",
+   "monogram": "UG",
+   "pins": "article An"
+  },
+  {
+   "id": 12,
+   "title": "An Elder Scrolls Legend",
+   "monogram": "ES",
+   "pins": "only the first two words count"
+  },
+  {
+   "id": 13,
+   "title": "Hades II",
+   "monogram": "HI",
+   "pins": ""
+  },
+  {
+   "id": 14,
+   "title": "Balatro",
+   "monogram": "BA",
+   "pins": ""
+  },
+  {
+   "id": 15,
+   "title": "NieR:Automata",
+   "monogram": "NI",
+   "pins": "a colon does not split a word"
+  },
+  {
+   "id": 16,
+   "title": "Fate/stay night",
+   "monogram": "FN",
+   "pins": "a slash does not split a word"
+  },
+  {
+   "id": 17,
+   "title": "Half_Life",
+   "monogram": "HA",
+   "pins": "an underscore does not split a word"
+  },
+  {
+   "id": 18,
+   "title": "Red Dead Redemption 2",
+   "monogram": "RD",
+   "pins": ""
+  },
+  {
+   "id": 19,
+   "title": "portal 2",
+   "monogram": "P2",
+   "pins": "lower case in"
+  },
+  {
+   "id": 20,
+   "title": "the witcher",
+   "monogram": "WI",
+   "pins": "the article in lower case"
+  },
+  {
+   "id": 21,
+   "title": "  Hades  ",
+   "monogram": "HA",
+   "pins": "surrounding spaces"
+  },
+  {
+   "id": 22,
+   "title": "a b",
+   "monogram": "B",
+   "pins": "article dropped, one single-letter word left"
+  },
+  {
+   "id": 23,
+   "title": "",
+   "monogram": "?",
+   "pins": "empty string"
+  },
+  {
+   "id": 24,
+   "title": "   ",
+   "monogram": "?",
+   "pins": "blank title"
+  },
+  {
+   "id": 25,
+   "title": "Über",
+   "monogram": "ÜB",
+   "pins": "non-ASCII upper-casing"
+  },
+  {
+   "id": 26,
+   "title": "日本語",
+   "monogram": "日本",
+   "pins": "no case, two clusters of one word"
+  },
+  {
+   "id": 27,
+   "title": "Final Fantasy",
+   "monogram": "FF",
+   "pins": "a no-break space separates words"
+  },
+  {
+   "id": 28,
+   "title": "日本　語",
+   "monogram": "日語",
+   "pins": "an ideographic space separates words"
+  },
+  {
+   "id": 29,
+   "title": "Half\tLife",
+   "monogram": "HL",
+   "pins": "a tab separates words"
+  },
+  {
+   "id": 30,
+   "title": "éclair",
+   "monogram": "ÉC",
+   "pins": "a letter with a combining mark is one cluster"
+  },
+  {
+   "id": 31,
+   "title": "😀 Game",
+   "monogram": "😀G",
+   "pins": "a character outside the BMP stays whole"
+  },
+  {
+   "id": 32,
+   "title": "ßeta",
+   "monogram": "SS",
+   "pins": "upper-case first (full mapping), then take two"
+  },
+  {
+   "id": 33,
+   "title": "inside",
+   "monogram": "IN",
+   "pins": "the same under a Turkish device locale (not İN)"
+  },
+  {
+   "id": 34,
+   "title": "über",
+   "monogram": "ÜB",
+   "pins": "a lower-case non-ASCII first letter is upper-cased (vector 25 starts with a capital already)"
+  }
+ ]
+}

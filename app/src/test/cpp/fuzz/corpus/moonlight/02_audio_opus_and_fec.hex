@@ -1,0 +1,6 @@
+# Valid Moonlight RTP audio Opus data packet (PT=97, seq=0..1) + FEC packet (PT=127)
+# Selector 0x01 (audio plaintext stream)
+01
+00 14 80 61 00 00 00 00 00 00 00 00 00 00 F8 11 22 33 44 55 66 77
+00 14 80 61 00 01 00 00 00 00 00 00 00 00 F8 AA BB CC DD EE FF 00
+00 20 80 7F 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 12 34 56 78 9A BC DE F0

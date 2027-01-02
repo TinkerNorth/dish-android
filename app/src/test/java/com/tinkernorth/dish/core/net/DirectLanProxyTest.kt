@@ -210,6 +210,109 @@ class DirectLanProxyTest {
             server.close()
         }
     }
+
+    @Test
+    fun `DirectLanSslSocketFactory supports all direct createSocket overloads`() {
+        val delegate = SSLContext.getDefault().socketFactory
+        val factory = directLanSslSocketFactory(delegate)
+        assertTrue(factory.defaultCipherSuites.isNotEmpty())
+        assertTrue(factory.supportedCipherSuites.isNotEmpty())
+
+        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val loopback = InetAddress.getLoopbackAddress()
+        val opened = mutableListOf<Socket>()
+        try {
+            opened += factory.createSocket("127.0.0.1", server.localPort)
+            opened += factory.createSocket("127.0.0.1", server.localPort, loopback, 0)
+            opened += factory.createSocket(loopback, server.localPort)
+            opened += factory.createSocket(loopback, server.localPort, loopback, 0)
+            val rawForWrap = openDirectLanSocket()
+            rawForWrap.connect(InetSocketAddress(loopback, server.localPort), 2_000)
+            opened += factory.createSocket(rawForWrap, "127.0.0.1", server.localPort, true)
+            assertEquals(5, opened.size)
+        } finally {
+            opened.forEach(::closeSocketQuietly)
+            server.close()
+        }
+    }
+
+    @Test
+    fun `DirectConnectingSslSocket preserves unconnected defaults and pre- and post-connect SSL config`() {
+        val delegate = SSLContext.getDefault().socketFactory
+        val factory = directLanSslSocketFactory(delegate)
+        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val loopback = InetAddress.getLoopbackAddress()
+        val sock = factory.createSocket() as SSLSocket
+        try {
+            assertUnconnectedSslDefaults(sock)
+            val listener = RecordingHandshakeListener()
+            sock.addHandshakeCompletedListener(listener)
+            sock.removeHandshakeCompletedListener(listener)
+            sock.addHandshakeCompletedListener(listener)
+            val suites = arrayOf(delegate.defaultCipherSuites.first())
+            sock.enabledCipherSuites = suites
+            sock.useClientMode = true
+            sock.needClientAuth = false
+            sock.wantClientAuth = true
+            sock.enableSessionCreation = true
+
+            sock.connect(InetSocketAddress(loopback, server.localPort))
+            assertTrue(sock.isConnected)
+            assertArrayEquals(suites, sock.enabledCipherSuites)
+            assertTrue(sock.wantClientAuth)
+            assertNotNull(sock.inputStream)
+            assertNotNull(sock.outputStream)
+            sock.soTimeout = 777
+            sock.tcpNoDelay = false
+            sock.keepAlive = false
+            sock.enabledCipherSuites = suites
+            sock.enabledProtocols = arrayOf("TLSv1.3")
+            sock.sslParameters = SSLParameters()
+            sock.useClientMode = true
+            sock.needClientAuth = false
+            sock.wantClientAuth = false
+            sock.enableSessionCreation = true
+            sock.removeHandshakeCompletedListener(listener)
+            assertEquals(777, sock.soTimeout)
+        } finally {
+            closeSocketQuietly(sock)
+            server.close()
+        }
+    }
+}
+
+private fun closeSocketQuietly(socket: Socket) {
+    try {
+        socket.close()
+    } catch (_: IOException) {
+        // Socket already closed.
+    }
+}
+
+private fun assertUnconnectedSslDefaults(sock: SSLSocket) {
+    assertEquals(0, sock.port)
+    assertEquals(-1, sock.localPort)
+    assertEquals(null, sock.inetAddress)
+    assertEquals(null, sock.localSocketAddress)
+    assertEquals(null, sock.remoteSocketAddress)
+    assertNotNull(sock.localAddress)
+    assertFalse(sock.isConnected)
+    assertFalse(sock.isBound)
+    assertEquals(0, sock.soTimeout)
+    assertFalse(sock.tcpNoDelay)
+    assertFalse(sock.keepAlive)
+    assertTrue(sock.useClientMode)
+    assertFalse(sock.needClientAuth)
+    assertFalse(sock.wantClientAuth)
+    assertTrue(sock.enableSessionCreation)
+    assertTrue(sock.supportedCipherSuites.isNotEmpty())
+    assertTrue(sock.enabledCipherSuites.isNotEmpty())
+    assertNotNull(sock.sslParameters)
+    assertTrue(runCatching { sock.inputStream }.exceptionOrNull() is SocketException)
+}
+
+private class RecordingHandshakeListener : javax.net.ssl.HandshakeCompletedListener {
+    override fun handshakeCompleted(event: javax.net.ssl.HandshakeCompletedEvent?) = Unit
 }
 
 private class BlockingConnectSocket : Socket(Proxy.NO_PROXY) {

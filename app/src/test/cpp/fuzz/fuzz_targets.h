@@ -15,6 +15,9 @@
 #include "gamepad_input.h"
 #include "lane_receiver.h"
 #include "media_crypto.h"
+#include "moonlight_audio_reassembler.h"
+#include "moonlight_crypto.h"
+#include "moonlight_video_reassembler.h"
 #include "receive_path.h"
 #include "screen_sender.h"
 #include "session_table.h"
@@ -333,6 +336,101 @@ inline void fuzzMediaLane(const uint8_t* data, const size_t size) {
         }
     }
     receiver.settle(nowUs + 2'000'000);
+}
+
+// Exercises Moonlight RTP video reassembler, RS(6,4) audio reassembler, and AES-128-GCM/CBC
+// crypto primitives over arbitrary untrusted datagrams and framed packet streams.
+inline void fuzzMoonlightMedia(const uint8_t* data, const size_t size) {
+    using namespace dish_moonlight;
+    if (size == 0) {
+        VideoPacketHeader hdr{};
+        (void)parseVideoPacketHeader(data, 0, hdr);
+        return;
+    }
+
+    const uint8_t mode = data[0] % 3U;
+    const uint8_t* body = data + 1;
+    const size_t bodyLen = size - 1;
+
+    if (mode == 0U) {
+        // Video RTP header + multi-FEC reassembler stream (0..N length-prefixed packets).
+        MoonlightVideoReassembler rx(static_cast<uint8_t>(bodyLen % 3U), 65536);
+        VideoPacketHeader hdr{};
+        (void)parseVideoPacketHeader(body, bodyLen, hdr);
+        (void)detectKeyframe(body, bodyLen, static_cast<uint8_t>(bodyLen % 3U),
+                             (bodyLen & 1U) != 0);
+        VideoFrameOutput out{};
+        (void)rx.pushPacket(body, bodyLen, out);
+
+        size_t at = 0;
+        int packetsLeft = 32;
+        while (at + 2 < bodyLen && packetsLeft-- > 0) {
+            const size_t pktLen =
+                std::min<size_t>(dish_bits::loadBe16(body + at), bodyLen - at - 2);
+            at += 2;
+            (void)rx.pushPacket(body + at, pktLen, out);
+            at += pktLen;
+        }
+        (void)rx.pollLossFeedback();
+        return;
+    }
+
+    if (mode == 1U) {
+        // Audio RTP + RS(6,4) FEC reassembler (unencrypted + encrypted).
+        MoonlightAudioReassembler audio;
+        const auto sink = [](const AudioPacketOutput&) {};
+        audio.pushPacket(body, bodyLen, sink);
+        size_t at = 0;
+        int packetsLeft = 32;
+        while (at + 2 < bodyLen && packetsLeft-- > 0) {
+            const size_t pktLen =
+                std::min<size_t>(dish_bits::loadBe16(body + at), bodyLen - at - 2);
+            at += 2;
+            audio.pushPacket(body + at, pktLen, sink);
+            at += pktLen;
+        }
+        audio.flush(sink);
+        return;
+    }
+
+    // AES-128-GCM (12-byte & 16-byte IV) + AES-128-CBC (PKCS#7 unpad) + encrypted audio path.
+    uint8_t key[AES128_KEY_BYTES]{};
+    uint8_t iv16[AES128_BLOCK_BYTES]{};
+    for (size_t i = 0; i < AES128_KEY_BYTES && i < bodyLen; ++i) key[i] = body[i];
+    for (size_t i = 0; i < AES128_BLOCK_BYTES && (AES128_KEY_BYTES + i) < bodyLen; ++i) {
+        iv16[i] = body[AES128_KEY_BYTES + i];
+    }
+    Aes128Context ctx(key);
+    const size_t payloadOffset = std::min<size_t>(bodyLen, AES128_KEY_BYTES + AES128_BLOCK_BYTES);
+    const uint8_t* payload = body + payloadOffset;
+    const size_t payloadLen = std::min<size_t>(bodyLen - payloadOffset, 512U);
+
+    std::vector<uint8_t> cipher(payloadLen + AES128_BLOCK_BYTES, 0);
+    std::vector<uint8_t> plain(payloadLen + AES128_BLOCK_BYTES, 0);
+    uint8_t tag[GCM_TAG_BYTES]{};
+    if (ctx.sealGcm(iv16, GCM_IV_BYTES, key, sizeof(key), payload, payloadLen, cipher.data(),
+                    tag)) {
+        (void)ctx.openGcm(iv16, GCM_IV_BYTES, key, sizeof(key), cipher.data(), payloadLen, tag,
+                          plain.data());
+    }
+    // Untrusted GCM open with arbitrary tag bytes from input.
+    if (payloadLen >= GCM_TAG_BYTES) {
+        (void)ctx.openGcm(iv16, GCM_IV_BYTES, nullptr, 0, payload, payloadLen - GCM_TAG_BYTES,
+                          payload + payloadLen - GCM_TAG_BYTES, plain.data());
+        (void)ctx.openGcm(iv16, AES128_BLOCK_BYTES, nullptr, 0, payload, payloadLen - GCM_TAG_BYTES,
+                          payload + payloadLen - GCM_TAG_BYTES, plain.data());
+    }
+    // Untrusted CBC decrypt with PKCS#7 unpad enabled and disabled.
+    size_t outLen = 0;
+    (void)ctx.decryptCbc(iv16, payload, payloadLen, plain.data(), &outLen, true);
+    (void)ctx.decryptCbc(iv16, payload, payloadLen, plain.data(), &outLen, false);
+
+    // Encrypted Moonlight audio reassembler path.
+    MoonlightAudioReassembler encAudio;
+    encAudio.configureCrypto(true, key, dish_bits::loadBe32(iv16));
+    const auto sink = [](const AudioPacketOutput&) {};
+    encAudio.pushPacket(payload, payloadLen, sink);
+    encAudio.flush(sink);
 }
 
 } // namespace dish_fuzz
