@@ -118,19 +118,25 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
         shell("input keyevent KEYCODE_DPAD_DOWN")
         shell("input keyevent KEYCODE_DPAD_DOWN")
         shell("input keyevent KEYCODE_DPAD_CENTER")
-        assertTrue(
-            "Connections should open with D-pad focus inside right-hand content",
+        val connectionsReady =
             await {
                 hasUiTextForTest(instrumentation, context, pcName) &&
                     hasFocusedNodeInsideTvContentForTest(instrumentation, context)
-            },
+            }
+        assertTrue(
+            "Connections should open with D-pad focus inside right-hand content " +
+                "(focused=${describeFocusedNodesForTest(instrumentation, context)}, " +
+                "visible=${dumpVisibleText(context.packageName)})",
+            connectionsReady,
         )
     }
 
     private fun returnToTvHomeViaDrawer() {
+        val reclaimedFocus = await { hasFocusedNodeInsideTvContentForTest(instrumentation, context) }
         assertTrue(
-            "Connections should reclaim D-pad focus after TvPairingCardDialog dismisses",
-            await { hasFocusedNodeInsideTvContentForTest(instrumentation, context) },
+            "Connections should reclaim D-pad focus after TvPairingCardDialog dismisses " +
+                "(focused=${describeFocusedNodesForTest(instrumentation, context)})",
+            reclaimedFocus,
         )
         shell("input keyevent KEYCODE_DPAD_LEFT")
         assertTrue(
@@ -140,12 +146,16 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
         shell("input keyevent KEYCODE_DPAD_UP")
         shell("input keyevent KEYCODE_DPAD_UP")
         shell("input keyevent KEYCODE_DPAD_CENTER")
-        assertTrue(
-            "Returning to TV Home should keep focus inside Home content",
+        val homeReady =
             await {
                 hasUiTextForTest(instrumentation, context, "Steam Big Picture") &&
                     hasFocusedNodeInsideTvContentForTest(instrumentation, context)
-            },
+            }
+        assertTrue(
+            "Returning to TV Home should keep focus inside Home content " +
+                "(focused=${describeFocusedNodesForTest(instrumentation, context)}, " +
+                "visible=${dumpVisibleText(context.packageName)})",
+            homeReady,
         )
     }
 
