@@ -64,19 +64,7 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
         pcName: String,
         id: String,
     ) {
-        assertTrue("TV Home should resume", await { resumedScreens().any { it is MainActivity } })
-        // 4-place TV drawer order (D-97): Home -> Controllers -> Connections -> Settings.
-        shell("input keyevent KEYCODE_DPAD_LEFT")
-        shell("input keyevent KEYCODE_DPAD_DOWN")
-        shell("input keyevent KEYCODE_DPAD_DOWN")
-        shell("input keyevent KEYCODE_DPAD_CENTER")
-        assertTrue(
-            "Connections should open with D-pad focus inside right-hand content",
-            await {
-                hasUiTextForTest(instrumentation, context, pcName) &&
-                    hasFocusedNodeInsideTvContentForTest(instrumentation, context)
-            },
-        )
+        openTvConnectionsViaDrawer(pcName)
         clickUiLabelForTest(instrumentation, context, context.getString(R.string.pc_action_pair), allowTapFallback = false)
         assertTrue(
             "TvPairingCardDialog should show Path B 4-digit code beside Path A PIN picker",
@@ -107,7 +95,48 @@ class TvCriticalFlowE2eTest : DirectPadDeviceTest() {
             "TvPairingCardDialog should auto-dismiss once paired",
             await { !hasUiTextForTest(instrumentation, context, context.getString(R.string.pair_dialog_title)) },
         )
+        returnToTvHomeViaDrawer()
+    }
+
+    private fun openTvConnectionsViaDrawer(pcName: String) {
+        assertTrue(
+            "TV Home should resume and draw empty Home content",
+            await {
+                resumedScreens().any { it is MainActivity } &&
+                    hasUiTextForTest(instrumentation, context, context.getString(R.string.dish_nothing_to_play_yet))
+            },
+        )
+        // 4-place TV drawer order (D-97): Home -> Controllers -> Connections -> Settings.
         shell("input keyevent KEYCODE_DPAD_LEFT")
+        assertTrue(
+            "TV drawer should expand to show Controllers and Connections",
+            await {
+                hasUiTextForTest(instrumentation, context, context.getString(R.string.nav_controllers)) &&
+                    hasUiTextForTest(instrumentation, context, context.getString(R.string.nav_connections))
+            },
+        )
+        shell("input keyevent KEYCODE_DPAD_DOWN")
+        shell("input keyevent KEYCODE_DPAD_DOWN")
+        shell("input keyevent KEYCODE_DPAD_CENTER")
+        assertTrue(
+            "Connections should open with D-pad focus inside right-hand content",
+            await {
+                hasUiTextForTest(instrumentation, context, pcName) &&
+                    hasFocusedNodeInsideTvContentForTest(instrumentation, context)
+            },
+        )
+    }
+
+    private fun returnToTvHomeViaDrawer() {
+        assertTrue(
+            "Connections should reclaim D-pad focus after TvPairingCardDialog dismisses",
+            await { hasFocusedNodeInsideTvContentForTest(instrumentation, context) },
+        )
+        shell("input keyevent KEYCODE_DPAD_LEFT")
+        assertTrue(
+            "TV drawer should re-expand to show Home",
+            await { hasUiTextForTest(instrumentation, context, context.getString(R.string.nav_home)) },
+        )
         shell("input keyevent KEYCODE_DPAD_UP")
         shell("input keyevent KEYCODE_DPAD_UP")
         shell("input keyevent KEYCODE_DPAD_CENTER")

@@ -42,6 +42,7 @@ import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
+import com.tinkernorth.dish.ui.kit.TV_HALO_GUTTER
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
@@ -81,7 +82,7 @@ internal fun rememberSettingsContentPadding(
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
     return if (isTv) {
         rememberDishClearedContentPadding(
-            start = if (showInlineTitle) 0.dp else TV_SAFE_HORIZONTAL,
+            start = if (showInlineTitle) TV_HALO_GUTTER else TV_SAFE_HORIZONTAL,
             top = TV_SAFE_VERTICAL,
             end = TV_SAFE_HORIZONTAL,
             baseBottom = TV_SAFE_VERTICAL + extraBottomPadding,

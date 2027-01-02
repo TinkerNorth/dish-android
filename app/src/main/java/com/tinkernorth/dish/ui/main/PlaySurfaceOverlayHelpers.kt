@@ -211,8 +211,15 @@ internal fun resolveTvOverlayFocusTarget(
     defaultFocus: PlayOverlayAction,
     currentFocus: PlayOverlayAction?,
     resetFocus: Boolean,
+    restoreFocus: PlayOverlayAction? = null,
 ): PlayOverlayAction? =
     when {
+        restoreFocus != null ->
+            when {
+                restoreFocus in visibleActions -> restoreFocus
+                defaultFocus in visibleActions -> defaultFocus
+                else -> visibleActions.firstOrNull()
+            }
         resetFocus -> if (defaultFocus in visibleActions) defaultFocus else visibleActions.firstOrNull()
         currentFocus != null && currentFocus !in visibleActions ->
             if (PlayOverlayAction.LEAVE_STREAM in visibleActions) PlayOverlayAction.LEAVE_STREAM else visibleActions.firstOrNull()
